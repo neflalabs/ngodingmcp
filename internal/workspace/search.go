@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -142,19 +143,34 @@ func (w *Workspace) SearchText(rel, pattern, glob string, maxResults int) ([]Mat
 		matches []Match
 	}
 	results := mapFilesUntil(files, maxResults, func(p string, budget int) (fileResult, int) {
-		data, _, ok := w.readForBulk(p)
+		data, _, put, ok := w.readForBulkPooled(p)
 		if !ok {
+			return fileResult{}, 0
+		}
+		if put != nil {
+			defer put()
+		}
+		if !re.Match(data) {
 			return fileResult{}, 0
 		}
 		relpath := w.relPath(p)
 		var kept []Match
-		for i, line := range strings.Split(string(data), "\n") {
-			if len(kept) >= budget {
-				break
+		lineNum := 0
+		rest := data
+		for len(rest) > 0 && len(kept) < budget {
+			lineNum++
+			idx := bytes.IndexByte(rest, '\n')
+			var line []byte
+			if idx < 0 {
+				line = rest
+				rest = nil
+			} else {
+				line = rest[:idx]
+				rest = rest[idx+1:]
 			}
-			if re.MatchString(line) {
-				text := strings.TrimRight(line, "\r")
-				kept = append(kept, Match{Path: relpath, Line: i + 1, Text: clipAroundMatch(re, text, MaxMatchTextBytes)})
+			if re.Match(line) {
+				text := strings.TrimRight(string(line), "\r")
+				kept = append(kept, Match{Path: relpath, Line: lineNum, Text: clipAroundMatch(re, text, MaxMatchTextBytes)})
 			}
 		}
 		return fileResult{matches: kept}, len(kept)
@@ -255,15 +271,21 @@ func (w *Workspace) SearchReplace(rel, pattern, replacement, glob string, dryRun
 		updated  string
 	}
 	results := mapFilesUntil(files, maxFiles, func(p string, budget int) (fileResult, int) {
-		data, _, ok := w.readForBulk(p)
+		data, _, put, ok := w.readForBulkPooled(p)
 		if !ok {
 			return fileResult{}, 0
 		}
-		content := string(data)
-		count := len(re.FindAllString(content, -1))
+		if put != nil {
+			defer put()
+		}
+		if !re.Match(data) {
+			return fileResult{}, 0
+		}
+		count := len(re.FindAllIndex(data, -1))
 		if count == 0 {
 			return fileResult{}, 0
 		}
+		content := string(data)
 		fr := fileResult{matched: true, relpath: w.relPath(p), count: count, original: content}
 		if !dryRun {
 			fr.updated = re.ReplaceAllString(content, replacement)

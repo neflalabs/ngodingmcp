@@ -9,6 +9,13 @@ import (
 	"sync"
 )
 
+var bulkBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 32*1024)
+		return &b
+	},
+}
+
 // walkFiltered walks base like filepath.WalkDir with the standard bulk-walker
 // rules (blocked entries, heavy dirs, .git, symlink escapes) and returns the
 // regular files in lexical order — the order WalkDir yields. pred, when set,
@@ -49,34 +56,65 @@ func (w *Workspace) walkFiltered(base string, pred func(relp string) bool) ([]st
 // binary files without a second stat. ok=false means skip: the file is
 // unreadable, larger than MaxRead, or binary.
 func (w *Workspace) readForBulk(path string) ([]byte, fs.FileInfo, bool) {
+	data, fi, put, ok := w.readForBulkPooled(path)
+	if !ok {
+		return nil, nil, false
+	}
+	if put != nil {
+		out := make([]byte, len(data))
+		copy(out, data)
+		put()
+		data = out
+	}
+	return data, fi, true
+}
+
+// readForBulkPooled is like readForBulk but may return a pooled buffer.
+// Callers must invoke put() (when non-nil) once they are done reading data.
+func (w *Workspace) readForBulkPooled(path string) ([]byte, fs.FileInfo, func(), bool) {
 	// Walkers see paths directly and never call resolve. Stat first so a
 	// FIFO cannot block the open while search or stats scans the tree.
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return nil, nil, false
+		return nil, nil, nil, false
+	}
+	size := info.Size()
+	if size > w.MaxRead() {
+		return nil, nil, nil, false
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, nil, false
+		return nil, nil, nil, false
 	}
-	fi, err := f.Stat()
-	if err != nil {
+	if size == 0 {
 		_ = f.Close()
-		return nil, nil, false
+		return nil, info, nil, true
 	}
-	if fi.Size() > w.MaxRead() {
-		_ = f.Close()
-		return nil, nil, false
+	var buf []byte
+	var put func()
+	if size <= 32*1024 {
+		bp := bulkBufPool.Get().(*[]byte)
+		buf = (*bp)[:size]
+		put = func() { bulkBufPool.Put(bp) }
+	} else {
+		buf = make([]byte, size)
 	}
-	data, err := io.ReadAll(f)
+	n, err := io.ReadFull(f, buf)
 	_ = f.Close()
-	if err != nil {
-		return nil, nil, false
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		if put != nil {
+			put()
+		}
+		return nil, nil, nil, false
 	}
+	data := buf[:n]
 	if looksBinary(data) {
-		return nil, nil, false
+		if put != nil {
+			put()
+		}
+		return nil, nil, nil, false
 	}
-	return data, fi, true
+	return data, info, put, true
 }
 
 // chunkRanges splits n items into contiguous ranges for a worker pool of at

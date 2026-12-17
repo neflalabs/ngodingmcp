@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"bytes"
 	"io"
 	"os"
 	"path/filepath"
@@ -54,9 +55,13 @@ func (w *Workspace) Stats() (WorkspaceStats, error) {
 		mod   time.Time
 	}
 	results := mapFiles(files, func(p string) rec {
-		data, fi, ok := w.readForBulk(p)
+		data, fi, put, ok := w.readForBulkPooled(p)
 		if !ok {
 			return rec{}
+		}
+		lines := bytes.Count(data, []byte{'\n'})
+		if put != nil {
+			put()
 		}
 		rel := w.relPath(p)
 		ext := filepath.Ext(rel)
@@ -67,7 +72,7 @@ func (w *Workspace) Stats() (WorkspaceStats, error) {
 			ok:    true,
 			rel:   rel,
 			ext:   ext,
-			lines: countLines(string(data)),
+			lines: lines,
 			sz:    fi.Size(),
 			mod:   fi.ModTime(),
 		}
