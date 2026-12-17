@@ -169,7 +169,7 @@ func (w *Workspace) SearchText(rel, pattern, glob string, maxResults int) ([]Mat
 				rest = rest[idx+1:]
 			}
 			if re.Match(line) {
-				text := strings.TrimRight(string(line), "\r")
+				text := string(bytes.TrimSuffix(line, []byte("\r")))
 				kept = append(kept, Match{Path: relpath, Line: lineNum, Text: clipAroundMatch(re, text, MaxMatchTextBytes)})
 			}
 		}

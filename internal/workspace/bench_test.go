@@ -75,6 +75,20 @@ func BenchmarkStats(b *testing.B) {
 	}
 }
 
+func BenchmarkSearchTextNoMatch(b *testing.B) {
+	w := setupBenchWorkspace(b, 200)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		matches, err := w.SearchText(".", "NonExistentSymbolXYZ123", "*.go", 100)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if len(matches) != 0 {
+			b.Fatalf("expected 0 matches, got %d", len(matches))
+		}
+	}
+}
+
 func BenchmarkListFilesRecursive(b *testing.B) {
 	w := setupBenchWorkspace(b, 200)
 	b.ResetTimer()
