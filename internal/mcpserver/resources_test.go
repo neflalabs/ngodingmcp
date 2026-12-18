@@ -61,3 +61,46 @@ func TestInstructionsMentionReadWorkflow(t *testing.T) {
 		}
 	}
 }
+
+func TestSkillsResources(t *testing.T) {
+	tmpConfig := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmpConfig)
+
+	skillDir := filepath.Join(tmpConfig, "ngodingmcp", "skills", "go-review")
+	if err := os.MkdirAll(skillDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skillDir, "SKILL.md"), []byte("---\nname: go-review\ndescription: Review Go\n---\nCheck tests.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skillDir, "notes.md"), []byte("note content\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	s, _ := newExtraSession(t)
+	ctx := context.Background()
+
+	catalog, err := s.ReadResource(ctx, &mcp.ReadResourceParams{URI: "ngodingmcp://skills"})
+	if err != nil {
+		t.Fatalf("ReadResource catalog: %v", err)
+	}
+	if len(catalog.Contents) != 1 || !strings.Contains(catalog.Contents[0].Text, "go-review") {
+		t.Fatalf("unexpected catalog: %+v", catalog.Contents)
+	}
+
+	skillRes, err := s.ReadResource(ctx, &mcp.ReadResourceParams{URI: "ngodingmcp://skills/go-review"})
+	if err != nil {
+		t.Fatalf("ReadResource skill: %v", err)
+	}
+	if len(skillRes.Contents) != 1 || !strings.Contains(skillRes.Contents[0].Text, "Check tests.") {
+		t.Fatalf("unexpected skill content: %+v", skillRes.Contents)
+	}
+
+	fileRes, err := s.ReadResource(ctx, &mcp.ReadResourceParams{URI: "ngodingmcp://skills/go-review/notes.md"})
+	if err != nil {
+		t.Fatalf("ReadResource skill file: %v", err)
+	}
+	if len(fileRes.Contents) != 1 || !strings.Contains(fileRes.Contents[0].Text, "note content") {
+		t.Fatalf("unexpected skill file content: %+v", fileRes.Contents)
+	}
+}

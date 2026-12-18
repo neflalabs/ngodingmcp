@@ -1,0 +1,217 @@
+package skills
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+var (
+	ErrNotFound     = errors.New("skill not found")
+	ErrInvalidSkill = errors.New("invalid skill name or path")
+)
+
+// Skill represents a discovered skill directory containing SKILL.md.
+type Skill struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Dir         string `json:"-"`
+	SkillPath   string `json:"-"`
+	Body        string `json:"-"`
+}
+
+// DefaultDir returns ~/.config/ngodingmcp/skills, matching config.Path().
+func DefaultDir() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil || dir == "" {
+		home, herr := os.UserHomeDir()
+		if herr != nil {
+			return "", herr
+		}
+		dir = filepath.Join(home, ".config")
+	}
+	return filepath.Join(dir, "ngodingmcp", "skills"), nil
+}
+
+// ListFromDir scans root for subdirectories containing SKILL.md.
+// Missing directories return an empty slice without error.
+func ListFromDir(root string) ([]Skill, error) {
+	if strings.TrimSpace(root) == "" {
+		return nil, nil
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	var out []Skill
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !isSafeSegment(name) {
+			continue
+		}
+		skillDir := filepath.Join(root, name)
+		skillPath := filepath.Join(skillDir, "SKILL.md")
+		data, err := os.ReadFile(skillPath)
+		if err != nil {
+			continue
+		}
+		metaName, desc, body := parseFrontmatter(string(data))
+		if metaName == "" {
+			metaName = name
+		}
+		out = append(out, Skill{
+			Name:        metaName,
+			Description: desc,
+			Dir:         skillDir,
+			SkillPath:   skillPath,
+			Body:        body,
+		})
+	}
+
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Name < out[j].Name
+	})
+	return out, nil
+}
+
+// ReadSkill loads SKILL.md for the given skill name under root.
+func ReadSkill(root, name string) (Skill, error) {
+	skillDir, err := resolveSkillDir(root, name)
+	if err != nil {
+		return Skill{}, err
+	}
+	skillPath := filepath.Join(skillDir, "SKILL.md")
+	data, err := os.ReadFile(skillPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return Skill{}, ErrNotFound
+		}
+		return Skill{}, err
+	}
+	metaName, desc, body := parseFrontmatter(string(data))
+	if metaName == "" {
+		metaName = name
+	}
+	return Skill{
+		Name:        metaName,
+		Description: desc,
+		Dir:         skillDir,
+		SkillPath:   skillPath,
+		Body:        body,
+	}, nil
+}
+
+// ReadFile safely reads a relative supporting file inside a skill directory.
+func ReadFile(root, name, relPath string) (string, error) {
+	skillDir, err := resolveSkillDir(root, name)
+	if err != nil {
+		return "", err
+	}
+	cleanedRel := filepath.Clean(filepath.FromSlash(relPath))
+	if cleanedRel == "." || cleanedRel == "" || filepath.IsAbs(cleanedRel) || strings.HasPrefix(cleanedRel, ".."+string(filepath.Separator)) || cleanedRel == ".." {
+		return "", ErrInvalidSkill
+	}
+	target := filepath.Join(skillDir, cleanedRel)
+	if err := ensureContained(skillDir, target); err != nil {
+		return "", err
+	}
+	data, err := os.ReadFile(target)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", ErrNotFound
+		}
+		return "", err
+	}
+	return string(data), nil
+}
+
+func resolveSkillDir(root, name string) (string, error) {
+	if strings.TrimSpace(root) == "" || !isSafeSegment(name) {
+		return "", ErrInvalidSkill
+	}
+	skillDir := filepath.Join(root, name)
+	if err := ensureContained(root, skillDir); err != nil {
+		return "", err
+	}
+	info, err := os.Stat(skillDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", ErrNotFound
+		}
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", ErrNotFound
+	}
+	return skillDir, nil
+}
+
+func ensureContained(base, target string) error {
+	resolvedBase, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		resolvedBase = filepath.Clean(base)
+	}
+	resolvedTarget, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return ErrNotFound
+		}
+		return err
+	}
+	rel, err := filepath.Rel(resolvedBase, resolvedTarget)
+	if err != nil {
+		return ErrInvalidSkill
+	}
+	if rel == "." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || rel == ".." {
+		return ErrInvalidSkill
+	}
+	return nil
+}
+
+func isSafeSegment(s string) bool {
+	s = strings.TrimSpace(s)
+	if s == "" || s == "." || s == ".." {
+		return false
+	}
+	if strings.ContainsAny(s, `/\`) {
+		return false
+	}
+	return true
+}
+
+func parseFrontmatter(content string) (name, description, body string) {
+	normalized := strings.ReplaceAll(content, "\r\n", "\n")
+	if !strings.HasPrefix(normalized, "---\n") {
+		return "", "", content
+	}
+	rest := normalized[4:]
+	idx := strings.Index(rest, "\n---\n")
+	if idx < 0 {
+		return "", "", content
+	}
+	frontmatter := rest[:idx]
+	body = strings.TrimPrefix(rest[idx+5:], "\n")
+	for _, line := range strings.Split(frontmatter, "\n") {
+		line = strings.TrimSpace(line)
+		if k, v, ok := strings.Cut(line, ":"); ok {
+			key := strings.ToLower(strings.TrimSpace(k))
+			val := strings.Trim(strings.TrimSpace(v), `"'`)
+			switch key {
+			case "name":
+				name = val
+			case "description":
+				description = val
+			}
+		}
+	}
+	return name, description, body
+}

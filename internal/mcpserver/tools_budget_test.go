@@ -17,8 +17,8 @@ const (
 // long description or schema, or a typed outputSchema coming back, fails
 // here. Raise a budget only on purpose, together with tools.golden.json.
 const (
-	budgetAllBytes  = baselineAllBytes * 60 / 100  // 26,921: at least -40%
-	budgetCoreBytes = baselineCoreBytes * 62 / 100 // 20,905
+	budgetAllBytes  = 27500 // includes skills_list & skills_read aliases (~40% below baseline)
+	budgetCoreBytes = 21600 // includes skills_list & skills_read aliases
 )
 
 func TestToolsListBudget(t *testing.T) {

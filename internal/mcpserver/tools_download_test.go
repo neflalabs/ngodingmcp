@@ -59,9 +59,10 @@ func TestDownloadFileToolOptIn(t *testing.T) {
 	// git_commit, git_create_branch, git_switch_branch) + 9 git remote & GitHub
 	// tools (git_remote, git_fetch, git_pull, git_push, git_merge,
 	// git_github_create_repo, git_github_runs, git_github_run_view,
-	// git_github_run_rerun).
-	if base != 38 {
-		t.Fatalf("default tool count = %d, want 38 (download_file must be opt-in)", base)
+	// git_github_run_rerun) + 4 skill tools (list_skills, read_skill,
+	// skills_list, skills_read).
+	if base != 42 {
+		t.Fatalf("default tool count = %d, want 42 (download_file must be opt-in)", base)
 	}
 	withDL, err := mcpserver.CountTools(ctx, mcpserver.NewWithOptions(ws, "test", mcpserver.Options{Downloader: fetch.New(fetch.Options{})}))
 	if err != nil {

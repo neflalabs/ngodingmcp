@@ -112,7 +112,7 @@ func ResolveDefaults(opts Options) (name, title, uri, namespace, instructions st
 // middleware: a lifecycle owner (mayamcpapi.NewCore) does that through hooks.
 func RegisterTools(s *mcp.Server, ws Workspace, opts Options) {
 	_, _, _, namespace, _ := ResolveDefaults(opts)
-	// Core tools: registered unless their module is disabled (38 in total).
+	// Core tools: registered unless their module is disabled (40 in total).
 	on := newModuleSet(opts.Disabled)
 	addFileTools(s, ws)   // read_file, outline, read_symbol, read_files, write_file, list_files, file_info, mkdir_path, move_path, delete_path
 	addEditTools(s, ws)   // replace_text, edit_file, insert_text, delete_lines, replace_lines
@@ -121,6 +121,7 @@ func RegisterTools(s *mcp.Server, ws Workspace, opts Options) {
 		addInspectTools(s, ws) // workspace_stats, validate_syntax, count_tokens
 	}
 	addGitTools(s, ws, on) // git_status, git_diff, git_log + modules git_write and git_remote
+	addSkillTools(s)       // list_skills, read_skill
 
 	// Opt-in tools: registered only when the matching option is set.
 	if opts.Runner != nil {

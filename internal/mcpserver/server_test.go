@@ -96,8 +96,11 @@ func TestServer_CoreToolsRegisteredAndSchemas(t *testing.T) {
 		"git_github_runs":        {isReadOnly: true, isDestructive: nil},
 		"git_github_run_view":    {isReadOnly: true, isDestructive: nil},
 		"git_github_run_rerun":   {isReadOnly: false, isDestructive: boolPtr(false)},
+		"list_skills":            {isReadOnly: true, isDestructive: nil},
+		"read_skill":             {isReadOnly: true, isDestructive: nil},
+		"skills_list":            {isReadOnly: true, isDestructive: nil},
+		"skills_read":            {isReadOnly: true, isDestructive: nil},
 	}
-
 	if len(res.Tools) != len(expectedTools) {
 		t.Fatalf("expected %d tools registered, got %d", len(expectedTools), len(res.Tools))
 	}

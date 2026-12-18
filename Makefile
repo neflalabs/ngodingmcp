@@ -23,7 +23,10 @@ STATICCHECK_VERSION := v0.8.2
 # `ngodingmcp -d` writes this unit with ExecStart="<absolute binary path>" serve.
 UNIT_FILE := $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/systemd/user/ngodingmcp.service
 
-.PHONY: build release clean test check version
+TASKDEV_CLI ?= $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/ngodingmcp/skills/taskdev/scripts/taskdev_cli.py
+TASKDEV_ROOT ?= TaskDev
+
+.PHONY: build release clean test check version taskdev-validate taskdev-sync taskdev-next
 
 # Static, self-contained binary (no libc dependency).
 build:
@@ -45,6 +48,15 @@ version: build
 
 test:
 	go test ./...
+
+taskdev-validate:
+	python3 "$(TASKDEV_CLI)" validate --root "$(TASKDEV_ROOT)"
+
+taskdev-sync:
+	python3 "$(TASKDEV_CLI)" sync --root "$(TASKDEV_ROOT)"
+
+taskdev-next:
+	python3 "$(TASKDEV_CLI)" next --root "$(TASKDEV_ROOT)"
 
 # The same checks as CI: gofmt, vet, staticcheck and the race-enabled tests.
 check:

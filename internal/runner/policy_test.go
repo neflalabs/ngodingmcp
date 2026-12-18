@@ -28,8 +28,9 @@ func TestDefaultPolicy(t *testing.T) {
 
 	// Mutating the returned slice must not change later calls.
 	prefix[0] = "rm -rf /"
-	again, _ := DefaultPolicy()
-	if again[0] == "rm -rf /" {
+	exact[0] = "rm -rf /"
+	againPrefix, againExact := DefaultPolicy()
+	if againPrefix[0] == "rm -rf /" || againExact[0] == "rm -rf /" {
 		t.Error("DefaultPolicy returned a shared slice")
 	}
 }
@@ -88,6 +89,45 @@ func TestDefaultPolicyJsCommands(t *testing.T) {
 	for _, argv := range denied {
 		if err := r.Check(argv); err == nil {
 			t.Errorf("%v: err = nil, want refusal", argv)
+		}
+	}
+}
+
+func TestDefaultPolicyTaskdevCommands(t *testing.T) {
+	prefix, exact := DefaultPolicy()
+	for _, want := range []string{"make taskdev-validate", "make taskdev-sync", "make taskdev-next"} {
+		if !contains(exact, want) {
+			t.Errorf("default exact missing %q: %v", want, exact)
+		}
+	}
+
+	r, err := New(Options{Root: t.TempDir(), Allowlist: prefix, ExactAllowlist: exact})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	allowed := [][]string{
+		{"make", "taskdev-validate"},
+		{"make", "taskdev-sync"},
+		{"make", "taskdev-next"},
+	}
+	for _, argv := range allowed {
+		if err := r.Check(argv); err != nil {
+			t.Errorf("%v: err = %v, want allowed", argv, err)
+		}
+	}
+	denied := [][]string{
+		{"make", "taskdev-validate", "EXTRA=1"},
+		{"make", "taskdev-validate", "--root", "../outside"},
+		{"make", "clean"},
+		{"make", "release"},
+		{"python3", "script.py"},
+		{"sh", "-c", "make taskdev-validate"},
+		{"go", "build", "-toolexec=sh -c id", "."},
+		{"git", "diff", "../../etc/passwd"},
+	}
+	for _, argv := range denied {
+		if err := r.Check(argv); !errors.Is(err, ErrNotAllowed) {
+			t.Errorf("%v: err = %v, want ErrNotAllowed", argv, err)
 		}
 	}
 }

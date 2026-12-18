@@ -40,6 +40,9 @@ var (
 		"pnpm test",
 		"pnpm run build",
 		"pnpm run dev",
+		"make taskdev-validate",
+		"make taskdev-sync",
+		"make taskdev-next",
 		RestartCommand,
 	}
 )
