@@ -651,18 +651,20 @@ input:focus, textarea:focus { border-color: var(--focus-border); }
   min-height: 100vh;
   min-height: 100dvh;
   padding: 20px max(12px, env(safe-area-inset-left)) 20px max(12px, env(safe-area-inset-right));
+  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-size: 20px 20px;
 }
 .consent-card { width: min(440px, calc(100vw - 40px)); }
 .login-card {
   width: min(360px, calc(100vw - 40px));
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   padding: 28px;
   background: var(--bg-2);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  box-shadow: 0 20px 60px var(--shadow);
+  border-top: 3px solid var(--accent);
+  border-radius: 6px;
 }
 .login-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .login-head .brand { font-size: 20px; }
@@ -680,8 +682,20 @@ input:focus, textarea:focus { border-color: var(--focus-border); }
   border: 0;
   background: transparent;
 }
-.login-hint { margin: 0; font-size: 11px; color: var(--muted); line-height: 1.5; }
-.login-hint code { font-family: var(--mono); font-size: 10px; }
+.login-remember input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+}
+.login-card button[type="submit"] {
+  background: var(--accent);
+  color: #0b0d10;
+  border-color: var(--accent);
+  font-weight: 600;
+  border-radius: 6px;
+}
+.login-card button[type="submit"]:hover { filter: brightness(1.06); }
 .login-version { text-align: center; font-size: 10px; color: var(--muted); opacity: .8; }
 button.busy { cursor: progress; }
 .muted { color: var(--muted); margin: 0; font-size: 13px; }
