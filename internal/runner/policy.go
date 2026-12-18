@@ -18,6 +18,9 @@ var (
 		"git status",
 		"git diff",
 		"git log",
+		"make build",
+		"make test",
+		"make check",
 	}
 	DefaultExact = []string{
 		"bun init -y",
@@ -32,6 +35,11 @@ var (
 		"npm test",
 		"npm run build",
 		"npm run dev",
+		"pnpm install",
+		"pnpm install --frozen-lockfile",
+		"pnpm test",
+		"pnpm run build",
+		"pnpm run dev",
 		RestartCommand,
 	}
 )

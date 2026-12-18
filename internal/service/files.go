@@ -14,6 +14,14 @@ import (
 // envRef is the EnvironmentFile path as written in the unit (it may use the
 // %h specifier).
 func renderUnit(exe, envRef string) string {
+	return renderUnitWithPath(exe, envRef, "")
+}
+
+func renderUnitWithPath(exe, envRef, pathEnv string) string {
+	envLine := ""
+	if strings.TrimSpace(pathEnv) != "" {
+		envLine = "Environment=" + quoteExecArg("PATH="+pathEnv) + "\n"
+	}
 	return `# Managed by "ngodingmcp -d": running it again rewrites this file, for
 # example after the binary moved. Put the token and other settings in the
 # environment file below, not here.
@@ -24,7 +32,7 @@ After=network.target
 [Service]
 Type=simple
 ExecStart=` + quoteExecArg(exe) + ` serve
-EnvironmentFile=-` + escapeSpecifiers(envRef) + `
+` + envLine + `EnvironmentFile=-` + escapeSpecifiers(envRef) + `
 Restart=on-failure
 RestartSec=3
 
