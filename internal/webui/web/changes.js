@@ -241,6 +241,24 @@ export function notifyWorkspaceChangeEvent(ev) {
   }
 }
 
+export function resetChanges() {
+  changesList = [];
+  selectedId = null;
+  selectedDetail = null;
+  recentFileBadges.clear();
+  unreadCount = 0;
+  updateUnreadBadge();
+  const split = $("changesSplit");
+  if (split) split.classList.remove("has-selection");
+  const modal = $("changesModal");
+  if (modal && modal.open) {
+    loadChanges();
+  } else {
+    renderTimeline();
+    renderDiffView(null);
+  }
+}
+
 export async function openChangesModal() {
   const modal = $("changesModal");
   if (!modal) return;

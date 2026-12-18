@@ -71,7 +71,7 @@ import {
   bindWorkspaceListeners,
 } from "./workspaces.js";
 import { bindLogsListeners, closeLogsStream } from "./logs.js";
-import { bindChanges, notifyWorkspaceChangeEvent } from "./changes.js";
+import { bindChanges, notifyWorkspaceChangeEvent, resetChanges } from "./changes.js";
 import { bindUIDialog, uiAlert } from "./dialog.js";
 
 // Wire cross-module callbacks once before any listener or init code runs.
@@ -143,6 +143,7 @@ function handleWorkspaceEvent(ev) {
   if (ev.op === "switch") {
     state.expandedDirs.clear();
     clearTabs();
+    resetChanges();
     loadWorkspaces().catch(() => {});
     scheduleTreeRefresh();
     if (!$("procPanel").classList.contains("hidden")) loadProcesses();
