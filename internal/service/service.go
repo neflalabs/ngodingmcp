@@ -439,13 +439,13 @@ func (m *Manager) Status(ctx context.Context) *Status {
 	if st.Running() {
 		st.Listening = m.Listening(st.Addr)
 	}
-		if data, err := os.ReadFile(m.UnitPath); err == nil {
-			content := string(data)
-			st.UnitExe = execPathFromUnit(content)
-			if unitPATH := unitPATHFromContent(content); unitPATH != "" && !pathHasTool(unitPATH, "go", runtime.GOOS) {
-				st.Warnings = append(st.Warnings, "go was not found in the unit PATH; run `ngodingmcp -d` after installing Go")
-			}
+	if data, err := os.ReadFile(m.UnitPath); err == nil {
+		content := string(data)
+		st.UnitExe = execPathFromUnit(content)
+		if unitPATH := unitPATHFromContent(content); unitPATH != "" && !pathHasTool(unitPATH, "go", runtime.GOOS) {
+			st.Warnings = append(st.Warnings, "go was not found in the unit PATH; run `ngodingmcp -d` after installing Go")
 		}
+	}
 	if st.UnitExe != "" && st.UnitExe != m.Exe {
 		st.Warnings = append(st.Warnings, fmt.Sprintf(
 			"the service runs %s, not this binary (%s); run `%s -d` to switch it", st.UnitExe, m.Exe, m.Exe))
