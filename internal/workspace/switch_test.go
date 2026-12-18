@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"errors"
+	"ngodingmcp/internal/changehistory"
 	"os"
 	"path/filepath"
 	"testing"
@@ -145,5 +146,57 @@ func TestResolveRoot(t *testing.T) {
 				t.Errorf("ResolveRoot(~) = %q, want %q", got, want)
 			}
 		}
+	}
+}
+
+func TestSwitchSwitchesChangeHistory(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	a, b := t.TempDir(), t.TempDir()
+	w, err := New(a, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootA := w.Root()
+	rootB, err := ResolveRoot(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pathA, err := changehistory.DefaultHistoryPath(rootA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bufA, err := changehistory.New(changehistory.Options{Path: pathA})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.SetChangeHistory(bufA)
+
+	if _, _, err := w.WriteFile("a.txt", "hello a"); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.ChangeHistory().List(10, "", ""); len(got) != 1 || got[0].Path != "a.txt" {
+		t.Fatalf("workspace A history = %+v, want [a.txt]", got)
+	}
+
+	if err := w.Switch(context.Background(), Settings{Root: rootB}, nil); err != nil {
+		t.Fatalf("Switch to B: %v", err)
+	}
+	if got := w.ChangeHistory().List(10, "", ""); len(got) != 0 {
+		t.Fatalf("workspace B initial history = %+v, want empty", got)
+	}
+
+	if _, _, err := w.WriteFile("b.txt", "hello b"); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.ChangeHistory().List(10, "", ""); len(got) != 1 || got[0].Path != "b.txt" {
+		t.Fatalf("workspace B history = %+v, want [b.txt]", got)
+	}
+
+	// Switching back to A should reload A's JSONL history.
+	if err := w.Switch(context.Background(), Settings{Root: rootA}, nil); err != nil {
+		t.Fatalf("Switch back to A: %v", err)
+	}
+	if got := w.ChangeHistory().List(10, "", ""); len(got) != 1 || got[0].Path != "a.txt" {
+		t.Fatalf("workspace A reloaded history = %+v, want [a.txt]", got)
 	}
 }

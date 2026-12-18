@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"ngodingmcp/internal/changehistory"
 	"os"
 	"path/filepath"
 	"strings"
@@ -100,6 +101,16 @@ func (w *Workspace) Switch(ctx context.Context, s Settings, during func() error)
 		}
 	}
 	w.st.Store(&state{root: s.Root, maxRead: normalizeMaxRead(s.MaxRead), allowSensitive: s.AllowSensitive})
+	if w.history.Load() != nil {
+		var buf *changehistory.Buffer
+		if histPath, err := changehistory.DefaultHistoryPath(s.Root); err == nil {
+			buf, _ = changehistory.New(changehistory.Options{Path: histPath})
+		}
+		if buf == nil {
+			buf, _ = changehistory.New(changehistory.Options{})
+		}
+		w.SetChangeHistory(buf)
+	}
 	w.hub.notify("switch", "", "")
 	return nil
 }
