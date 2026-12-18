@@ -27,7 +27,7 @@ import (
 const usageText = `NgodingMCP — sandboxed text-editor MCP server
 
 Usage:
-  ngodingmcp                    Start the server, or open the control panel in a terminal
+  ngodingmcp                    Show this help
   ngodingmcp serve [flags]      Start the HTTP server in the foreground, without the TUI
                                 (what the background service runs)
   ngodingmcp tui [flags]        Open the terminal control panel
@@ -42,48 +42,47 @@ Background service (systemd user service, no root needed):
   ngodingmcp restart            Restart it, e.g. after a rebuild or an env file edit
   ngodingmcp stop               Stop it (it stays enabled for the next login)
 
-Server flags:
-  -addr string             HTTP listen address (default "127.0.0.1:8080")
-  -root string             workspace root directory, created if missing
-  -token string            shared auth token; generated when empty
-  -max-file-bytes int      maximum file size read by tools, in bytes (default 2097152)
-  -allow-run               enable the opt-in run_command and background process tools (built-in policy)
-  -run-allow string        override built-in command prefixes (comma-separated)
-  -run-allow-exact string  override built-in exact commands with no extra arguments
-  -run-timeout duration    per-command timeout for run_command (default 1m0s)
-  -allow-sensitive         let tools read, list and edit sensitive files such as .env,
-                           private keys and .git internals (blocked by default)
-  -allow-download          enable the opt-in download_file tool (https, public hosts only)
-  -download-allow-host string
-                           limit download_file to these hosts (comma-separated,
-                           "*.example.com" for subdomains); empty = any public host
-  -download-max-bytes int  maximum size per download_file call (default 20971520)
-  -upload-max-bytes int    maximum size per file uploaded in the web UI (default 20971520)
-  -public-url string       external base URL of this server (e.g. "https://mcp.example.com");
-                           used as the OAuth issuer/resource identifier. Default derives it
-                           from the request Host header
-  -trusted-proxy string    comma-separated peers whose X-Forwarded-Proto header is
-                           honored when deriving the OAuth issuer behind a TLS-terminating
-                           proxy (default "loopback"). Keywords: loopback, private, none;
-                           otherwise CIDR blocks or single IPs (e.g. Cloudflare's ranges)
-  -oauth                   enable the embedded OAuth authorization server for /mcp
-                           (default true). Disable with --oauth=false
+Core flags:
+  --addr string                 HTTP listen address (default "127.0.0.1:8080")
+  --root string                 workspace root directory, created if missing
+  --token string                shared auth token; generated when empty
+  --public-url string           external base URL (e.g. "https://mcp.example.com")
+                                for OAuth issuer/resource identifier
 
-Control panel flags:
-  -root string             preset workspace root
-  -addr string             preset listen address
-  -token string            preset auth token
+Opt-in feature flags:
+  --allow-run                   enable run_command and background process tools
+  --allow-sensitive             allow reading/editing sensitive files (.env, keys, .git)
+  --allow-download              enable download_file tool (https, public hosts only)
+
+Advanced flags (usually set via config.json or env):
+  --max-file-bytes int          max file size read by tools, in bytes (default 2097152)
+  --run-allow string            override built-in command prefixes (comma-separated)
+  --run-allow-exact string      override built-in exact commands (no extra args)
+  --run-timeout duration        per-command timeout for run_command (default 1m0s)
+  --download-allow-host string  limit download_file hosts (comma-separated;
+                                "*.example.com" for subdomains); empty = any public host
+  --download-max-bytes int      max size per download_file call (default 20971520)
+  --upload-max-bytes int        max size per web UI file upload (default 20971520)
+  --trusted-proxy string        peers whose X-Forwarded-Proto is honored (default "loopback");
+                                keywords: loopback, private, none; or CIDR/IP list
+  --oauth                       enable embedded OAuth server for /mcp (default true);
+                                disable with --oauth=false
+  --disable-tools string        comma-separated core tool modules to omit from tools/list
+
+Control panel flags (ngodingmcp tui):
+  --root string                 preset workspace root
+  --addr string                 preset listen address
+  --token string                preset auth token
 
 Environment: NGODINGMCP_ADDR, NGODINGMCP_ROOT, NGODINGMCP_TOKEN,
-             NGODINGMCP_ALLOW_RUN, NGODINGMCP_RUN_ALLOWLIST,
+             NGODINGMCP_PUBLIC_URL, NGODINGMCP_ALLOW_RUN, NGODINGMCP_RUN_ALLOWLIST,
              NGODINGMCP_RUN_ALLOWLIST_EXACT, NGODINGMCP_RUN_TIMEOUT,
              NGODINGMCP_ALLOW_SENSITIVE, NGODINGMCP_ALLOW_DOWNLOAD,
              NGODINGMCP_DOWNLOAD_ALLOW_HOSTS, NGODINGMCP_DOWNLOAD_MAX_BYTES,
-             NGODINGMCP_UPLOAD_MAX_BYTES, NGODINGMCP_PUBLIC_URL,
-             NGODINGMCP_TRUSTED_PROXIES,
-             NGODINGMCP_OAUTH
+             NGODINGMCP_UPLOAD_MAX_BYTES, NGODINGMCP_TRUSTED_PROXIES,
+             NGODINGMCP_OAUTH, NGODINGMCP_DISABLE_TOOLS
 
-Settings are also loaded from the TUI config file (see "ngodingmcp tui");
+Settings are also loaded from ~/.config/ngodingmcp/config.json (see "ngodingmcp tui");
 flags and environment variables override it.
 
 Examples:
@@ -99,12 +98,7 @@ func main() {
 	args := os.Args[1:]
 
 	if len(args) == 0 {
-		// No arguments in an interactive terminal: open the control panel.
-		if stdinIsTerminal() {
-			runTUIOrDie(nil)
-			return
-		}
-		runServerOrDie(nil)
+		fmt.Print(usageText)
 		return
 	}
 
