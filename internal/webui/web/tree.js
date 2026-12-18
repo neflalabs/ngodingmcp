@@ -1,0 +1,273 @@
+// tree.js — Workspace file tree rendering and file/folder CRUD actions.
+
+import { treeEl, debounce, state, api, setStatus, ctx } from "./core.js";
+
+let treeLoadToken = 0;
+
+export async function loadTree() {
+  const token = ++treeLoadToken;
+  const prevScroll = treeEl.scrollTop;
+  const frag = document.createDocumentFragment();
+  try {
+    await renderDir(frag, "", token);
+    if (token !== treeLoadToken) return;
+    treeEl.innerHTML = "";
+    treeEl.appendChild(frag);
+    treeEl.scrollTop = prevScroll;
+    setStatus("workspace loaded");
+  } catch (err) {
+    if (token === treeLoadToken) setStatus(err.message, true);
+  }
+}
+
+export const scheduleTreeRefresh = debounce(() => {
+  loadTree();
+}, 180);
+
+export async function renderDir(parent, dir, token = treeLoadToken) {
+  const data = await api("/tree?path=" + encodeURIComponent(dir));
+  if (token !== treeLoadToken) return;
+  for (const entry of data.entries) {
+    const li = document.createElement("li");
+    const row = document.createElement("div");
+    row.className = "node " + (entry.isDir ? "dir" : "file");
+    row.title = entry.path;
+
+    const label = document.createElement("span");
+    label.className = "node-label";
+    label.textContent = entry.name;
+    row.appendChild(label);
+
+    // Hover action buttons
+    const actions = document.createElement("span");
+    actions.className = "node-actions";
+
+    const btnRename = document.createElement("button");
+    btnRename.title = entry.isDir ? "Rename folder" : "Rename file";
+    btnRename.textContent = "✏";
+    btnRename.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      await renamePath(entry.path, entry.isDir);
+    });
+
+    const btnDel = document.createElement("button");
+    btnDel.className = "act-del";
+    btnDel.title = entry.isDir ? "Delete folder" : "Delete file";
+    btnDel.textContent = "✕";
+    btnDel.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      await deletePath(entry.path, entry.isDir);
+    });
+
+    actions.append(btnRename, btnDel);
+
+    if (entry.isDir) {
+      const btnAddFile = document.createElement("button");
+      btnAddFile.title = "New file in this folder";
+      btnAddFile.textContent = "+f";
+      btnAddFile.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        await newFileIn(entry.path);
+      });
+      actions.insertBefore(btnAddFile, btnRename);
+    }
+
+    row.appendChild(actions);
+
+    if (entry.isDir) {
+      const children = document.createElement("ul");
+      const wasOpen = state.expandedDirs.has(entry.path);
+      children.hidden = !wasOpen;
+      if (wasOpen) {
+        row.classList.add("open");
+      }
+      row.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        if (children.hidden && !children.dataset.loaded) {
+          try {
+            await renderDir(children, entry.path, treeLoadToken);
+            children.dataset.loaded = "1";
+          } catch (err) {
+            setStatus(err.message, true);
+            return;
+          }
+        }
+        children.hidden = !children.hidden;
+        row.classList.toggle("open", !children.hidden);
+        if (children.hidden) {
+          state.expandedDirs.delete(entry.path);
+        } else {
+          state.expandedDirs.add(entry.path);
+        }
+      });
+      li.append(row, children);
+      if (wasOpen) {
+        try {
+          await renderDir(children, entry.path, token);
+          children.dataset.loaded = "1";
+        } catch (_) {
+          // Directory may have been removed or become inaccessible; collapse it.
+          state.expandedDirs.delete(entry.path);
+          children.hidden = true;
+          row.classList.remove("open");
+        }
+      }
+    } else {
+      if (entry.path === state.currentPath) {
+        row.classList.add("active");
+        state.activeNode = row;
+      }
+      row.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        ctx.openFile(entry.path);
+      });
+      li.append(row);
+    }
+    parent.appendChild(li);
+  }
+}
+
+export function remapExpandedDirs(oldPath, newPath) {
+  const updated = new Set();
+  for (const dir of state.expandedDirs) {
+    if (dir === oldPath) {
+      updated.add(newPath);
+    } else if (dir.startsWith(oldPath + "/")) {
+      updated.add(newPath + dir.slice(oldPath.length));
+    } else {
+      updated.add(dir);
+    }
+  }
+  state.expandedDirs = updated;
+}
+
+export function pruneExpandedDirs(targetPath, isDir) {
+  if (!isDir) return;
+  for (const dir of Array.from(state.expandedDirs)) {
+    if (dir === targetPath || dir.startsWith(targetPath + "/")) {
+      state.expandedDirs.delete(dir);
+    }
+  }
+}
+
+export async function renamePath(oldPath, isDir) {
+  const to = prompt(`Rename ${isDir ? "folder" : "file"}:`, oldPath);
+  if (!to || to === oldPath) return;
+  try {
+    const data = await api("/rename", {
+      method: "POST",
+      body: { from: oldPath, to },
+    });
+    if (isDir) remapExpandedDirs(oldPath, data.path);
+    ctx.remapTabPaths(oldPath, data.path);
+    await loadTree();
+    setActiveNode(state.currentPath);
+    setStatus(`Renamed to ${data.path}`);
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+export async function deletePath(targetPath, isDir) {
+  const promptMsg = isDir
+    ? `Delete folder "${targetPath}" and all its contents?`
+    : `Delete file "${targetPath}"?`;
+  if (!confirm(promptMsg)) return;
+
+  try {
+    await api(`/file?path=${encodeURIComponent(targetPath)}&recursive=${isDir ? "1" : "0"}`, {
+      method: "DELETE",
+    });
+    pruneExpandedDirs(targetPath, isDir);
+    ctx.dropTabs(targetPath, isDir);
+    await loadTree();
+    setStatus(`Deleted ${targetPath}`);
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+export async function newFileIn(dirPath) {
+  const name = prompt(`New file inside "${dirPath}":`);
+  if (!name) return;
+  const p = dirPath.replace(/\/+$/, "") + "/" + name.replace(/^\/+/, "");
+  try {
+    const data = await api("/file", { method: "PUT", body: { path: p, content: "" } });
+    state.expandedDirs.add(dirPath);
+    await loadTree();
+    await ctx.openFile(data.path);
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+export function setActiveNode(path) {
+  if (state.activeNode) state.activeNode.classList.remove("active");
+  state.activeNode = null;
+  for (const el of treeEl.querySelectorAll(".node.file")) {
+    if (el.title === path) {
+      el.classList.add("active");
+      state.activeNode = el;
+      break;
+    }
+  }
+}
+
+// --- Top-level Tree / Current File Actions --------------------------------
+
+export async function newFile() {
+  const p = prompt("New file path (relative to workspace root):");
+  if (!p) return;
+  try {
+    const data = await api("/file", { method: "PUT", body: { path: p, content: "" } });
+    await loadTree();
+    await ctx.openFile(data.path);
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+export async function newFolder() {
+  const p = prompt("New folder path (relative to workspace root):");
+  if (!p) return;
+  try {
+    await api("/mkdir", { method: "POST", body: { path: p } });
+    await loadTree();
+    setStatus("folder created");
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+export async function renameCurrent() {
+  if (!state.currentPath) return;
+  const oldPath = state.currentPath;
+  const to = prompt("Rename to:", oldPath);
+  if (!to || to === oldPath) return;
+  try {
+    const data = await api("/rename", {
+      method: "POST",
+      body: { from: oldPath, to },
+    });
+    // Preserve dirty state if the editor has unsaved buffer edits.
+    ctx.remapTabPaths(oldPath, data.path);
+    await loadTree();
+    setActiveNode(state.currentPath);
+    setStatus("renamed");
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+export async function deleteCurrent() {
+  if (!state.currentPath) return;
+  if (!confirm(`Delete ${state.currentPath}?`)) return;
+  try {
+    await api("/file?path=" + encodeURIComponent(state.currentPath), { method: "DELETE" });
+    ctx.dropTabs(state.currentPath, false);
+    await loadTree();
+    setStatus("deleted");
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}

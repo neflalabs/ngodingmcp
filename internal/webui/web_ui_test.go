@@ -63,13 +63,18 @@ func TestResponsiveUIAssets(t *testing.T) {
 	}
 
 	appJS := get("/static/app.js")
+	toolsJS := get("/static/tools.js")
 	// Stats tables must scroll horizontally inside the modal.
-	if strings.Count(appJS, `class="table-scroll"`) < 2 {
+	if strings.Count(toolsJS, `class="table-scroll"`) < 2 {
 		t.Error("stats tables are not wrapped in .table-scroll")
 	}
 	// Every dialog.modal closes on backdrop click.
 	if !strings.Contains(appJS, `querySelectorAll("dialog.modal")`) {
 		t.Error("app.js lacks the generic backdrop-click close for dialogs")
+	}
+	// Ensure all ES modules are served.
+	for _, mod := range []string{"core.js", "tabs.js", "tree.js", "editor.js", "processes.js", "workspaces.js"} {
+		_ = get("/static/" + mod)
 	}
 
 	index := get("/")
