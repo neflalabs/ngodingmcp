@@ -82,7 +82,10 @@
     </div>
     <div class="editor-container">
       <div id="lineNumbers" class="line-numbers">1</div>
-      <textarea id="editor" spellcheck="false" placeholder="Select a file on the left to start editing…" disabled></textarea>
+      <div id="editorStack" class="editor-stack">
+        <pre id="editorHighlight" class="editor-highlight" aria-hidden="true"><code id="editorHighlightCode"></code></pre>
+        <textarea id="editor" spellcheck="false" placeholder="Select a file on the left to start editing…" disabled></textarea>
+      </div>
       <div id="mdPreview" class="md-preview hidden" aria-label="Markdown preview"></div>
     </div>
     <div id="syntaxBanner" class="syntax-banner hidden"></div>
@@ -373,6 +376,16 @@
   </div>
 </dialog>
 
+<script src="/static/vendor/hljs/highlight.min.js"></script>
+<script src="/static/vendor/hljs/languages/go.min.js"></script>
+<script src="/static/vendor/hljs/languages/javascript.min.js"></script>
+<script src="/static/vendor/hljs/languages/typescript.min.js"></script>
+<script src="/static/vendor/hljs/languages/json.min.js"></script>
+<script src="/static/vendor/hljs/languages/xml.min.js"></script>
+<script src="/static/vendor/hljs/languages/css.min.js"></script>
+<script src="/static/vendor/hljs/languages/yaml.min.js"></script>
+<script src="/static/vendor/hljs/languages/bash.min.js"></script>
+<script src="/static/vendor/hljs/languages/markdown.min.js"></script>
 <script type="module" src="/static/app.js"></script>
 </body>
 </html>

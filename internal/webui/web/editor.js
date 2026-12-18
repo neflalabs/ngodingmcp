@@ -16,6 +16,18 @@ import {
   ctx,
 } from "./core.js";
 import { isMarkdownPath } from "./markdown.js";
+import { updateHighlight, syncHighlightScroll } from "./highlight.js";
+
+function refreshHighlight() {
+  const codeEl = $("editorHighlightCode");
+  if (codeEl) updateHighlight(editor, codeEl, state.currentPath);
+}
+
+function syncEditorScroll() {
+  lineNumbers.scrollTop = editor.scrollTop;
+  const preEl = $("editorHighlight");
+  if (preEl) syncHighlightScroll(editor, preEl);
+}
 
 const textEncoder = new TextEncoder();
 
@@ -62,7 +74,7 @@ export function jumpToLine(lineNum) {
   const lineHeight = parseFloat(getComputedStyle(editor).lineHeight) || 20;
   const targetTop = Math.max(0, (clamped - 1) * lineHeight - editor.clientHeight / 3);
   editor.scrollTop = targetTop;
-  lineNumbers.scrollTop = targetTop;
+  syncEditorScroll();
 }
 
 export async function openFile(path, lineNum = null, options = {}) {
@@ -124,7 +136,7 @@ export async function openFile(path, lineNum = null, options = {}) {
       const maxPos = editor.value.length;
       editor.setSelectionRange(Math.min(prevSelStart, maxPos), Math.min(prevSelEnd, maxPos));
       editor.scrollTop = prevScrollTop;
-      lineNumbers.scrollTop = prevScrollTop;
+      syncEditorScroll();
       if (previewEl && tab.preview) {
         tab.previewScrollTop = prevPreviewScrollTop;
         previewEl.scrollTop = prevPreviewScrollTop;
@@ -133,7 +145,7 @@ export async function openFile(path, lineNum = null, options = {}) {
     } else if (!lineNum) {
       editor.setSelectionRange(0, 0);
       editor.scrollTop = 0;
-      lineNumbers.scrollTop = 0;
+      syncEditorScroll();
       if (previewEl) {
         tab.previewScrollTop = 0;
         previewEl.scrollTop = 0;
@@ -188,9 +200,21 @@ export async function checkSyntax() {
   try {
     const res = await api("/validate?path=" + encodeURIComponent(state.currentPath));
     syntaxBanner.classList.remove("hidden");
-    if (res.valid) {
+    if (res.check === "none") {
+      syntaxBanner.className = "syntax-banner info";
+      const label = res.language && res.language !== "unknown" ? res.language : "this file type";
+      syntaxBanner.textContent = `No syntax checker for ${label}`;
+      setTimeout(() => {
+        if (syntaxBanner.classList.contains("info")) {
+          syntaxBanner.classList.add("hidden");
+        }
+      }, 4000);
+    } else if (res.valid) {
       syntaxBanner.className = "syntax-banner success";
-      syntaxBanner.textContent = `✓ Syntax OK (${res.language})`;
+      syntaxBanner.textContent =
+        res.check === "delimiters"
+          ? `✓ Delimiters OK (${res.language})`
+          : `✓ Syntax OK (${res.language})`;
       setTimeout(() => {
         if (syntaxBanner.classList.contains("success")) {
           syntaxBanner.classList.add("hidden");
@@ -198,7 +222,10 @@ export async function checkSyntax() {
       }, 4000);
     } else {
       syntaxBanner.className = "syntax-banner";
-      let msg = `Syntax Errors (${res.language}):\n`;
+      let msg =
+        res.check === "delimiters"
+          ? `Delimiter Errors (${res.language}):\n`
+          : `Syntax Errors (${res.language}):\n`;
       for (const e of res.errors || []) {
         msg += `• Line ${e.line}, Col ${e.col}: ${e.message}\n`;
       }
@@ -234,12 +261,15 @@ export function insertEditorText(text, selStart, selEnd) {
 }
 
 export function bindEditorListeners() {
-  // Sync line number scroll with editor
+  // Sync line number and highlight overlay scroll with editor
   editor.addEventListener("scroll", () => {
-    lineNumbers.scrollTop = editor.scrollTop;
+    syncEditorScroll();
   });
 
-  editor.addEventListener("input", () => ctx.markDirty());
+  editor.addEventListener("input", () => {
+    refreshHighlight();
+    ctx.markDirty();
+  });
   editor.addEventListener("click", updateCursor);
   editor.addEventListener("keyup", updateCursor);
   editor.addEventListener("keydown", (ev) => {

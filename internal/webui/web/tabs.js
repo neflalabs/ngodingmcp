@@ -14,6 +14,7 @@ import {
   iconEl,
 } from "./core.js";
 import { isMarkdownPath, renderMarkdown } from "./markdown.js";
+import { updateHighlight, syncHighlightScroll } from "./highlight.js";
 import { uiConfirm } from "./dialog.js";
 
 export const openTabs = [];
@@ -50,10 +51,12 @@ export function syncMarkdownView() {
   const btnPreview = $("btnMdPreview");
   if (!toggle || !previewEl) return;
 
+  const stack = $("editorStack");
   const isMd = isMarkdownPath(state.currentPath);
   toggle.classList.toggle("hidden", !isMd);
   if (!isMd) {
     previewEl.classList.add("hidden");
+    if (stack) stack.classList.remove("hidden");
     editor.classList.remove("hidden");
     lineNumbers.classList.remove("hidden");
     return;
@@ -67,10 +70,12 @@ export function syncMarkdownView() {
   if (showPreview) {
     previewEl.innerHTML = renderMarkdown(editor.value);
     previewEl.classList.remove("hidden");
+    if (stack) stack.classList.add("hidden");
     editor.classList.add("hidden");
     lineNumbers.classList.add("hidden");
   } else {
     previewEl.classList.add("hidden");
+    if (stack) stack.classList.remove("hidden");
     editor.classList.remove("hidden");
     lineNumbers.classList.remove("hidden");
   }
@@ -175,9 +180,13 @@ export function applyTabToEditor(tab, lineNum = null) {
     editor.setSelectionRange(Math.min(tab.selectionStart || 0, maxPos), Math.min(tab.selectionEnd || 0, maxPos));
     editor.scrollTop = tab.scrollTop || 0;
     lineNumbers.scrollTop = tab.scrollTop || 0;
+    const preEl = $("editorHighlight");
+    if (preEl) syncHighlightScroll(editor, preEl);
     ctx.updateCursor();
     if (!(isMarkdownPath(tab.path) && tab.preview)) editor.focus();
   }
+  const codeEl = $("editorHighlightCode");
+  if (codeEl) updateHighlight(editor, codeEl, tab.path);
   setStatus(tab.statusText || `${countLinesFast(editor.value)} lines · ${tab.size ?? 0} bytes`);
 }
 
@@ -185,6 +194,8 @@ export function resetEditorView(statusMsg) {
   clearExternalConflict();
   ctx.setActiveNode(null);
   editor.value = "";
+  const codeEl = $("editorHighlightCode");
+  if (codeEl) updateHighlight(editor, codeEl, null);
   syntaxBanner.classList.add("hidden");
   syntaxBanner.textContent = "";
   state.currentPath = null;

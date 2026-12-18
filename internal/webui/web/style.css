@@ -388,15 +388,54 @@ input:focus, textarea:focus { border-color: var(--focus-border); }
   border-right: 1px solid var(--border);
 }
 
-#editor {
+.editor-stack {
+  position: relative;
   flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.editor-stack.hidden { display: none; }
+
+.editor-highlight {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 16px 16px;
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.55;
+  tab-size: 2;
+  white-space: pre;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--text);
+  background: transparent;
+}
+
+.editor-highlight code {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  tab-size: inherit;
+  white-space: pre;
+  padding: 0;
+  background: transparent;
+}
+
+#editor {
+  position: relative;
+  width: 100%;
   height: 100%;
   resize: none;
   border: none;
   border-radius: 0;
   padding: 16px 16px;
   background: transparent;
-  color: var(--text);
+  color: transparent;
+  caret-color: var(--text);
   font-family: var(--mono);
   font-size: 13px;
   line-height: 1.55;
@@ -404,7 +443,44 @@ input:focus, textarea:focus { border-color: var(--focus-border); }
   white-space: pre;
   overflow: auto;
 }
+#editor::selection {
+  background: rgba(56, 189, 248, 0.28);
+  color: transparent;
+}
 #editor:disabled { opacity: .6; }
+
+/* Highlight.js token palette (flat dark theme) */
+.hljs-comment,
+.hljs-quote { color: #6b7280; font-style: italic; }
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-doctag { color: #c084fc; }
+.hljs-string,
+.hljs-regexp,
+.hljs-template-variable,
+.hljs-addition { color: #34d399; }
+.hljs-number,
+.hljs-literal,
+.hljs-symbol,
+.hljs-bullet { color: #fb923c; }
+.hljs-title,
+.hljs-section,
+.hljs-function .hljs-title,
+.hljs-title.function_ { color: #38bdf8; }
+.hljs-type,
+.hljs-built_in,
+.hljs-class .hljs-title,
+.hljs-title.class_ { color: #fbbf24; }
+.hljs-attr,
+.hljs-attribute,
+.hljs-property,
+.hljs-name { color: #2dd4bf; }
+.hljs-variable,
+.hljs-params,
+.hljs-meta { color: #e2e8f0; }
+.hljs-deletion { color: #f87171; }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: 600; }
 
 .syntax-banner {
   padding: 6px 14px;
@@ -420,6 +496,11 @@ input:focus, textarea:focus { border-color: var(--focus-border); }
   background: var(--banner-ok-bg);
   border-color: var(--banner-ok-border);
   color: var(--banner-ok-text);
+}
+.syntax-banner.info {
+  background: var(--bg-2);
+  border-color: var(--border);
+  color: var(--muted);
 }
 .syntax-banner.hidden { display: none; }
 
