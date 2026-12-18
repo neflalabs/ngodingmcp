@@ -138,15 +138,6 @@ func runTUIOrDie(args []string) {
 		os.Exit(1)
 	}
 }
-
-func stdinIsTerminal() bool {
-	info, err := os.Stdin.Stat()
-	if err != nil {
-		return false
-	}
-	return info.Mode()&os.ModeCharDevice != 0
-}
-
 func runTUI(root, addr, token string) error {
 	model := tui.NewWithPreset(buildinfo.Version(), root, addr, token)
 	if err := model.ConfigError(); err != nil {
