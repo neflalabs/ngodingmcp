@@ -72,7 +72,7 @@ import {
 } from "./workspaces.js";
 import { bindLogsListeners, closeLogsStream } from "./logs.js";
 import { bindChanges, notifyWorkspaceChangeEvent, resetChanges } from "./changes.js";
-import { bindUIDialog, uiAlert } from "./dialog.js";
+import { bindUIDialog, uiAlert, uiConfirm } from "./dialog.js";
 
 // Wire cross-module callbacks once before any listener or init code runs.
 Object.assign(ctx, {
@@ -265,11 +265,25 @@ function connectWorkspaceEvents() {
 
 // --- Settings Modal -------------------------------------------------------
 
+function setSettingsTokenVisible(visible) {
+  const input = $("settingsToken");
+  const btn = $("btnToggleSettingsToken");
+  if (!input || !btn) return;
+  input.type = visible ? "text" : "password";
+  btn.setAttribute("aria-pressed", String(visible));
+  const label = visible ? "Hide token" : "Show token";
+  btn.title = label;
+  btn.setAttribute("aria-label", label);
+  const use = btn.querySelector("use");
+  if (use) use.setAttribute("href", visible ? "#i-eyeOff" : "#i-eye");
+}
+
 async function openSettingsModal() {
   try {
     const s = await api("/settings");
     $("settingsAddr").value = s.addr || "";
     $("settingsToken").value = s.token || "";
+    setSettingsTokenVisible(false);
     $("settingsRun").checked = !!s.runEnabled;
     $("settingsSensitive").checked = !!s.allowSensitive;
     $("settingsDownload").checked = !!s.allowDownload;
@@ -304,6 +318,45 @@ async function saveSettings() {
   } catch (err) {
     setStatus("settings: " + err.message, true);
     await uiAlert("settings: " + err.message, { title: "Settings" });
+  }
+}
+
+async function restartServer() {
+  const ok = await uiConfirm("Restart the NgodingMCP server now? Connections will drop for a few seconds.", {
+    title: "Restart server",
+    okLabel: "Restart",
+  });
+  if (!ok) return;
+  const btn = $("btnRestartServer");
+  const prevLabel = btn ? btn.textContent : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Restarting…";
+  }
+  setStatus("restarting server…", false);
+  try {
+    const res = await api("/restart", { method: "POST" });
+    $("settingsModal").close();
+    const msg = (res.message || "").trim();
+    const already = /already scheduled/i.test(msg);
+    setStatus(
+      already
+        ? "restart already scheduled"
+        : "restart scheduled — server will be back in a few seconds",
+      false,
+    );
+    await uiAlert(msg || "Restart scheduled. The server will come back in a few seconds.", {
+      title: "Restart server",
+    });
+  } catch (err) {
+    const cleanErr = String(err.message || "failed").replace(/`/g, "");
+    setStatus("restart failed: " + cleanErr, true);
+    await uiAlert("Could not restart server: " + cleanErr, { title: "Restart server" });
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = prevLabel || "Restart server";
+    }
   }
 }
 
@@ -356,7 +409,11 @@ if ($("btnExternalDismiss")) {
 }
 
 $("btnSettings").addEventListener("click", openSettingsModal);
+$("btnToggleSettingsToken").addEventListener("click", () => {
+  setSettingsTokenVisible($("settingsToken").type === "password");
+});
 $("btnCloseSettings").addEventListener("click", () => $("settingsModal").close());
+$("btnRestartServer").addEventListener("click", restartServer);
 $("btnCancelSettings").addEventListener("click", () => $("settingsModal").close());
 $("btnSaveSettings").addEventListener("click", saveSettings);
 

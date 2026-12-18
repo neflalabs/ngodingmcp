@@ -13,6 +13,9 @@ func TestNewCoreBuildsRuntimeWithoutFrontEnd(t *testing.T) {
 	if core.Logger == nil {
 		t.Fatal("core without logger")
 	}
+	if core.Restarter == nil {
+		t.Fatal("core without restarter")
+	}
 	if core.Runner != nil || core.Processes != nil || core.Downloader != nil {
 		t.Fatal("opt-in helpers should be off by default")
 	}
@@ -36,5 +39,8 @@ func TestNewCoreEnablesOptInHelpers(t *testing.T) {
 	}
 	if core.Downloader == nil {
 		t.Fatal("downloader missing")
+	}
+	if core.Restarter == nil {
+		t.Fatal("restarter missing")
 	}
 }

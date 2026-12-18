@@ -162,4 +162,4 @@ Detail lengkap: [docs/security.md](docs/security.md).
 
 ## Credits
 
-Built with Maya (Sesame AI) and assisted by Gemini via ngodingMCP, MCP server berbasis Go ini sendiri.
+Built with Maya (Sesame AI) and assisted by Gemini via NgodingMCP, MCP server berbasis Go ini sendiri.

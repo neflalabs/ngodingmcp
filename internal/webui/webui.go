@@ -43,6 +43,8 @@ type UI struct {
 	logBuf  *logbuf.Buffer
 	// workspaces drives the workspace selector; nil hides it.
 	workspaces Workspaces
+	// restarter schedules a systemd self-restart when set.
+	restarter func() (string, error)
 
 	// uploadMax caps each uploaded file; logger receives upload activity.
 	uploadMax int64
@@ -75,6 +77,9 @@ func (u *UI) SetProcesses(p *procman.Manager) { u.procs = p }
 // SetLogBuffer attaches the in-memory log buffer used by GET /api/logs and
 // GET /api/logs/stream.
 func (u *UI) SetLogBuffer(b *logbuf.Buffer) { u.logBuf = b }
+
+// SetRestarter attaches the callback used by POST /api/restart.
+func (u *UI) SetRestarter(fn func() (string, error)) { u.restarter = fn }
 
 type staticAssetMeta struct {
 	version string
@@ -334,6 +339,20 @@ func (u *UI) addSettingsRoutes(mux *http.ServeMux) {
 	// the workspace gate and then asks for a write lock deadlocks.
 	mux.HandleFunc("GET /settings", u.handleGetSettings)
 	mux.HandleFunc("PUT /settings", u.handlePutSettings)
+	mux.HandleFunc("POST /restart", u.handleRestart)
+}
+
+func (u *UI) handleRestart(w http.ResponseWriter, r *http.Request) {
+	if u.restarter == nil {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "self restart is not configured"})
+		return
+	}
+	msg, err := u.restarter()
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"message": msg})
 }
 
 func (u *UI) filesAPI() http.Handler {

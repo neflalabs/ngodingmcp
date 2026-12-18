@@ -42,41 +42,41 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f6f7f9;
-  --bg-2: #ffffff;
-  --bg-3: #eef1f5;
-  --border: #d5dbe3;
-  --text: #1f2933;
-  --muted: #5f6b7a;
-  --accent: #0f766e;
-  --accent-2: #0369a1;
-  --danger: #dc2626;
-  --success: #16a34a;
-  --warning: #b45309;
+  --bg: #faf8f5;
+  --bg-2: #f4f1ec;
+  --bg-3: #ebe6de;
+  --border: #dcd5ca;
+  --text: #2c3036;
+  --muted: #6c6a64;
+  --accent: #2f6f66;
+  --accent-2: #3b6ea5;
+  --danger: #b84a4a;
+  --success: #2f7a53;
+  --warning: #a66a2c;
 
-  --btn-hover-bg: #e3e8ef;
-  --btn-hover-border: #b8c2cf;
-  --primary-bg: #ccfbf1;
-  --primary-border: #5eead4;
-  --primary-hover-bg: #99f6e4;
-  --danger-hover-bg: #fee2e2;
-  --danger-hover-border: #fca5a5;
-  --danger-border: #fecaca;
-  --focus-border: #60a5fa;
-  --dirty-border: #f59e0b;
-  --node-text: #334155;
-  --active-bg: #dbeafe;
-  --active-text: #0c2d48;
-  --line-number: #9aa5b4;
-  --banner-err-bg: #fef2f2;
-  --banner-err-border: #fecaca;
-  --banner-err-text: #b91c1c;
-  --banner-ok-bg: #f0fdf4;
-  --banner-ok-border: #bbf7d0;
-  --banner-ok-text: #15803d;
-  --backdrop: rgba(15, 23, 42, 0.45);
-  --shadow: rgba(15, 23, 42, 0.18);
-  --log-bg: #f8fafc;
+  --btn-hover-bg: #e5dfd5;
+  --btn-hover-border: #c9c0b2;
+  --primary-bg: #d9ece8;
+  --primary-border: #8ec1b8;
+  --primary-hover-bg: #c6e2dc;
+  --danger-hover-bg: #f6e0df;
+  --danger-hover-border: #dfa8a6;
+  --danger-border: #ecc8c6;
+  --focus-border: #7fa7cf;
+  --dirty-border: #d9a066;
+  --node-text: #3d4147;
+  --active-bg: #dfe9f2;
+  --active-text: #1f3447;
+  --line-number: #a19c93;
+  --banner-err-bg: #fbf0ef;
+  --banner-err-border: #ecc8c6;
+  --banner-err-text: #9c3b3b;
+  --banner-ok-bg: #edf7f1;
+  --banner-ok-border: #b8dec8;
+  --banner-ok-text: #256444;
+  --backdrop: rgba(44, 48, 54, 0.35);
+  --shadow: rgba(44, 48, 54, 0.14);
+  --log-bg: #f2eee8;
 }
 
 * { box-sizing: border-box; }
@@ -482,6 +482,37 @@ input:focus, textarea:focus { border-color: var(--focus-border); }
 .hljs-emphasis { font-style: italic; }
 .hljs-strong { font-weight: 600; }
 
+/* Highlight.js token palette override (light theme) */
+:root[data-theme="light"] .hljs-comment,
+:root[data-theme="light"] .hljs-quote { color: #64748b; }
+:root[data-theme="light"] .hljs-keyword,
+:root[data-theme="light"] .hljs-selector-tag,
+:root[data-theme="light"] .hljs-doctag { color: #7e22ce; }
+:root[data-theme="light"] .hljs-string,
+:root[data-theme="light"] .hljs-regexp,
+:root[data-theme="light"] .hljs-template-variable,
+:root[data-theme="light"] .hljs-addition { color: #047857; }
+:root[data-theme="light"] .hljs-number,
+:root[data-theme="light"] .hljs-literal,
+:root[data-theme="light"] .hljs-symbol,
+:root[data-theme="light"] .hljs-bullet { color: #c2410c; }
+:root[data-theme="light"] .hljs-title,
+:root[data-theme="light"] .hljs-section,
+:root[data-theme="light"] .hljs-function .hljs-title,
+:root[data-theme="light"] .hljs-title.function_ { color: #0369a1; }
+:root[data-theme="light"] .hljs-type,
+:root[data-theme="light"] .hljs-built_in,
+:root[data-theme="light"] .hljs-class .hljs-title,
+:root[data-theme="light"] .hljs-title.class_ { color: #b45309; }
+:root[data-theme="light"] .hljs-attr,
+:root[data-theme="light"] .hljs-attribute,
+:root[data-theme="light"] .hljs-property,
+:root[data-theme="light"] .hljs-name { color: #0f766e; }
+:root[data-theme="light"] .hljs-variable,
+:root[data-theme="light"] .hljs-params,
+:root[data-theme="light"] .hljs-meta { color: #1e293b; }
+:root[data-theme="light"] .hljs-deletion { color: #b91c1c; }
+
 .syntax-banner {
   padding: 6px 14px;
   font-size: 12px;
@@ -554,7 +585,7 @@ input:focus, textarea:focus { border-color: var(--focus-border); }
   max-width: calc(100% - 16px);
   box-sizing: border-box;
 }
-.ui-dialog .modal-content { width: min(440px, 100%); }
+.ui-dialog .modal-content { width: min(440px, 100%); margin: 0 auto; }
 .ui-dialog-message { margin: 0 0 12px; white-space: pre-wrap; line-height: 1.5; }
 .ui-dialog-input { width: 100%; padding: 7px 10px; font-family: var(--mono); }
 .modal::backdrop {
@@ -607,6 +638,22 @@ input:focus, textarea:focus { border-color: var(--focus-border); }
   padding: 8px 10px;
   font-family: var(--mono);
   font-size: 13px;
+}
+.password-input-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.password-input-row input {
+  flex: 1;
+  min-width: 0;
+}
+.password-input-row .icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  flex-shrink: 0;
 }
 .checkbox-row {
   display: flex;
@@ -746,11 +793,19 @@ input:focus, textarea:focus { border-color: var(--focus-border); }
   border: 1px solid var(--border);
   border-top: 3px solid var(--accent);
   border-radius: 6px;
+  animation: loginCardIn 280ms ease-out;
+}
+.login-card:has(.error.visible) {
+  animation: loginShake 350ms ease-in-out;
 }
 .login-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .login-head .brand { font-size: 20px; }
 .login-head .theme-toggle { padding: 4px 7px; }
-.login-card input { padding: 10px 12px; font-family: var(--mono); }
+.login-card input {
+  padding: 10px 12px;
+  font-family: var(--mono);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
 .login-card button { padding: 9px; }
 .login-field { display: flex; flex-direction: column; gap: 6px; }
 .login-card label { font-size: 12px; color: var(--muted); }
@@ -770,15 +825,53 @@ input:focus, textarea:focus { border-color: var(--focus-border); }
   margin: 0;
 }
 .login-card button[type="submit"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   background: var(--accent);
   color: #0b0d10;
   border-color: var(--accent);
   font-weight: 600;
   border-radius: 6px;
+  transition: filter 150ms ease, transform 100ms ease;
 }
 .login-card button[type="submit"]:hover { filter: brightness(1.06); }
+.login-card button[type="submit"]:active:not(:disabled) { transform: scale(0.98); }
+.login-card button[type="submit"].busy::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: loginSpin 0.6s linear infinite;
+}
 .login-version { text-align: center; font-size: 10px; color: var(--muted); opacity: .8; }
 button.busy { cursor: progress; }
+@keyframes loginCardIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes loginShake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+@keyframes loginSpin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .login-card,
+  .login-card:has(.error.visible),
+  .login-card button[type="submit"].busy::before {
+    animation: none;
+  }
+  .login-card input,
+  .login-card button[type="submit"] {
+    transition: none;
+  }
+}
 .muted { color: var(--muted); margin: 0; font-size: 13px; }
 .muted strong { color: var(--text); }
 .error { display: none; color: var(--danger); font-size: 12px; margin: 0; }

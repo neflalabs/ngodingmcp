@@ -268,7 +268,10 @@
       </div>
       <div class="form-group">
         <label for="settingsToken">Auth token</label>
-        <input id="settingsToken" type="password" placeholder="empty = generate a random token on start" autocomplete="off" spellcheck="false">
+        <div class="password-input-row">
+          <input id="settingsToken" type="password" placeholder="empty = generate a random token on start" autocomplete="off" spellcheck="false">
+          <button type="button" id="btnToggleSettingsToken" class="ghost icon-btn" title="Show token" aria-label="Show token" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
+        </div>
         <div class="upload-hint">Shown as bullets. Empty means: new random token on next start. Applies after restart — existing sessions keep the old token.</div>
       </div>
       <div class="form-group">
@@ -303,6 +306,7 @@
 
       <p class="upload-hint restart-note">Changes are saved to <code>config.json</code> (shared with the TUI). The sensitive-file toggle applies immediately; all settings, including it, are restored on restart. Flags/env override the file at start.</p>
       <div class="modal-actions">
+        <button type="button" class="ghost" id="btnRestartServer">Restart server</button>
         <button type="button" class="ghost" id="btnCancelSettings">Cancel</button>
         <button type="button" id="btnSaveSettings" class="primary">Save</button>
       </div>

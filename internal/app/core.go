@@ -30,6 +30,7 @@ type Core struct {
 	Processes  *procman.Manager
 	Downloader *fetch.Client
 	Workspaces *workspaceManager
+	Restarter  *selfrestart.Restarter
 	ToolCount  int
 	Logger     *slog.Logger
 	LogBuffer  *logbuf.Buffer
@@ -77,6 +78,8 @@ func NewCore(cfg Config) (*Core, error) {
 		logger.Warn("sensitive-file protection is disabled (--allow-sensitive)")
 	}
 
+	restarter := selfrestart.New(logger)
+
 	var cmdRunner *runner.Runner
 	var procMgr *procman.Manager
 	if cfg.AllowRun {
@@ -89,7 +92,7 @@ func NewCore(cfg Config) (*Core, error) {
 			Allowlist:      allow,
 			ExactAllowlist: exact,
 			Timeout:        cfg.RunTimeout,
-			Restart:        selfrestart.New(logger).Schedule,
+			Restart:        restarter.Schedule,
 		})
 		if err != nil {
 			return nil, err
@@ -168,6 +171,7 @@ func NewCore(cfg Config) (*Core, error) {
 		Processes:  procMgr,
 		Downloader: downloader,
 		Workspaces: wsManager,
+		Restarter:  restarter,
 		ToolCount:  toolCount,
 		Logger:     logger,
 		LogBuffer:  logBuf,

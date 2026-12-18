@@ -78,6 +78,16 @@ func TestResponsiveUIAssets(t *testing.T) {
 	if !strings.Contains(appJS, `querySelectorAll("dialog.modal")`) {
 		t.Error("app.js lacks the generic backdrop-click close for dialogs")
 	}
+	// Restart confirm dialog must import uiConfirm and pass okLabel (not okText) to dialog.js.
+	if !strings.Contains(appJS, `uiConfirm } from "./dialog.js?v=`) && !strings.Contains(appJS, `uiConfirm,`) {
+		t.Error("app.js must import uiConfirm from dialog.js")
+	}
+	if !strings.Contains(appJS, `okLabel: "Restart"`) {
+		t.Error("app.js restart confirm must use okLabel")
+	}
+	if strings.Contains(appJS, "okText:") {
+		t.Error("app.js still uses deprecated okText option")
+	}
 	// Ensure all ES modules are served.
 	for _, mod := range []string{"core.js", "tabs.js", "tree.js", "editor.js", "processes.js", "workspaces.js", "markdown.js", "icons.js", "dialog.js"} {
 		_ = get("/static/" + mod)

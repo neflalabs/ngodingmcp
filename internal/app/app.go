@@ -124,6 +124,7 @@ func New(cfg Config) (*Server, error) {
 
 	ui.SetProcesses(core.Processes)
 	ui.SetLogBuffer(core.LogBuffer)
+	ui.SetRestarter(core.Restarter.Schedule)
 	wsManager := core.Workspaces
 	// The start root is usually the workspace last opened in the Web UI
 	// (config.Config.Root); bring back its per-workspace settings too.
