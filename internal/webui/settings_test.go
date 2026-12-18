@@ -53,6 +53,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 		`{"addr":"127.0.0.1:0"}`,
 		`{"token":"has;semicolon"}`,
 		`{"token":"with space"}`,
+		`{"disableTools":["bogus"]}`,
 	} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPut, "http://127.0.0.1:8080/api/settings", strings.NewReader(body))
@@ -64,7 +65,7 @@ func TestSettingsRoundTrip(t *testing.T) {
 	}
 
 	// Valid update persists and reports restart required.
-	body := `{"publicUrl":"https://mcp.example.com/","oauth":false,"trustedProxies":["10.0.0.0/8","203.0.113.7"],"addr":"0.0.0.0:9000","token":"test-token-for-settings-roundtrip-0123456789","runEnabled":true,"allowSensitive":true,"allowDownload":true}`
+	body := `{"publicUrl":"https://mcp.example.com/","oauth":false,"trustedProxies":["10.0.0.0/8","203.0.113.7"],"addr":"0.0.0.0:9000","token":"test-token-for-settings-roundtrip-0123456789","runEnabled":true,"allowSensitive":true,"allowDownload":true,"disableTools":["INSPECT","git_remote","inspect"]}`
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodPut, "http://127.0.0.1:8080/api/settings", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -88,6 +89,9 @@ func TestSettingsRoundTrip(t *testing.T) {
 	if !out.RunEnabled || !out.AllowSensitive || !out.AllowDownload {
 		t.Fatalf("runEnabled/sensitive/download = %v/%v/%v", out.RunEnabled, out.AllowSensitive, out.AllowDownload)
 	}
+	if len(out.DisableTools) != 2 || out.DisableTools[0] != "inspect" || out.DisableTools[1] != "git_remote" {
+		t.Fatalf("disableTools = %v, want [inspect git_remote]", out.DisableTools)
+	}
 	if !out.RestartRequired {
 		t.Fatal("restartRequired must be true")
 	}
@@ -101,6 +105,9 @@ func TestSettingsRoundTrip(t *testing.T) {
 	}
 	if !saved.Run.Enabled || !saved.AllowSensitive || !saved.AllowDownload {
 		t.Fatalf("saved run/sensitive/download = %v/%v/%v", saved.Run.Enabled, saved.AllowSensitive, saved.AllowDownload)
+	}
+	if len(saved.DisableTools) != 2 || saved.DisableTools[0] != "inspect" || saved.DisableTools[1] != "git_remote" {
+		t.Fatalf("saved disableTools = %v, want [inspect git_remote]", saved.DisableTools)
 	}
 
 	// The sensitive-file guard is applied live, not only at restart.

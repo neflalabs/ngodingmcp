@@ -166,6 +166,42 @@ func (m *Manager) remove(name string) {
 	if p := m.procs[name]; p != nil && p.isRunning() {
 		return
 	}
+	m.removeLocked(name)
+}
+
+// RemoveExited removes a single non-running process entry from the manager.
+func (m *Manager) RemoveExited(name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	p, ok := m.procs[name]
+	if !ok || p == nil {
+		return fmt.Errorf("%w: %s", ErrNotFound, name)
+	}
+	if p.isRunning() {
+		return fmt.Errorf("%w: %s", ErrProcessRunning, name)
+	}
+	m.removeLocked(name)
+	return nil
+}
+
+// ClearExited removes all non-running process entries and returns the count removed.
+func (m *Manager) ClearExited() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	removed := 0
+	for name, p := range m.procs {
+		if p == nil || p.isRunning() {
+			continue
+		}
+		m.removeLocked(name)
+		removed++
+	}
+	return removed
+}
+
+func (m *Manager) removeLocked(name string) {
 	delete(m.procs, name)
 	for i, n := range m.order {
 		if n == name {

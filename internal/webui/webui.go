@@ -374,6 +374,8 @@ func (u *UI) filesAPI() http.Handler {
 		mux.HandleFunc("GET /processes/{name}/logs", u.handleProcessLogs)
 		mux.HandleFunc("POST /processes/{name}/stop", u.handleStopProcess)
 		mux.HandleFunc("POST /processes/{name}/restart", u.handleRestartProcess)
+		mux.HandleFunc("DELETE /processes/{name}", u.handleRemoveProcess)
+		mux.HandleFunc("POST /processes/clear-exited", u.handleClearExitedProcesses)
 		mux.HandleFunc("POST /processes/stop-all", u.handleStopAllProcesses)
 	}
 	return mux
@@ -455,7 +457,7 @@ func errStatus(err error) int {
 		status = http.StatusBadRequest
 	case errors.Is(err, procman.ErrNotFound):
 		status = http.StatusNotFound
-	case errors.Is(err, procman.ErrExists), errors.Is(err, procman.ErrTooMany), errors.Is(err, procman.ErrClosed):
+	case errors.Is(err, procman.ErrExists), errors.Is(err, procman.ErrTooMany), errors.Is(err, procman.ErrClosed), errors.Is(err, procman.ErrProcessRunning):
 		status = http.StatusConflict
 	}
 	return status

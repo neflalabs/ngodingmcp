@@ -96,3 +96,21 @@ func (u *UI) handleStopAllProcesses(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"processes": procs})
 }
+
+func (u *UI) handleRemoveProcess(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if name == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing process name"})
+		return
+	}
+	if err := u.procs.RemoveExited(name); err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"removed": name})
+}
+
+func (u *UI) handleClearExitedProcesses(w http.ResponseWriter, r *http.Request) {
+	removed := u.procs.ClearExited()
+	writeJSON(w, http.StatusOK, map[string]int{"removed": removed})
+}

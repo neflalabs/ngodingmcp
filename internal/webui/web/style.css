@@ -930,9 +930,9 @@ button.busy { cursor: progress; }
 
 .proc-item {
   display: grid;
-  grid-template-columns: 8px 1fr auto auto;
+  grid-template-columns: 8px minmax(0, 1fr) auto auto auto;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   padding: 5px 6px;
   border-radius: 6px;
   font-size: 12px;
@@ -972,6 +972,17 @@ button.busy { cursor: progress; }
   padding: 2px 7px;
   font-size: 11px;
   background: transparent;
+}
+
+.proc-remove {
+  padding: 2px 7px;
+  font-size: 11px;
+  color: var(--muted);
+  background: transparent;
+}
+
+.proc-remove[hidden] {
+  display: none;
 }
 
 /* Process logs viewer */
@@ -1201,8 +1212,9 @@ height: calc(100dvh - 46px);
 .line-numbers {
   min-width: 36px;
   padding: 12px 6px 12px 8px;
-  font-size: 12px;
+  font-size: 13px;
 }
+.editor-highlight,
 #editor {
   padding: 12px 10px;
   font-size: 13px;

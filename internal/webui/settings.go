@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"ngodingmcp/internal/config"
+	"ngodingmcp/internal/mcpserver"
 	"ngodingmcp/internal/oauth"
 )
 
@@ -25,6 +26,7 @@ type settingsRequest struct {
 	RunEnabled     *bool     `json:"runEnabled"`
 	AllowSensitive *bool     `json:"allowSensitive"`
 	AllowDownload  *bool     `json:"allowDownload"`
+	DisableTools   *[]string `json:"disableTools"`
 }
 
 type settingsResponse struct {
@@ -36,6 +38,7 @@ type settingsResponse struct {
 	RunEnabled      bool     `json:"runEnabled"`
 	AllowSensitive  bool     `json:"allowSensitive"`
 	AllowDownload   bool     `json:"allowDownload"`
+	DisableTools    []string `json:"disableTools"`
 	RestartRequired bool     `json:"restartRequired"`
 }
 
@@ -48,6 +51,10 @@ func (u *UI) settingsResponse(c config.Config) settingsResponse {
 	if len(proxies) == 0 {
 		proxies = []string{"loopback"}
 	}
+	disabled := c.DisableTools
+	if disabled == nil {
+		disabled = []string{}
+	}
 	return settingsResponse{
 		PublicURL:       c.PublicURL,
 		OAuth:           oauthEnabled,
@@ -57,6 +64,7 @@ func (u *UI) settingsResponse(c config.Config) settingsResponse {
 		RunEnabled:      c.Run.Enabled,
 		AllowSensitive:  c.AllowSensitive,
 		AllowDownload:   c.AllowDownload,
+		DisableTools:    disabled,
 		RestartRequired: true,
 	}
 }
@@ -122,6 +130,26 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		in.Token = &v
 	}
+	if in.DisableTools != nil {
+		var flat []string
+		for _, entry := range *in.DisableTools {
+			flat = append(flat, splitCSV(entry)...)
+		}
+		mods, err := mcpserver.ParseModules(flat)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		seen := make(map[mcpserver.Module]bool, len(mods))
+		norm := make([]string, 0, len(mods))
+		for _, m := range mods {
+			if !seen[m] {
+				seen[m] = true
+				norm = append(norm, string(m))
+			}
+		}
+		in.DisableTools = &norm
+	}
 
 	var saved config.Config
 	var liveSensitive *bool
@@ -152,6 +180,9 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.AllowDownload != nil {
 			c.AllowDownload = *in.AllowDownload
+		}
+		if in.DisableTools != nil {
+			c.DisableTools = *in.DisableTools
 		}
 		saved = *c
 	})

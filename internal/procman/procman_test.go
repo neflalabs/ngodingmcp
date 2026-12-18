@@ -569,6 +569,56 @@ func TestStopUnknown(t *testing.T) {
 	if _, _, err := m.Logs("nope", 10, 0); !errors.Is(err, ErrNotFound) {
 		t.Errorf("Logs err = %v, want ErrNotFound", err)
 	}
+	if err := m.RemoveExited("nope"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("RemoveExited err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestRemoveExitedAndClearExited(t *testing.T) {
+	m := newManager(t, 0)
+
+	// Running process cannot be removed.
+	if _, err := m.Start("svc-run", helperArgv("sleep")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RemoveExited("svc-run"); !errors.Is(err, ErrProcessRunning) {
+		t.Fatalf("RemoveExited(running) = %v, want ErrProcessRunning", err)
+	}
+
+	// Start two short-lived processes and wait for them to exit.
+	if _, err := m.Start("done-1", helperArgv("echo")); err != nil {
+		t.Fatal(err)
+	}
+	waitExit(t, m, "done-1")
+
+	if _, err := m.Start("done-2", helperArgv("echo")); err != nil {
+		t.Fatal(err)
+	}
+	waitExit(t, m, "done-2")
+
+	// Remove a single exited process.
+	if err := m.RemoveExited("done-1"); err != nil {
+		t.Fatalf("RemoveExited(done-1): %v", err)
+	}
+	if _, err := m.Get("done-1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Get(done-1) after remove = %v, want ErrNotFound", err)
+	}
+
+	// Clear remaining exited processes; running process must remain.
+	removed := m.ClearExited()
+	if removed != 1 {
+		t.Fatalf("ClearExited() = %d, want 1", removed)
+	}
+	if _, err := m.Get("done-2"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Get(done-2) after clear = %v, want ErrNotFound", err)
+	}
+	info, err := m.Get("svc-run")
+	if err != nil {
+		t.Fatalf("Get(svc-run): %v", err)
+	}
+	if !info.Running {
+		t.Fatal("svc-run should still be running")
+	}
 }
 
 func TestLogBufferDropsOldOutput(t *testing.T) {

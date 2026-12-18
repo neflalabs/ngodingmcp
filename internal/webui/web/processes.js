@@ -67,7 +67,24 @@ function buildProcItem(p) {
     restartProcess(p.name, restart);
   });
 
-  li.append(dot, meta, restart, stop);
+  const remove = document.createElement("button");
+  remove.className = "proc-remove";
+  remove.textContent = "remove";
+  remove.title = "Remove exited " + p.name;
+  remove.addEventListener("click", async (ev) => {
+    ev.stopPropagation();
+    remove.disabled = true;
+    try {
+      await api("/processes/" + encodeURIComponent(p.name), { method: "DELETE" });
+      if (procLogs.name === p.name) closeProcLogs();
+      setStatus("removed " + p.name);
+    } catch (err) {
+      setStatus("remove " + p.name + ": " + err.message, true);
+    }
+    loadProcesses();
+  });
+
+  li.append(dot, meta, restart, stop, remove);
   updateProcItem(li, p);
   return li;
 }
@@ -85,6 +102,11 @@ function updateProcItem(li, p) {
   }
   const stop = li.querySelector(".proc-stop");
   if (stop) stop.disabled = !p.running;
+  const remove = li.querySelector(".proc-remove");
+  if (remove) {
+    remove.hidden = !!p.running;
+    remove.disabled = !!p.running;
+  }
 }
 
 export async function loadProcesses() {
@@ -266,8 +288,25 @@ export async function stopAllProcesses() {
   loadProcesses();
 }
 
+export async function clearExitedProcesses() {
+  try {
+    const data = await api("/processes/clear-exited", { method: "POST" });
+    const removed = typeof data?.removed === "number" ? data.removed : 0;
+    if (procLogs.name) {
+      const listData = await api("/processes");
+      const stillExists = (listData.processes || []).some((p) => p.name === procLogs.name);
+      if (!stillExists) closeProcLogs();
+    }
+    setStatus("cleared " + removed + " exited process" + (removed === 1 ? "" : "es"));
+  } catch (err) {
+    setStatus("clear exited: " + err.message, true);
+  }
+  loadProcesses();
+}
+
 export function bindProcessListeners() {
   $("btnRefreshProc").addEventListener("click", loadProcesses);
+  $("btnClearExitedProc").addEventListener("click", clearExitedProcesses);
   $("btnStopAllProc").addEventListener("click", stopAllProcesses);
   $("btnCloseProcLogs").addEventListener("click", closeProcLogs);
   $("procLogsModal").addEventListener("close", () => {

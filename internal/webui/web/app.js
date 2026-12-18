@@ -287,6 +287,10 @@ async function openSettingsModal() {
     $("settingsRun").checked = !!s.runEnabled;
     $("settingsSensitive").checked = !!s.allowSensitive;
     $("settingsDownload").checked = !!s.allowDownload;
+    const disabledSet = new Set((s.disableTools || []).map((m) => String(m).toLowerCase()));
+    document.querySelectorAll('input[name="settingsDisableTools"]').forEach((el) => {
+      el.checked = disabledSet.has(el.value);
+    });
     $("settingsPublicURL").value = s.publicUrl || "";
     $("settingsTrustedProxies").value = (s.trustedProxies || []).join(", ");
     $("settingsOAuth").checked = !!s.oauth;
@@ -308,10 +312,14 @@ async function saveSettings() {
   const runEnabled = $("settingsRun").checked;
   const allowSensitive = $("settingsSensitive").checked;
   const allowDownload = $("settingsDownload").checked;
+  const disableTools = Array.from(
+    document.querySelectorAll('input[name="settingsDisableTools"]:checked'),
+    (el) => el.value,
+  );
   try {
     await api("/settings", {
       method: "PUT",
-      body: { publicUrl, oauth, trustedProxies, addr, token, runEnabled, allowSensitive, allowDownload },
+      body: { publicUrl, oauth, trustedProxies, addr, token, runEnabled, allowSensitive, allowDownload, disableTools },
     });
     $("settingsModal").close();
     setStatus("settings saved — most changes apply after restart", false);

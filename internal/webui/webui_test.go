@@ -67,6 +67,29 @@ func TestProcessEndpoints(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Errorf("POST stop-all = %d: %s", rec.Code, rec.Body.String())
 	}
+
+	// DELETE missing maps to 404.
+	rec = httptest.NewRecorder()
+	api.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/processes/missing", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("DELETE missing = %d, want 404", rec.Code)
+	}
+
+	// Clear-exited succeeds even with no processes.
+	rec = httptest.NewRecorder()
+	api.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/processes/clear-exited", nil))
+	if rec.Code != http.StatusOK {
+		t.Errorf("POST clear-exited = %d: %s", rec.Code, rec.Body.String())
+	}
+	var cleared struct {
+		Removed int `json:"removed"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &cleared); err != nil {
+		t.Fatalf("decode clear-exited: %v", err)
+	}
+	if cleared.Removed != 0 {
+		t.Errorf("clear-exited removed = %d, want 0", cleared.Removed)
+	}
 }
 
 func TestInfoReportsVersionAndBuildTime(t *testing.T) {

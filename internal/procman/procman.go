@@ -46,8 +46,9 @@ var (
 	ErrNotReady    = errors.New("process did not become ready")
 	ErrInvalidDir  = errors.New("invalid working directory")
 	ErrInvalidEnv  = errors.New("environment variable is not allowed")
-	ErrInvalidPort = errors.New("invalid port")
-	ErrPortBusy    = errors.New("ready port already in use")
+	ErrInvalidPort    = errors.New("invalid port")
+	ErrPortBusy       = errors.New("ready port already in use")
+	ErrProcessRunning = errors.New("process is still running")
 )
 
 var nameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$`)
