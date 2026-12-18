@@ -9,7 +9,7 @@ PKG := ngodingmcp/internal/buildinfo
 #     and a plain `go build -o ngodingmcp .` print the same version.
 GIT_TAG := $(shell git describe --tags --match 'v20*' --exact-match 2>/dev/null)
 VERSION ?= $(GIT_TAG)
-BUILD_TIME := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+BUILD_TIME := $(shell date -Iseconds)
 
 LDFLAGS := -s -w -X $(PKG).buildTime=$(BUILD_TIME)
 ifneq ($(strip $(VERSION)),)
