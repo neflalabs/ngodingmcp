@@ -15,8 +15,17 @@ import {
   setSidebarCollapsed,
   ctx,
 } from "./core.js";
+import { isMarkdownPath } from "./markdown.js";
 
 const textEncoder = new TextEncoder();
+
+// Setiap buka file Markdown oleh pengguna memulai mode Preview. Reload
+// internal (force/preserveScroll) tidak mengubah mode yang sedang dipakai.
+function defaultMarkdownMode(tab, lineNum, userInitiated) {
+  if (!tab || !userInitiated || lineNum || !isMarkdownPath(tab.path)) return;
+  tab.preview = true;
+  tab.previewScrollTop = 0;
+}
 
 export function updateLineNumbers(force = false) {
   const lines = countLinesFast(editor.value);
@@ -59,15 +68,31 @@ export function jumpToLine(lineNum) {
 export async function openFile(path, lineNum = null, options = {}) {
   const { force = false, preserveScroll = false } = options;
   if (!force && state.currentPath === path) {
-    if (lineNum) jumpToLine(lineNum);
-    else editor.focus();
+    const current = ctx.getTab(path);
+    if (lineNum) {
+      if (current && current.preview) {
+        current.preview = false;
+        ctx.updateUI();
+      }
+      jumpToLine(lineNum);
+    } else {
+      if (current && isMarkdownPath(path) && !current.preview) {
+        current.preview = true;
+        current.previewScrollTop = 0;
+        ctx.updateUI();
+      } else {
+        editor.focus();
+      }
+    }
     return;
   }
   ctx.snapshotCurrentTab();
 
+  const userInitiated = !force && !preserveScroll;
   const existing = ctx.getTab(path);
-  if (!force && existing && !existing.stale && !preserveScroll) {
+  if (userInitiated && existing && !existing.stale) {
     existing.stale = false;
+    defaultMarkdownMode(existing, lineNum, userInitiated);
     ctx.applyTabToEditor(existing, lineNum);
     if (isMobileViewport()) {
       setSidebarCollapsed(true, false);
@@ -76,6 +101,8 @@ export async function openFile(path, lineNum = null, options = {}) {
   }
 
   const prevScrollTop = editor.scrollTop;
+  const previewEl = $("mdPreview");
+  const prevPreviewScrollTop = previewEl ? previewEl.scrollTop : 0;
   const prevSelStart = editor.selectionStart;
   const prevSelEnd = editor.selectionEnd;
   try {
@@ -91,17 +118,26 @@ export async function openFile(path, lineNum = null, options = {}) {
       totalLines: data.totalLines,
       size: data.size,
     });
+    defaultMarkdownMode(tab, lineNum, userInitiated);
     ctx.applyTabToEditor(tab, lineNum);
     if (preserveScroll) {
       const maxPos = editor.value.length;
       editor.setSelectionRange(Math.min(prevSelStart, maxPos), Math.min(prevSelEnd, maxPos));
       editor.scrollTop = prevScrollTop;
       lineNumbers.scrollTop = prevScrollTop;
+      if (previewEl && tab.preview) {
+        tab.previewScrollTop = prevPreviewScrollTop;
+        previewEl.scrollTop = prevPreviewScrollTop;
+      }
       updateCursor();
     } else if (!lineNum) {
       editor.setSelectionRange(0, 0);
       editor.scrollTop = 0;
       lineNumbers.scrollTop = 0;
+      if (previewEl) {
+        tab.previewScrollTop = 0;
+        previewEl.scrollTop = 0;
+      }
       updateCursor();
     }
     if (isMobileViewport() && !preserveScroll) {

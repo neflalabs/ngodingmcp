@@ -11,7 +11,10 @@ import {
   setStatus,
   countLinesFast,
   ctx,
+  iconEl,
 } from "./core.js";
+import { isMarkdownPath, renderMarkdown } from "./markdown.js";
+import { uiConfirm } from "./dialog.js";
 
 export const openTabs = [];
 let applyingTab = false;
@@ -30,10 +33,61 @@ export function syncCurrentTab() {
   t.selectionStart = editor.selectionStart;
   t.selectionEnd = editor.selectionEnd;
   t.externalConflict = !!state.externalConflict;
+  const previewEl = $("mdPreview");
+  if (previewEl && t.preview && !previewEl.classList.contains("hidden")) {
+    t.previewScrollTop = previewEl.scrollTop;
+  }
 }
 
 export function snapshotCurrentTab() {
   syncCurrentTab();
+}
+
+export function syncMarkdownView() {
+  const toggle = $("mdModeToggle");
+  const previewEl = $("mdPreview");
+  const btnEdit = $("btnMdEdit");
+  const btnPreview = $("btnMdPreview");
+  if (!toggle || !previewEl) return;
+
+  const isMd = isMarkdownPath(state.currentPath);
+  toggle.classList.toggle("hidden", !isMd);
+  if (!isMd) {
+    previewEl.classList.add("hidden");
+    editor.classList.remove("hidden");
+    lineNumbers.classList.remove("hidden");
+    return;
+  }
+
+  const tab = getTab(state.currentPath);
+  const showPreview = !!(tab && tab.preview);
+  if (btnEdit) btnEdit.classList.toggle("active", !showPreview);
+  if (btnPreview) btnPreview.classList.toggle("active", showPreview);
+
+  if (showPreview) {
+    previewEl.innerHTML = renderMarkdown(editor.value);
+    previewEl.classList.remove("hidden");
+    editor.classList.add("hidden");
+    lineNumbers.classList.add("hidden");
+  } else {
+    previewEl.classList.add("hidden");
+    editor.classList.remove("hidden");
+    lineNumbers.classList.remove("hidden");
+  }
+}
+
+export function setMarkdownPreview(preview) {
+  if (!state.currentPath || !isMarkdownPath(state.currentPath)) return;
+  const tab = getTab(state.currentPath);
+  if (!tab) return;
+  tab.preview = !!preview;
+  syncMarkdownView();
+  if (tab.preview) {
+    const previewEl = $("mdPreview");
+    if (previewEl) previewEl.scrollTop = tab.previewScrollTop || 0;
+  } else {
+    editor.focus();
+  }
 }
 
 export function updateUI() {
@@ -42,6 +96,7 @@ export function updateUI() {
   $("btnRename").disabled = !hasFile;
   $("btnDelete").disabled = !hasFile;
   $("btnCheckSyntax").disabled = !hasFile;
+  syncMarkdownView();
   const actions = document.querySelector(".editor-actions");
   if (actions) actions.classList.toggle("hidden", !hasFile);
   $("tokenEstimate").classList.toggle("hidden", !hasFile);
@@ -76,6 +131,8 @@ export function ensureTab(path, initial = {}) {
       statusText: "",
       totalLines: null,
       size: null,
+      preview: isMarkdownPath(path),
+      previewScrollTop: 0,
       ...initial,
     };
     openTabs.push(t);
@@ -96,10 +153,19 @@ export function applyTabToEditor(tab, lineNum = null) {
   } finally {
     applyingTab = false;
   }
+  if (lineNum && isMarkdownPath(tab.path) && tab.preview) {
+    tab.preview = false;
+  }
+  const savedPreviewScroll = tab.previewScrollTop || 0;
   syntaxBanner.classList.add("hidden");
   syntaxBanner.textContent = "";
   ctx.setActiveNode(tab.path);
   updateUI();
+  const previewEl = $("mdPreview");
+  if (previewEl && tab.preview) {
+    tab.previewScrollTop = savedPreviewScroll;
+    previewEl.scrollTop = savedPreviewScroll;
+  }
   const maxPos = editor.value.length;
   if (lineNum) {
     ctx.jumpToLine(lineNum);
@@ -108,7 +174,7 @@ export function applyTabToEditor(tab, lineNum = null) {
     editor.scrollTop = tab.scrollTop || 0;
     lineNumbers.scrollTop = tab.scrollTop || 0;
     ctx.updateCursor();
-    editor.focus();
+    if (!(isMarkdownPath(tab.path) && tab.preview)) editor.focus();
   }
   setStatus(tab.statusText || `${countLinesFast(editor.value)} lines · ${tab.size ?? 0} bytes`);
 }
@@ -160,13 +226,16 @@ export function remapTabPaths(from, to) {
   }
 }
 
-export function closeTab(path) {
+export async function closeTab(path) {
   const idx = openTabs.findIndex((t) => t.path === path);
   if (idx < 0) return;
   const target = openTabs[idx];
   const isCurrent = state.currentPath === path;
   const isDirty = isCurrent ? !!state.dirty : !!target.dirty;
-  if (isDirty && !confirm(`Discard unsaved changes in "${path}"?`)) return;
+  if (isDirty && !(await uiConfirm(`Discard unsaved changes in "${path}"?`, {
+    danger: true,
+    okLabel: "Discard",
+  }))) return;
   openTabs.splice(idx, 1);
   if (isCurrent) {
     if (openTabs.length > 0) {
@@ -194,9 +263,7 @@ export function renderTabs() {
     const name = document.createElement("span");
     name.className = "tab-label";
     name.textContent = (t.dirty ? "● " : "") + t.path.split("/").pop();
-    const close = document.createElement("span");
-    close.className = "tab-close";
-    close.textContent = "✕";
+    const close = iconEl("x", "tab-close");
     close.title = "Close tab";
     close.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -240,6 +307,11 @@ export function bindTabStateListeners() {
   onState(["currentPath", "dirty"], () => {
     updateUI();
   });
+
+  const btnMdEdit = $("btnMdEdit");
+  const btnMdPreview = $("btnMdPreview");
+  if (btnMdEdit) btnMdEdit.addEventListener("click", () => setMarkdownPreview(false));
+  if (btnMdPreview) btnMdPreview.addEventListener("click", () => setMarkdownPreview(true));
 
   onState(["externalConflict"], (conflict) => {
     if (!externalBanner) return;

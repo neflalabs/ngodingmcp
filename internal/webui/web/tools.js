@@ -1,7 +1,8 @@
 // tools.js — Content search, workspace stats modal, global search & replace,
 // and file upload modal.
 
-import { $, searchResults, debounce, state, escapeHtml, api, setStatus, formatBytes, ctx } from "./core.js";
+import { $, searchResults, debounce, state, escapeHtml, api, setStatus, formatBytes, ctx, iconEl } from "./core.js";
+import { uiAlert, uiConfirm } from "./dialog.js";
 
 // --- Search ---------------------------------------------------------------
 
@@ -127,7 +128,7 @@ export async function executeSearchReplace(dryRun) {
   const resDiv = $("srResults");
 
   if (!pattern) {
-    alert("Pattern is required");
+    await uiAlert("Pattern is required", { title: "Search & Replace" });
     return;
   }
 
@@ -192,7 +193,7 @@ export function renderUploadList() {
     size.textContent = formatBytes(f.size) + (f.size > upload.maxBytes ? " (too large)" : "");
     const rm = document.createElement("button");
     rm.className = "ghost";
-    rm.textContent = "✕";
+    rm.appendChild(iconEl("x"));
     rm.title = "Remove";
     rm.addEventListener("click", () => {
       upload.files.splice(i, 1);
@@ -264,9 +265,12 @@ export function bindToolsListeners() {
   $("btnSearchReplaceModal").addEventListener("click", openSearchReplaceModal);
   $("btnCloseSearchReplace").addEventListener("click", () => $("searchReplaceModal").close());
   $("btnSrDryRun").addEventListener("click", () => executeSearchReplace(true));
-  $("btnSrExecute").addEventListener("click", () => {
-    if (confirm("Are you sure you want to replace across the workspace?")) {
-      executeSearchReplace(false);
+  $("btnSrExecute").addEventListener("click", async () => {
+    if (await uiConfirm("Are you sure you want to replace across the workspace?", {
+      danger: true,
+      okLabel: "Replace",
+    })) {
+      await executeSearchReplace(false);
     }
   });
 

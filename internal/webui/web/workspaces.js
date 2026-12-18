@@ -1,6 +1,7 @@
 // workspaces.js — Workspace selector, CRUD modal, and workspace switching.
 
-import { $, searchResults, state, api, setStatus, formatBytes, ctx } from "./core.js";
+import { $, searchResults, state, api, setStatus, formatBytes, ctx, iconEl } from "./core.js";
+import { uiConfirm, uiAlert } from "./dialog.js";
 
 export const wsState = { data: null, busy: false };
 
@@ -85,7 +86,7 @@ export function renderWorkspaces() {
     edit.addEventListener("click", () => editWorkspace(w));
     const del = document.createElement("button");
     del.className = "ghost danger";
-    del.textContent = "✕";
+    del.appendChild(iconEl("x"));
     del.title = "Remove from the list (the folder is not touched)";
     del.addEventListener("click", () => deleteWorkspace(w.name));
     actions.append(open, edit, del);
@@ -151,7 +152,10 @@ export async function saveWorkspace(ev) {
     allowSensitive: sens === "" ? null : sens === "allow",
     maxFileBytes: mb > 0 ? Math.round(mb * 1048576) : 0,
   };
-  if (body.allowSensitive === true && !confirm("Allow .env files and private keys in this workspace? The AI will be able to read them.")) {
+  if (body.allowSensitive === true && !(await uiConfirm("Allow .env files and private keys in this workspace? The AI will be able to read them.", {
+    danger: true,
+    okLabel: "Allow",
+  }))) {
     return;
   }
   try {
@@ -163,12 +167,15 @@ export async function saveWorkspace(ev) {
     setStatus(original ? "workspace updated" : "workspace saved");
   } catch (err) {
     setStatus(err.message, true);
-    alert(err.message);
+    await uiAlert(err.message, { title: "Workspace" });
   }
 }
 
 async function deleteWorkspace(name) {
-  if (!confirm("Remove “" + name + "” from the list? The folder itself is not deleted.")) return;
+  if (!(await uiConfirm("Remove “" + name + "” from the list? The folder itself is not deleted.", {
+    danger: true,
+    okLabel: "Remove",
+  }))) return;
   try {
     wsState.data = await api("/workspaces/" + encodeURIComponent(name), { method: "DELETE" });
     renderWorkspaceButton();
@@ -182,7 +189,10 @@ async function deleteWorkspace(name) {
 
 async function switchWorkspace(name) {
   if (wsState.busy) return;
-  if (state.dirty && !confirm("You have unsaved changes in " + state.currentPath + ". Discard them and switch?")) return;
+  if (state.dirty && !(await uiConfirm("You have unsaved changes in " + state.currentPath + ". Discard them and switch?", {
+    danger: true,
+    okLabel: "Discard",
+  }))) return;
   wsState.busy = true;
   renderWorkspaces();
   setStatus("switching to " + name + "…");
@@ -193,8 +203,11 @@ async function switchWorkspace(name) {
     } catch (err) {
       const running = err.status === 409 && err.data && err.data.runningProcesses;
       if (!running) throw err;
-      if (!confirm("These background processes are still running: " + running.join(", ") +
-        "\n\nStop them and switch to “" + name + "”?")) {
+      if (!(await uiConfirm("These background processes are still running: " + running.join(", ") +
+        "\n\nStop them and switch to “" + name + "”?", {
+        danger: true,
+        okLabel: "Stop & switch",
+      }))) {
         setStatus("switch cancelled");
         return;
       }
@@ -217,7 +230,7 @@ async function switchWorkspace(name) {
     $("workspacesModal").close();
   } catch (err) {
     setStatus(err.message, true);
-    alert(err.message);
+    await uiAlert(err.message, { title: "Workspace" });
   } finally {
     wsState.busy = false;
     renderWorkspaces();

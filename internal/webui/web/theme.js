@@ -26,7 +26,9 @@
     document.documentElement.dataset.theme = theme;
     document.querySelectorAll("[data-theme-toggle]").forEach((btn) => {
       const next = theme === "dark" ? "light" : "dark";
-      btn.textContent = theme === "dark" ? "☀" : "☾";
+      const name = theme === "dark" ? "sun" : "moon";
+      if (window.NGIcon) btn.innerHTML = window.NGIcon.html(name);
+      else btn.textContent = name === "sun" ? "☀" : "☾";
       btn.title = "Switch to " + next + " mode";
       btn.setAttribute("aria-label", btn.title);
     });

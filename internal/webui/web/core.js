@@ -3,6 +3,15 @@
 
 export const $ = (id) => document.getElementById(id);
 
+// Ikon dari sprite global (icons.js); fallback untuk kasus aset gagal dimuat.
+export function iconEl(name, className = "icon") {
+  if (window.NGIcon) return window.NGIcon.el(name, className);
+  const el = document.createElement("span");
+  el.className = className;
+  el.textContent = name === "x" ? "✕" : name === "pencil" ? "✏" : "•";
+  return el;
+}
+
 export const editor = $("editor");
 export const lineNumbers = $("lineNumbers");
 export const treeEl = $("tree");

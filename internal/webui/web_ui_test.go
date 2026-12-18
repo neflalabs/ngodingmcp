@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"ngodingmcp/internal/auth"
+	"ngodingmcp/internal/buildinfo"
 	"ngodingmcp/internal/workspace"
 )
 
@@ -56,10 +57,15 @@ func TestResponsiveUIAssets(t *testing.T) {
 		"overflow-x: auto",
 		":focus-visible",
 		"max-height: 85dvh",
+		".hidden { display: none; }",
+		"min-height: 0;",
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("style.css missing %q", want)
 		}
+	}
+	if !strings.Contains(css, ".editor-container {\n  display: flex;\n  flex: 1;\n  min-height: 0;\n  overflow: hidden;") {
+		t.Error(".editor-container must clip overflow so previews cannot bleed past the status bar")
 	}
 
 	appJS := get("/static/app.js")
@@ -73,8 +79,45 @@ func TestResponsiveUIAssets(t *testing.T) {
 		t.Error("app.js lacks the generic backdrop-click close for dialogs")
 	}
 	// Ensure all ES modules are served.
-	for _, mod := range []string{"core.js", "tabs.js", "tree.js", "editor.js", "processes.js", "workspaces.js"} {
+	for _, mod := range []string{"core.js", "tabs.js", "tree.js", "editor.js", "processes.js", "workspaces.js", "markdown.js", "icons.js", "dialog.js"} {
 		_ = get("/static/" + mod)
+	}
+	// Ikon SVG: sprite global dipakai semua tombol, tanpa glyph Unicode campuran.
+	iconsJS := get("/static/icons.js")
+	for _, want := range []string{"settings:", "chart:", "zap:", "sun:", "moon:", "logout:", "refresh:", "save:", "x:", `id="i-${name}"`, "window.NGIcon"} {
+		if !strings.Contains(iconsJS, want) {
+			t.Errorf("icons.js missing %q", want)
+		}
+	}
+	tabsJS := get("/static/tabs.js")
+	if !strings.Contains(tabsJS, "preview: isMarkdownPath(path)") {
+		t.Error("tabs.js should default Markdown tabs to preview mode")
+	}
+	editorJS := get("/static/editor.js")
+	if !strings.Contains(editorJS, "defaultMarkdownMode(") {
+		t.Error("editor.js should reset Markdown files to preview on every open")
+	}
+	// Dialog UI menggantikan prompt/confirm/alert bawaan browser.
+	dialogJS := get("/static/dialog.js")
+	for _, want := range []string{"export function uiPrompt", "export function uiConfirm", "export function uiAlert", "showModal()"} {
+		if !strings.Contains(dialogJS, want) {
+			t.Errorf("dialog.js missing %q", want)
+		}
+	}
+	for _, mod := range []string{"tree.js", "tabs.js", "tools.js", "workspaces.js", "processes.js", "app.js"} {
+		js := get("/static/" + mod)
+		for _, native := range []string{"prompt(", "confirm(", "alert("} {
+			if strings.Contains(js, native) {
+				t.Errorf("%s still uses native %s", mod, native)
+			}
+		}
+	}
+	// ES module imports must be versioned so a rebuild never reuses stale JS.
+	if !strings.Contains(appJS, `from "./tabs.js?v=`) {
+		t.Error("app.js missing versioned import of tabs.js")
+	}
+	if !strings.Contains(tabsJS, `from "./markdown.js?v=`) {
+		t.Error("tabs.js missing versioned import of markdown.js")
 	}
 
 	index := get("/")
@@ -83,9 +126,109 @@ func TestResponsiveUIAssets(t *testing.T) {
 		`name="theme-color"`,
 		`id="layout"`,
 		`id="sidebarBackdrop"`,
+		`id="btnMdPreview" type="button" class="active"`,
+		`id="uiDialog" class="modal ui-dialog"`,
+		`id="uiDialogInput"`,
+		`/static/style.css?v=`,
+		`/static/icons.js?v=`,
+		`/static/theme.js?v=`,
+		`/static/app.js?v=`,
 	} {
 		if !strings.Contains(index, want) {
 			t.Errorf("index.html missing %q", want)
 		}
+	}
+}
+
+func TestLoginPageEnhancements(t *testing.T) {
+	ws, err := workspace.New(t.TempDir(), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ui := New(ws, auth.New("tok", "session"), "test")
+
+	rec := httptest.NewRecorder()
+	ui.LoginPage(rec, httptest.NewRequest(http.MethodGet, "/login", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /login = %d", rec.Code)
+	}
+	page := rec.Body.String()
+	for _, want := range []string{
+		`/static/favicon.svg?v=`,
+		`for="token"`,
+		`id="btnToggleToken"`,
+		`id="error" role="alert"`,
+		`class="login-hint"`,
+		`id="loginVersion"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("login page missing %q", want)
+		}
+	}
+	if strings.Contains(page, "{{VERSION}}") || strings.Contains(page, "{{BUILT}}") {
+		t.Error("login page still has unexpanded build placeholders")
+	}
+	if v := buildinfo.Get().Version(); !strings.Contains(page, v) {
+		t.Errorf("login page missing injected version %q", v)
+	}
+
+	icons := httptest.NewRecorder()
+	ui.Static().ServeHTTP(icons, httptest.NewRequest(http.MethodGet, "/static/favicon.svg", nil))
+	if icons.Code != http.StatusOK || !strings.Contains(icons.Body.String(), "<svg") {
+		t.Errorf("GET /static/favicon.svg = %d, body %q", icons.Code, icons.Body.String())
+	}
+
+	loginJS := httptest.NewRecorder()
+	ui.Static().ServeHTTP(loginJS, httptest.NewRequest(http.MethodGet, "/static/login.js", nil))
+	for _, want := range []string{`#i-eyeOff`, `aria-pressed`, `"Signing in…"`} {
+		if !strings.Contains(loginJS.Body.String(), want) {
+			t.Errorf("login.js missing %q", want)
+		}
+	}
+}
+
+func TestStaticAssetsRevalidateWithETag(t *testing.T) {
+	ws, err := workspace.New(t.TempDir(), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ui := New(ws, auth.New("tok", "session"), "test")
+	h := ui.Static()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/style.css", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /static/style.css = %d", rec.Code)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
+		t.Errorf("Cache-Control = %q, want no-cache", cc)
+	}
+	etag := rec.Header().Get("ETag")
+	if etag == "" {
+		t.Fatal("ETag header is empty")
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/static/style.css", nil)
+	req.Header.Set("If-None-Match", etag)
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, req)
+	if rec2.Code != http.StatusNotModified {
+		t.Errorf("conditional GET status = %d, want 304", rec2.Code)
+	}
+
+	recJS := httptest.NewRecorder()
+	h.ServeHTTP(recJS, httptest.NewRequest(http.MethodGet, "/static/app.js", nil))
+	if recJS.Code != http.StatusOK {
+		t.Fatalf("GET /static/app.js = %d", recJS.Code)
+	}
+	if jsETag := recJS.Header().Get("ETag"); jsETag == "" {
+		t.Error("app.js ETag is empty")
+	}
+	reqJS := httptest.NewRequest(http.MethodGet, "/static/app.js", nil)
+	reqJS.Header.Set("If-None-Match", recJS.Header().Get("ETag"))
+	recJS2 := httptest.NewRecorder()
+	h.ServeHTTP(recJS2, reqJS)
+	if recJS2.Code != http.StatusNotModified {
+		t.Errorf("conditional JS GET status = %d, want 304", recJS2.Code)
 	}
 }

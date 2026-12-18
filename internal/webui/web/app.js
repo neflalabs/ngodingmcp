@@ -70,6 +70,7 @@ import {
   loadWorkspaces,
   bindWorkspaceListeners,
 } from "./workspaces.js";
+import { bindUIDialog, uiAlert } from "./dialog.js";
 
 // Wire cross-module callbacks once before any listener or init code runs.
 Object.assign(ctx, {
@@ -298,7 +299,7 @@ async function saveSettings() {
     setStatus("settings saved — most changes apply after restart", false);
   } catch (err) {
     setStatus("settings: " + err.message, true);
-    alert("settings: " + err.message);
+    await uiAlert("settings: " + err.message, { title: "Settings" });
   }
 }
 
@@ -317,6 +318,7 @@ function showVersion(info) {
 // --- Global Wiring --------------------------------------------------------
 
 initSidebar();
+bindUIDialog();
 bindTabStateListeners();
 bindEditorListeners();
 bindToolsListeners();

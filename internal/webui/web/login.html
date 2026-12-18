@@ -6,17 +6,29 @@
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f1115">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f7f9">
 <title>NgodingMCP · Login</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <link rel="stylesheet" href="/static/style.css">
+<script src="/static/icons.js"></script>
 <script src="/static/theme.js"></script>
 </head>
 <body class="login-body">
-  <button type="button" class="ghost theme-toggle login-theme" data-theme-toggle title="Toggle theme">☾</button>
-  <form class="login-card" method="post" action="/login">
-    <div class="brand">Ngoding<span>MCP</span></div>
+  <form class="login-card" id="loginForm" method="post" action="/login">
+    <div class="login-head">
+      <div class="brand">Ngoding<span>MCP</span></div>
+      <button type="button" class="ghost theme-toggle" data-theme-toggle title="Toggle theme"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg></button>
+    </div>
     <p class="muted">Enter the server token.</p>
-    <input type="password" name="token" id="token" placeholder="token" autocomplete="current-password" autofocus>
-    <p class="error" id="error">Invalid token. Try again.</p>
-    <button class="primary" type="submit">Sign in</button>
+    <div class="login-field">
+      <label for="token">Server token</label>
+      <div class="login-input-wrap">
+        <input type="password" name="token" id="token" placeholder="paste token here" autocomplete="current-password" autofocus required>
+        <button type="button" class="ghost login-toggle" id="btnToggleToken" title="Show token" aria-label="Show token" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
+      </div>
+    </div>
+    <p class="error" id="error" role="alert">Invalid token. Try again.</p>
+    <p class="login-hint">Token is in <code>~/.config/ngodingmcp/config.json</code> or the TUI panel.</p>
+    <button class="primary" type="submit" id="btnSignIn">Sign in</button>
+    <div class="login-version" id="loginVersion" title="built {{BUILT}}">{{VERSION}}</div>
   </form>
   <script src="/static/login.js"></script>
 </body>

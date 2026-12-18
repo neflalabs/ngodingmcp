@@ -1,6 +1,7 @@
 // processes.js — Background processes sidebar panel and live log viewer modal.
 
 import { $, api, setStatus, formatProcDuration } from "./core.js";
+import { uiConfirm } from "./dialog.js";
 
 // Cap the lines kept in the viewer so a chatty dev server cannot grow the page forever.
 const PROC_LOG_MAX_LINES = 5000;
@@ -252,7 +253,7 @@ export async function stopProcLogsProcess() {
 }
 
 export async function stopAllProcesses() {
-  if (!confirm("Stop every background process?")) return;
+  if (!(await uiConfirm("Stop every background process?", { danger: true, okLabel: "Stop all" }))) return;
   try {
     await api("/processes/stop-all", {
       method: "POST",

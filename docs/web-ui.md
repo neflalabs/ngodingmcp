@@ -4,7 +4,10 @@ Buka alamat server (default `http://127.0.0.1:8080/`), masukkan token, lalu edit
 seperti editor biasa. Browser memakai login cookie — berisi **session ID**
 server-side (bukan token), HttpOnly, `SameSite=Lax` (agar sesi ikut saat
 browser diarahkan lintas-situs ke consent OAuth), sliding TTL 7 hari; logout
-mencabut sesi. Login dibatasi 5 percobaan gagal per menit per IP.
+mencabut sesi. Login dibatasi 5 percobaan gagal per menit per IP. Halaman login
+punya tombol show/hide token, label permanen, pesan error yang mudah diakses,
+petunjuk sumber token, dan versi build; tombol Sign in terkunci saat request
+berjalan.
 MCP client dan REST API memakai `Authorization: Bearer` atau `X-API-Key`
 (`/mcp` tidak menerima cookie). Semua respons membawa header hardening
 (CSP, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`).
@@ -12,11 +15,22 @@ MCP client dan REST API memakai `Authorization: Bearer` atau `X-API-Key`
 UI-nya bawaan (embedded di binary, tanpa dependency frontend):
 
 - file tree, editor, dan search;
+- file Markdown (`.md`, `.markdown`, `.mdown`, `.mkd`) selalu dibuka dalam mode
+  **Preview** — termasuk saat tab yang sudah pernah dibuka dipilih lagi;
+  tombol **Edit / Preview** di toolbar editor untuk berpindah mode selama file
+  itu aktif. Klik hasil search yang membawa nomor baris tetap membuka mode Edit
+  agar barisnya terlihat;
 - buat, rename, dan hapus file; save dengan `Ctrl+S`;
 - light/dark mode;
+- ikon SVG outline yang seragam (sprite inline, tanpa dependency frontend) di
+  semua kontrol: topbar, sidebar, toolbar editor, tab, dan dialog — mengikuti
+  warna tema dan tetap tajam di layar kecil;
 - viewer log proses dengan tombol stop/restart (lihat
   [run-and-processes.md](run-and-processes.md));
 - upload file;
+- konfirmasi, input, dan notifikasi (rename/hapus file, discard, stop proses,
+  settings, dll.) memakai dialog UI sendiri, bukan `prompt`/`confirm`/`alert`
+  bawaan browser; tombol **Cancel**, Escape, atau klik backdrop membatalkan;
 - workspace selector;
 - **⚙ Settings** — same settings as the TUI's persisted panel, saved to
   `config.json`: listen address, auth token, `run_command` & processes,

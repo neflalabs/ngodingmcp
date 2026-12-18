@@ -2,18 +2,26 @@
 package webui
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"html"
 	"io"
 	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
 	"ngodingmcp/internal/auth"
+	"ngodingmcp/internal/buildinfo"
 	"ngodingmcp/internal/procman"
 	"ngodingmcp/internal/workspace"
 	"os"
+	"path"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -62,16 +70,87 @@ func New(ws *workspace.Workspace, a *auth.Authenticator, version string) *UI {
 // a process panel and its REST endpoints.
 func (u *UI) SetProcesses(p *procman.Manager) { u.procs = p }
 
-// Static serves embedded CSS/JS under /static/. Assets are cached for one
-// hour; browsers revalidate afterwards.
+type staticAssetMeta struct {
+	version string
+	etags   map[string]string
+}
+
+var (
+	staticMetaOnce sync.Once
+	staticMeta     staticAssetMeta
+)
+
+func getStaticMeta() staticAssetMeta {
+	staticMetaOnce.Do(func() {
+		sub, err := fs.Sub(webFS, "web")
+		if err != nil {
+			panic(err)
+		}
+		var names []string
+		_ = fs.WalkDir(sub, ".", func(p string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				names = append(names, p)
+			}
+			return nil
+		})
+		sort.Strings(names)
+
+		etags := make(map[string]string, len(names))
+		overall := sha256.New()
+		for _, name := range names {
+			data, err := fs.ReadFile(sub, name)
+			if err != nil {
+				continue
+			}
+			sum := sha256.Sum256(data)
+			etags[name] = `"` + hex.EncodeToString(sum[:8]) + `"`
+			_, _ = overall.Write([]byte(name))
+			_, _ = overall.Write([]byte{0})
+			_, _ = overall.Write(sum[:])
+		}
+		staticMeta = staticAssetMeta{
+			version: hex.EncodeToString(overall.Sum(nil)[:4]),
+			etags:   etags,
+		}
+	})
+	return staticMeta
+}
+
+// jsImportRE menangkap specifier relatif pada `from "./x.js"` / `import "./x.js"`.
+var jsImportRE = regexp.MustCompile(`((?:from|import)\s+["'])\./([^"']+\.js)(["'])`)
+
+// versionImports menambahkan ?v= ke semua import modul lokal. Tanpa ini browser
+// bisa memakai modul lama dari cache meski index.html sudah baru.
+func versionImports(src []byte, v string) []byte {
+	return jsImportRE.ReplaceAll(src, []byte("${1}./${2}?v="+v+"${3}"))
+}
+
+// Static serves embedded CSS/JS under /static/ with content-hash ETags and
+// revalidation so rebuilt binaries never mix stale styles with fresh HTML.
 func (u *UI) Static() http.Handler {
 	sub, err := fs.Sub(webFS, "web")
 	if err != nil {
 		panic(err)
 	}
+	meta := getStaticMeta()
 	fileServer := http.FileServer(http.FS(sub))
 	return http.StripPrefix("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "public, max-age=3600")
+		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+		if strings.HasSuffix(name, ".js") {
+			if data, err := fs.ReadFile(sub, name); err == nil {
+				body := versionImports(data, meta.version)
+				sum := sha256.Sum256(body)
+				w.Header().Set("ETag", `"`+hex.EncodeToString(sum[:8])+`"`)
+				w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+				w.Header().Set("Cache-Control", "no-cache")
+				http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body))
+				return
+			}
+		}
+		if tag, ok := meta.etags[name]; ok {
+			w.Header().Set("ETag", tag)
+		}
+		w.Header().Set("Cache-Control", "no-cache")
 		fileServer.ServeHTTP(w, r)
 	}))
 }
@@ -202,9 +281,25 @@ func (u *UI) serveFile(w http.ResponseWriter, name string) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
+	v := getStaticMeta().version
+	page := string(data)
+	for _, asset := range []string{"/static/style.css", "/static/favicon.svg", "/static/icons.js", "/static/theme.js", "/static/app.js", "/static/login.js"} {
+		page = strings.ReplaceAll(page, `"`+asset+`"`, `"`+asset+`?v=`+v+`"`)
+	}
+	if name == "login.html" {
+		info := buildinfo.Get()
+		built := ""
+		if t := info.BuildTime; !t.IsZero() {
+			built = t.Format(time.RFC3339)
+		}
+		// Halaman login tidak bisa memanggil /api/info (butuh auth), jadi versi
+		// disisipkan langsung dari binary yang sama dengan halaman utama.
+		page = strings.ReplaceAll(page, "{{VERSION}}", html.EscapeString(info.Version()))
+		page = strings.ReplaceAll(page, "{{BUILT}}", html.EscapeString(built))
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	_, _ = w.Write(data)
+	_, _ = io.WriteString(w, page)
 }
 
 // API returns the REST handler mounted at /api/. Every endpoint except the

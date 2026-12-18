@@ -1,6 +1,7 @@
 // tree.js — Workspace file tree rendering and file/folder CRUD actions.
 
-import { treeEl, debounce, state, api, setStatus, ctx } from "./core.js";
+import { treeEl, debounce, state, api, setStatus, ctx, iconEl } from "./core.js";
+import { uiPrompt, uiConfirm } from "./dialog.js";
 
 let treeLoadToken = 0;
 
@@ -33,6 +34,12 @@ export async function renderDir(parent, dir, token = treeLoadToken) {
     row.className = "node " + (entry.isDir ? "dir" : "file");
     row.title = entry.path;
 
+    if (entry.isDir) {
+      row.appendChild(iconEl("chevron", "node-caret"));
+      row.appendChild(iconEl("folder", "node-kind"));
+    } else {
+      row.appendChild(iconEl("file", "node-kind"));
+    }
     const label = document.createElement("span");
     label.className = "node-label";
     label.textContent = entry.name;
@@ -44,7 +51,7 @@ export async function renderDir(parent, dir, token = treeLoadToken) {
 
     const btnRename = document.createElement("button");
     btnRename.title = entry.isDir ? "Rename folder" : "Rename file";
-    btnRename.textContent = "✏";
+    btnRename.appendChild(iconEl("pencil"));
     btnRename.addEventListener("click", async (ev) => {
       ev.stopPropagation();
       await renamePath(entry.path, entry.isDir);
@@ -53,7 +60,7 @@ export async function renderDir(parent, dir, token = treeLoadToken) {
     const btnDel = document.createElement("button");
     btnDel.className = "act-del";
     btnDel.title = entry.isDir ? "Delete folder" : "Delete file";
-    btnDel.textContent = "✕";
+    btnDel.appendChild(iconEl("x"));
     btnDel.addEventListener("click", async (ev) => {
       ev.stopPropagation();
       await deletePath(entry.path, entry.isDir);
@@ -151,7 +158,7 @@ export function pruneExpandedDirs(targetPath, isDir) {
 }
 
 export async function renamePath(oldPath, isDir) {
-  const to = prompt(`Rename ${isDir ? "folder" : "file"}:`, oldPath);
+  const to = await uiPrompt(`Rename ${isDir ? "folder" : "file"}:`, oldPath, { title: "Rename" });
   if (!to || to === oldPath) return;
   try {
     const data = await api("/rename", {
@@ -172,7 +179,7 @@ export async function deletePath(targetPath, isDir) {
   const promptMsg = isDir
     ? `Delete folder "${targetPath}" and all its contents?`
     : `Delete file "${targetPath}"?`;
-  if (!confirm(promptMsg)) return;
+  if (!(await uiConfirm(promptMsg, { danger: true, okLabel: "Delete" }))) return;
 
   try {
     await api(`/file?path=${encodeURIComponent(targetPath)}&recursive=${isDir ? "1" : "0"}`, {
@@ -188,7 +195,7 @@ export async function deletePath(targetPath, isDir) {
 }
 
 export async function newFileIn(dirPath) {
-  const name = prompt(`New file inside "${dirPath}":`);
+  const name = await uiPrompt(`New file inside "${dirPath}":`, "", { title: "New file", placeholder: "name.ext" });
   if (!name) return;
   const p = dirPath.replace(/\/+$/, "") + "/" + name.replace(/^\/+/, "");
   try {
@@ -216,7 +223,7 @@ export function setActiveNode(path) {
 // --- Top-level Tree / Current File Actions --------------------------------
 
 export async function newFile() {
-  const p = prompt("New file path (relative to workspace root):");
+  const p = await uiPrompt("New file path (relative to workspace root):", "", { title: "New file", placeholder: "docs/notes.md" });
   if (!p) return;
   try {
     const data = await api("/file", { method: "PUT", body: { path: p, content: "" } });
@@ -228,7 +235,7 @@ export async function newFile() {
 }
 
 export async function newFolder() {
-  const p = prompt("New folder path (relative to workspace root):");
+  const p = await uiPrompt("New folder path (relative to workspace root):", "", { title: "New folder", placeholder: "docs/assets" });
   if (!p) return;
   try {
     await api("/mkdir", { method: "POST", body: { path: p } });
@@ -242,7 +249,7 @@ export async function newFolder() {
 export async function renameCurrent() {
   if (!state.currentPath) return;
   const oldPath = state.currentPath;
-  const to = prompt("Rename to:", oldPath);
+  const to = await uiPrompt("Rename to:", oldPath, { title: "Rename" });
   if (!to || to === oldPath) return;
   try {
     const data = await api("/rename", {
@@ -261,7 +268,7 @@ export async function renameCurrent() {
 
 export async function deleteCurrent() {
   if (!state.currentPath) return;
-  if (!confirm(`Delete ${state.currentPath}?`)) return;
+  if (!(await uiConfirm(`Delete ${state.currentPath}?`, { danger: true, okLabel: "Delete" }))) return;
   try {
     await api("/file?path=" + encodeURIComponent(state.currentPath), { method: "DELETE" });
     ctx.dropTabs(state.currentPath, false);
