@@ -6,8 +6,8 @@ server-side (bukan token), HttpOnly, `SameSite=Lax` (agar sesi ikut saat
 browser diarahkan lintas-situs ke consent OAuth), sliding TTL 7 hari; logout
 mencabut sesi. Login dibatasi 5 percobaan gagal per menit per IP. Halaman login
 punya tombol show/hide token, label permanen, pesan error yang mudah diakses,
-petunjuk sumber token, dan versi build; tombol Sign in terkunci saat request
-berjalan.
+opsi Remember me (hingga 7 hari), dan versi build + identitas NeflaLabs;
+tombol Sign in terkunci saat request berjalan.
 MCP client dan REST API memakai `Authorization: Bearer` atau `X-API-Key`
 (`/mcp` tidak menerima cookie). Semua respons membawa header hardening
 (CSP, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`).
@@ -20,7 +20,8 @@ UI-nya bawaan (embedded di binary, tanpa dependency frontend):
   tombol **Edit / Preview** di toolbar editor untuk berpindah mode selama file
   itu aktif. Klik hasil search yang membawa nomor baris tetap membuka mode Edit
   agar barisnya terlihat;
-- buat, rename, dan hapus file; save dengan `Ctrl+S`;
+- buat, rename, dan hapus file; save dengan `Ctrl+S` (indikator `unsaved` hanya
+  muncul di bar editor saat ada perubahan yang belum disimpan);
 - light/dark mode;
 - ikon SVG outline yang seragam (sprite inline, tanpa dependency frontend) di
   semua kontrol: topbar, sidebar, toolbar editor, tab, dan dialog — mengikuti
@@ -93,8 +94,9 @@ Yang terjadi saat pindah workspace:
 - `run_command` dan process tools ikut pindah ke root baru. Sandbox path dan guard
   file sensitif berlaku untuk workspace yang aktif.
 - MCP client tidak perlu reconnect: daftar tool tidak berubah, hanya root-nya.
-- Pindah workspace sengaja hanya bisa dari Web UI. Tidak ada tool MCP untuk itu,
-  jadi AI tidak bisa pindah folder sendiri.
+- Pindah workspace bisa dilakukan dari Web UI maupun melalui tool MCP
+  (`list_workspaces`, `switch_workspace`), jadi AI dapat berpindah antar
+  workspace tersimpan saat diminta.
 
 Folder workspace yang aktif tidak bisa diganti lewat *edit* (pindah dulu ke
 workspace lain); setelan lain langsung berlaku. Hapus dari daftar tidak menyentuh
