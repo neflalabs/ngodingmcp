@@ -39,53 +39,74 @@ type WorkspaceStats struct {
 	RecentFiles  []RecentFile        `json:"recentFiles"`
 }
 
+// statsEntry is the shared shape produced by the indexed and walk-based paths.
+type statsEntry struct {
+	rel   string
+	ext   string
+	lines int
+	size  int64
+	mod   time.Time
+}
+
+// aggregateStats folds entries into totals and picks the top five largest and
+// most recent files. Both Stats paths use it so their ordering stays in sync.
+func aggregateStats(entries []statsEntry) WorkspaceStats {
+	byExt := make(map[string]ExtStats)
+	largest := make([]LargestFile, 0, len(entries))
+	recent := make([]RecentFile, 0, len(entries))
+	var totalFiles, totalLines int
+	var totalBytes int64
+	for _, e := range entries {
+		totalFiles++
+		totalLines += e.lines
+		totalBytes += e.size
+		es := byExt[e.ext]
+		es.Files++
+		es.Lines += e.lines
+		es.Bytes += e.size
+		byExt[e.ext] = es
+		largest = append(largest, LargestFile{Path: e.rel, Lines: e.lines})
+		recent = append(recent, RecentFile{Path: e.rel, ModTime: e.mod})
+	}
+	sort.Slice(largest, func(i, j int) bool {
+		if largest[i].Lines != largest[j].Lines {
+			return largest[i].Lines > largest[j].Lines
+		}
+		return largest[i].Path < largest[j].Path
+	})
+	if len(largest) > 5 {
+		largest = largest[:5]
+	}
+	sort.Slice(recent, func(i, j int) bool {
+		if !recent[i].ModTime.Equal(recent[j].ModTime) {
+			return recent[i].ModTime.After(recent[j].ModTime)
+		}
+		return recent[i].Path < recent[j].Path
+	})
+	if len(recent) > 5 {
+		recent = recent[:5]
+	}
+	return WorkspaceStats{
+		TotalFiles:   totalFiles,
+		TotalLines:   totalLines,
+		TotalBytes:   totalBytes,
+		ByExtension:  byExt,
+		LargestFiles: largest,
+		RecentFiles:  recent,
+	}
+}
+
 // Stats walks the entire workspace and returns aggregate statistics.
 // It skips .git/, binary files, and files exceeding maxRead.
 func (w *Workspace) Stats() (WorkspaceStats, error) {
 	if idx, err := w.getIndex(); err == nil {
-		byExt := make(map[string]ExtStats)
-		allLargest := make([]LargestFile, 0, len(idx.files))
-		allRecent := make([]RecentFile, 0, len(idx.files))
-		var totalFiles, totalLines int
-		var totalBytes int64
+		entries := make([]statsEntry, 0, len(idx.files))
 		for _, cf := range idx.files {
-			totalFiles++
-			totalLines += cf.lines
-			totalBytes += cf.size
-			es := byExt[cf.ext]
-			es.Files++
-			es.Lines += cf.lines
-			es.Bytes += cf.size
-			byExt[cf.ext] = es
-			allLargest = append(allLargest, LargestFile{Path: cf.rel, Lines: cf.lines})
-			allRecent = append(allRecent, RecentFile{Path: cf.rel, ModTime: cf.modTime})
+			entries = append(entries, statsEntry{
+				rel: cf.rel, ext: cf.ext, lines: cf.lines, size: cf.size, mod: cf.modTime,
+			})
 		}
-		sort.Slice(allLargest, func(i, j int) bool {
-			if allLargest[i].Lines != allLargest[j].Lines {
-				return allLargest[i].Lines > allLargest[j].Lines
-			}
-			return allLargest[i].Path < allLargest[j].Path
-		})
-		if len(allLargest) > 5 {
-			allLargest = allLargest[:5]
-		}
-		sort.Slice(allRecent, func(i, j int) bool {
-			if !allRecent[i].ModTime.Equal(allRecent[j].ModTime) {
-				return allRecent[i].ModTime.After(allRecent[j].ModTime)
-			}
-			return allRecent[i].Path < allRecent[j].Path
-		})
-		if len(allRecent) > 5 {
-			allRecent = allRecent[:5]
-		}
-		return WorkspaceStats{
-			TotalFiles:   totalFiles,
-			TotalLines:   totalLines,
-			TotalBytes:   totalBytes,
-			ByExtension:  byExt,
-			LargestFiles: allLargest,
-			RecentFiles:  allRecent,
-		}, nil
+		return aggregateStats(entries), nil
 	}
 	files, err := w.walkFiltered(w.Root(), nil)
 	if err != nil {
@@ -123,53 +144,16 @@ func (w *Workspace) Stats() (WorkspaceStats, error) {
 		}
 	})
 
-	byExt := make(map[string]ExtStats)
-	var allLargest []LargestFile
-	var allRecent []RecentFile
-	var totalFiles int
-	var totalLines int
-	var totalBytes int64
-
+	entries := make([]statsEntry, 0, len(results))
 	for _, r := range results {
 		if !r.ok {
 			continue
 		}
-		totalFiles++
-		totalLines += r.lines
-		totalBytes += r.sz
-		es := byExt[r.ext]
-		es.Files++
-		es.Lines += r.lines
-		es.Bytes += r.sz
-		byExt[r.ext] = es
-		allLargest = append(allLargest, LargestFile{Path: r.rel, Lines: r.lines})
-		allRecent = append(allRecent, RecentFile{Path: r.rel, ModTime: r.mod})
+		entries = append(entries, statsEntry{
+			rel: r.rel, ext: r.ext, lines: r.lines, size: r.sz, mod: r.mod,
+		})
 	}
-
-	// Sort largest files by lines desc, keep top 5.
-	sort.Slice(allLargest, func(i, j int) bool {
-		return allLargest[i].Lines > allLargest[j].Lines
-	})
-	if len(allLargest) > 5 {
-		allLargest = allLargest[:5]
-	}
-
-	// Sort recent files by modTime desc, keep top 5.
-	sort.Slice(allRecent, func(i, j int) bool {
-		return allRecent[i].ModTime.After(allRecent[j].ModTime)
-	})
-	if len(allRecent) > 5 {
-		allRecent = allRecent[:5]
-	}
-
-	return WorkspaceStats{
-		TotalFiles:   totalFiles,
-		TotalLines:   totalLines,
-		TotalBytes:   totalBytes,
-		ByExtension:  byExt,
-		LargestFiles: allLargest,
-		RecentFiles:  allRecent,
-	}, nil
+	return aggregateStats(entries), nil
 }
 
 // TokenCount holds byte/line/token estimates for a single path.

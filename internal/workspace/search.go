@@ -136,26 +136,89 @@ func searchLines(re *regexp.Regexp, relpath string, data []byte, budget int) []M
 	return kept
 }
 
-// SearchText searches for pattern (a Go regular expression) inside rel,
-// optionally filtering paths with a glob.
-func (w *Workspace) SearchText(rel, pattern, glob string, maxResults int) ([]Match, error) {
+// prepareSearch compiles the pattern and glob shared by SearchText and
+// SearchReplace, including their error messages and glob default.
+func prepareSearch(pattern, glob string) (*regexp.Regexp, *regexp.Regexp, bool, error) {
 	re, err := regexp.Compile(pattern)
 	if err != nil {
-		return nil, fmt.Errorf("invalid pattern: %w", err)
-	}
-	full, err := w.resolve(rel)
-	if err != nil {
-		return nil, err
+		return nil, nil, false, fmt.Errorf("invalid pattern: %w", err)
 	}
 	if glob == "" {
 		glob = "*"
 	}
-	// A glob without a slash matches basenames, like ripgrep does; a glob with
-	// a slash is matched against the full relative path.
+	// A glob without a slash matches basenames (like ripgrep); a glob with a
+	// slash is matched against the full relative path.
 	matchFullPath := strings.Contains(glob, "/")
 	globRe, err := globToRegexp(glob)
 	if err != nil {
-		return nil, fmt.Errorf("invalid glob: %w", err)
+		return nil, nil, false, fmt.Errorf("invalid glob: %w", err)
+	}
+	return re, globRe, matchFullPath, nil
+}
+
+// globFilter builds the walkFiltered predicate used by both search paths.
+func globFilter(matchFullPath bool, globRe *regexp.Regexp) func(string) bool {
+	return func(relp string) bool {
+		target := relp
+		if !matchFullPath {
+			target = path.Base(relp)
+		}
+		return globRe.MatchString(target)
+	}
+}
+
+// fileMatchResult is the parallel-map result for one file in SearchText.
+type fileMatchResult struct {
+	matches []Match
+}
+
+// searchIndex collects matches from the cached index; the caller has already
+// checked that the search covers the whole workspace.
+func searchIndex(idx *indexSnapshot, re, globRe *regexp.Regexp, matchFullPath, allowPrefilter bool, max int) []Match {
+	var matches []Match
+	for _, cf := range idx.files {
+		if len(matches) >= max {
+			break
+		}
+		target := cf.rel
+		if !matchFullPath {
+			target = path.Base(cf.rel)
+		}
+		if !globRe.MatchString(target) {
+			continue
+		}
+		if allowPrefilter && !re.Match(cf.data) {
+			continue
+		}
+		matches = append(matches, searchLines(re, cf.rel, cf.data, max-len(matches))...)
+	}
+	return matches
+}
+
+// collectMatches flattens per-file results, stopping at the overall cap.
+func collectMatches(results []fileMatchResult, max int) []Match {
+	var matches []Match
+	for _, r := range results {
+		for _, m := range r.matches {
+			matches = append(matches, m)
+			if len(matches) >= max {
+				return matches
+			}
+		}
+	}
+	return matches
+}
+
+// SearchText searches for pattern (a Go regular expression) inside rel,
+// optionally filtering paths with a glob.
+func (w *Workspace) SearchText(rel, pattern, glob string, maxResults int) ([]Match, error) {
+	re, globRe, matchFullPath, err := prepareSearch(pattern, glob)
+	if err != nil {
+		return nil, err
+	}
+	full, err := w.resolve(rel)
+	if err != nil {
+		return nil, err
 	}
 	if maxResults <= 0 {
 		maxResults = 100
@@ -165,67 +228,28 @@ func (w *Workspace) SearchText(rel, pattern, glob string, maxResults int) ([]Mat
 		!strings.Contains(pattern, `\A`) && !strings.Contains(pattern, `\z`)
 	if rel == "" || rel == "." {
 		if idx, idxErr := w.getIndex(); idxErr == nil {
-			var matches []Match
-			for _, cf := range idx.files {
-				if len(matches) >= maxResults {
-					break
-				}
-				target := cf.rel
-				if !matchFullPath {
-					target = path.Base(cf.rel)
-				}
-				if !globRe.MatchString(target) {
-					continue
-				}
-				if allowPrefilter && !re.Match(cf.data) {
-					continue
-				}
-				matches = append(matches, searchLines(re, cf.rel, cf.data, maxResults-len(matches))...)
-			}
-			return matches, nil
+			return searchIndex(idx, re, globRe, matchFullPath, allowPrefilter, maxResults), nil
 		}
 	}
-	files, err := w.walkFiltered(full, func(relp string) bool {
-		target := relp
-		if !matchFullPath {
-			target = path.Base(relp)
-		}
-		return globRe.MatchString(target)
-	})
+	files, err := w.walkFiltered(full, globFilter(matchFullPath, globRe))
 	if err != nil {
 		return nil, err
 	}
-	type fileResult struct {
-		matches []Match
-	}
-	results := mapFilesUntil(files, maxResults, func(p string, budget int) (fileResult, int) {
+	results := mapFilesUntil(files, maxResults, func(p string, budget int) (fileMatchResult, int) {
 		data, _, put, ok := w.readForBulkPooled(p)
 		if !ok {
-			return fileResult{}, 0
+			return fileMatchResult{}, 0
 		}
 		if put != nil {
 			defer put()
 		}
 		if allowPrefilter && !re.Match(data) {
-			return fileResult{}, 0
+			return fileMatchResult{}, 0
 		}
 		kept := searchLines(re, w.relPath(p), data, budget)
-		return fileResult{matches: kept}, len(kept)
+		return fileMatchResult{matches: kept}, len(kept)
 	})
-	var matches []Match
-	for _, r := range results {
-		if len(matches) >= maxResults {
-			break
-		}
-		for _, m := range r.matches {
-			matches = append(matches, m)
-			if len(matches) >= maxResults {
-				break
-			}
-		}
-	}
-	return matches, nil
-
+	return collectMatches(results, maxResults), nil
 }
 
 // SearchReplaceFileResult holds the result for one file in a SearchReplace operation.
@@ -265,21 +289,13 @@ func (w *Workspace) SearchReplace(rel, pattern, replacement, glob string, dryRun
 	if pattern == "" {
 		return SearchReplaceResult{}, errors.New("pattern must not be empty")
 	}
-	re, err := regexp.Compile(pattern)
+	re, globRe, matchFullPath, err := prepareSearch(pattern, glob)
 	if err != nil {
-		return SearchReplaceResult{}, fmt.Errorf("invalid pattern: %w", err)
+		return SearchReplaceResult{}, err
 	}
 	full, err := w.resolve(rel)
 	if err != nil {
 		return SearchReplaceResult{}, err
-	}
-	if glob == "" {
-		glob = "*"
-	}
-	matchFullPath := strings.Contains(glob, "/")
-	globRe, err := globToRegexp(glob)
-	if err != nil {
-		return SearchReplaceResult{}, fmt.Errorf("invalid glob: %w", err)
 	}
 	if maxFiles <= 0 {
 		maxFiles = 50
@@ -290,13 +306,7 @@ func (w *Workspace) SearchReplace(rel, pattern, replacement, glob string, dryRun
 		Replacement: replacement,
 		DryRun:      dryRun,
 	}
-	files, err := w.walkFiltered(full, func(relp string) bool {
-		target := relp
-		if !matchFullPath {
-			target = path.Base(relp)
-		}
-		return globRe.MatchString(target)
-	})
+	files, err := w.walkFiltered(full, globFilter(matchFullPath, globRe))
 	if err != nil {
 		return SearchReplaceResult{}, err
 	}
@@ -357,9 +367,17 @@ func (w *Workspace) SearchReplace(rel, pattern, replacement, glob string, dryRun
 	if len(planned) == 0 {
 		return result, nil
 	}
-	// Refuse to start the apply phase if a planned file changed underneath
-	// us while the walk was in flight; never write over a file whose
-	// contents were not accounted for.
+	if err := w.applyPlannedEdits(planned); err != nil {
+		return SearchReplaceResult{}, err
+	}
+	return result, nil
+}
+
+// applyPlannedEdits writes a batch of replacements atomically from the caller's
+// point of view: a file changed since the scan aborts everything, and a failed
+// write restores the files already written, newest first. The caller holds
+// writeMu, so no other mutation can interleave with the apply phase.
+func (w *Workspace) applyPlannedEdits(planned []plannedEdit) error {
 	var stale []string
 	for _, pe := range planned {
 		cur, err := os.ReadFile(filepath.Join(w.Root(), filepath.FromSlash(pe.path)))
@@ -368,14 +386,13 @@ func (w *Workspace) SearchReplace(rel, pattern, replacement, glob string, dryRun
 		}
 	}
 	if len(stale) > 0 {
-		return SearchReplaceResult{}, fmt.Errorf("search_and_replace: %d file(s) changed while the workspace was scanned, nothing was written: %s", len(stale), strings.Join(stale, ", "))
+		return fmt.Errorf("search_and_replace: %d file(s) changed while the workspace was scanned, nothing was written: %s", len(stale), strings.Join(stale, ", "))
 	}
 	for i, pe := range planned {
 		if _, _, err := w.writeFileLocked(pe.path, pe.updated); err != nil {
-			// A batch must not leave half the files replaced. Restore the
-			// ones already written, newest first, while writeMu is still
-			// held. Per-file writes are atomic, so each restore either
-			// works or leaves that file as it was before the batch.
+			// A batch must not leave half the files replaced. Per-file writes
+			// are atomic, so a restore either works or leaves that file as
+			// it was before the batch.
 			var failed []string
 			for j := i - 1; j >= 0; j-- {
 				if _, _, rbErr := w.writeFileLocked(planned[j].path, planned[j].original); rbErr != nil {
@@ -383,12 +400,12 @@ func (w *Workspace) SearchReplace(rel, pattern, replacement, glob string, dryRun
 				}
 			}
 			if len(failed) > 0 {
-				return SearchReplaceResult{}, fmt.Errorf("search_and_replace: failed on %q and could not restore %d file(s) [%s]: %w", pe.path, len(failed), strings.Join(failed, "; "), err)
+				return fmt.Errorf("search_and_replace: failed on %q and could not restore %d file(s) [%s]: %w", pe.path, len(failed), strings.Join(failed, "; "), err)
 			}
-			return SearchReplaceResult{}, fmt.Errorf("search_and_replace: restored %d file(s) after failing on %q: %w", i, pe.path, err)
+			return fmt.Errorf("search_and_replace: restored %d file(s) after failing on %q: %w", i, pe.path, err)
 		}
 	}
-	return result, nil
+	return nil
 }
 
 // --- validate_syntax -------------------------------------------------------

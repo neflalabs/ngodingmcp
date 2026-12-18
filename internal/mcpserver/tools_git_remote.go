@@ -94,6 +94,18 @@ func network(a *mcp.ToolAnnotations) *mcp.ToolAnnotations {
 }
 
 func addGitRemoteTools(s *mcp.Server, g *gitwrite.Git) {
+	addGitRemoteTool(s, g)
+	addGitFetchTool(s, g)
+	addGitPullTool(s, g)
+	addGitPushTool(s, g)
+	addGitMergeTool(s, g)
+	addGitHubRepoTool(s, g)
+	addGitHubRunsTool(s, g)
+	addGitHubRunViewTool(s, g)
+	addGitHubRunRerunTool(s, g)
+}
+
+func addGitRemoteTool(s *mcp.Server, g *gitwrite.Git) {
 	addUntypedTool(s, &mcp.Tool{
 		Name:        "git_remote",
 		Description: "List, add, set_url or remove remotes; https/ssh only, no credentials.",
@@ -132,6 +144,9 @@ func addGitRemoteTools(s *mcp.Server, g *gitwrite.Git) {
 		}
 	})
 
+}
+
+func addGitFetchTool(s *mcp.Server, g *gitwrite.Git) {
 	addUntypedTool(s, &mcp.Tool{
 		Name: "git_fetch",
 		Description: "Download new commits and branches from a remote into remote-tracking branches (origin/main etc.). " +
@@ -148,6 +163,9 @@ func addGitRemoteTools(s *mcp.Server, g *gitwrite.Git) {
 		return textResult(fmt.Sprintf("fetched %s:\n  %s", res.Remote, strings.Join(res.Updates, "\n  "))), res, nil
 	})
 
+}
+
+func addGitPullTool(s *mcp.Server, g *gitwrite.Git) {
 	addUntypedTool(s, &mcp.Tool{
 		Name:        "git_pull",
 		Description: "Fetch and fast-forward the current branch; diverged is refused (use git_merge).",
@@ -176,6 +194,9 @@ func addGitRemoteTools(s *mcp.Server, g *gitwrite.Git) {
 		return textResult(text), res, nil
 	})
 
+}
+
+func addGitPushTool(s *mcp.Server, g *gitwrite.Git) {
 	addUntypedTool(s, &mcp.Tool{
 		Name:        "git_push",
 		Description: "Push one local branch (default current) to a remote; never force, delete or push tags.",
@@ -195,6 +216,9 @@ func addGitRemoteTools(s *mcp.Server, g *gitwrite.Git) {
 		return textResult(text), res, nil
 	})
 
+}
+
+func addGitMergeTool(s *mcp.Server, g *gitwrite.Git) {
 	addUntypedTool(s, &mcp.Tool{
 		Name:        "git_merge",
 		Description: "Merge a branch, origin/<branch> or commit; needs a clean tree; conflicts abort and list files.",
@@ -222,6 +246,9 @@ func addGitRemoteTools(s *mcp.Server, g *gitwrite.Git) {
 		return textResult(text), res, nil
 	})
 
+}
+
+func addGitHubRepoTool(s *mcp.Server, g *gitwrite.Git) {
 	addUntypedTool(s, &mcp.Tool{
 		Name:        "git_github_create_repo",
 		Description: "Create an empty GitHub repo with gh and add it as remote origin; private by default; nothing is pushed.",
@@ -238,6 +265,9 @@ func addGitRemoteTools(s *mcp.Server, g *gitwrite.Git) {
 		return textResult(text), res, nil
 	})
 
+}
+
+func addGitHubRunsTool(s *mcp.Server, g *gitwrite.Git) {
 	addTextTool(s, &mcp.Tool{
 		Name:        "git_github_runs",
 		Description: "List recent GitHub Actions runs via gh.",
@@ -264,6 +294,9 @@ func addGitRemoteTools(s *mcp.Server, g *gitwrite.Git) {
 		return textResult(b.String()), res, nil
 	})
 
+}
+
+func addGitHubRunViewTool(s *mcp.Server, g *gitwrite.Git) {
 	addTextTool(s, &mcp.Tool{
 		Name:        "git_github_run_view",
 		Description: "Inspect an Actions run: jobs, steps, status; failed_logs adds failed step logs.",
@@ -307,6 +340,9 @@ func addGitRemoteTools(s *mcp.Server, g *gitwrite.Git) {
 		return textResult(b.String()), res, nil
 	})
 
+}
+
+func addGitHubRunRerunTool(s *mcp.Server, g *gitwrite.Git) {
 	addUntypedTool(s, &mcp.Tool{
 		Name:        "git_github_run_rerun",
 		Description: "Re-run an Actions run; failed_only only failed jobs.",
