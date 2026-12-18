@@ -23,11 +23,11 @@ func TestSessionStoreLifecycle(t *testing.T) {
 
 	// Sliding TTL: each Valid call extends the session.
 	s.mu.Lock()
-	orig := s.m[id]
+	orig := s.m[id].Exp
 	s.mu.Unlock()
 	s.Valid(id)
 	s.mu.Lock()
-	slid := s.m[id]
+	slid := s.m[id].Exp
 	s.mu.Unlock()
 	if !slid.After(orig) && !slid.Equal(orig) {
 		t.Fatalf("session expiry did not move: %v -> %v", orig, slid)

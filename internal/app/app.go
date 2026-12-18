@@ -12,6 +12,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -19,6 +21,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"ngodingmcp/internal/auth"
+	"ngodingmcp/internal/changehistory"
 	"ngodingmcp/internal/oauth"
 	"ngodingmcp/internal/procman"
 	"ngodingmcp/internal/webui"
@@ -110,22 +113,29 @@ func New(cfg Config) (*Server, error) {
 	}
 
 	authn := auth.New(token, sessionCookie)
+	if cfgDir, err := os.UserConfigDir(); err == nil {
+		sessPath := filepath.Join(cfgDir, "ngodingmcp", "sessions.json")
+		if err := authn.Sessions().EnablePersistence(sessPath); err != nil {
+			logger.Warn("persistent sessions disabled: load failed", "err", err)
+		}
+	}
 	ui := webui.New(ws, authn, cfg.Version)
 	ui.SetUploads(cfg.UploadMaxBytes, logger)
 
 	ui.SetProcesses(core.Processes)
-	wsManager := &workspaceManager{
-		store:    packageConfigStore{},
-		ws:       ws,
-		runner:   core.Runner,
-		procs:    core.Processes,
-		defaults: webui.WorkspaceDefaults{AllowSensitive: cfg.AllowSensitive, MaxFileBytes: ws.MaxRead()},
-		logger:   logger,
-	}
+	ui.SetLogBuffer(core.LogBuffer)
+	wsManager := core.Workspaces
 	// The start root is usually the workspace last opened in the Web UI
 	// (config.Config.Root); bring back its per-workspace settings too.
 	if name, changed := wsManager.restoreSaved(wsManager.store.Load().Workspaces); changed {
 		logger.Info("restored saved workspace settings", "name", name)
+	}
+	if histPath, err := changehistory.DefaultHistoryPath(ws.Root()); err == nil {
+		if chBuf, err := changehistory.New(changehistory.Options{Path: histPath}); err == nil {
+			ws.SetChangeHistory(chBuf)
+		} else {
+			logger.Warn("change history disabled: load failed", "err", err)
+		}
 	}
 	ui.SetWorkspaces(wsManager)
 
@@ -391,21 +401,53 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
+func clientIPFromRequest(r *http.Request) string {
+	if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
+		return cf
+	}
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		if first, _, ok := strings.Cut(xff, ","); ok {
+			return strings.TrimSpace(first)
+		}
+		return xff
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
 func logRequests(logger *slog.Logger, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		sr := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		ip := clientIPFromRequest(r)
+		ua := r.UserAgent()
 		next.ServeHTTP(sr, r)
+		if skipRequestLog(r.URL.Path, sr.status) {
+			return
+		}
 		logger.Info("http",
 			"method", r.Method,
 			"path", r.URL.Path,
+			"ip", ip,
 			"remote", r.RemoteAddr,
-			"ua", r.UserAgent(),
+			"ua", ua,
 			"status", sr.status,
 			"bytes", sr.size,
 			"duration", time.Since(start).Round(time.Millisecond),
 		)
 	})
+}
+
+func skipRequestLog(path string, status int) bool {
+	if status >= http.StatusBadRequest {
+		return false
+	}
+	return strings.HasPrefix(path, "/static/") ||
+		path == "/api/logs" ||
+		path == "/api/logs/stream"
 }
 
 // NewToken returns a fresh random auth token, the same kind New generates

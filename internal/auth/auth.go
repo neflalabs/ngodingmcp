@@ -34,6 +34,12 @@ func (a *Authenticator) Validate(token string) bool { return a.equal(token) }
 // StartSession mints a new opaque UI session ID.
 func (a *Authenticator) StartSession() (string, error) { return a.sessions.Create() }
 
+// StartSessionWithRemember mints a new opaque UI session ID, persisted across
+// restarts when remember is true (capped at 7 days).
+func (a *Authenticator) StartSessionWithRemember(remember bool) (string, error) {
+	return a.sessions.CreateWithRemember(remember)
+}
+
 // EndSession revokes the UI session carried by r's cookie, if any.
 func (a *Authenticator) EndSession(r *http.Request) {
 	if c, err := r.Cookie(a.cookieName); err == nil {

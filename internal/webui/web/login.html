@@ -25,6 +25,10 @@
         <button type="button" class="ghost login-toggle" id="btnToggleToken" title="Show token" aria-label="Show token" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
       </div>
     </div>
+    <label class="login-remember" style="display:flex;align-items:center;gap:8px;font-size:13px;margin:4px 0 8px;cursor:pointer;">
+      <input type="checkbox" name="remember" value="1" checked>
+      <span>Remember me (up to 7 days)</span>
+    </label>
     <p class="error" id="error" role="alert">Invalid token. Try again.</p>
     <p class="login-hint">Token is in <code>~/.config/ngodingmcp/config.json</code> or the TUI panel.</p>
     <button class="primary" type="submit" id="btnSignIn">Sign in</button>

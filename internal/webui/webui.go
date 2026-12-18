@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/buildinfo"
+	"ngodingmcp/internal/logbuf"
 	"ngodingmcp/internal/procman"
 	"ngodingmcp/internal/workspace"
 	"os"
@@ -39,6 +40,7 @@ type UI struct {
 	auth    *auth.Authenticator
 	version string
 	procs   *procman.Manager
+	logBuf  *logbuf.Buffer
 	// workspaces drives the workspace selector; nil hides it.
 	workspaces Workspaces
 
@@ -69,6 +71,10 @@ func New(ws *workspace.Workspace, a *auth.Authenticator, version string) *UI {
 // SetProcesses attaches the background process manager. When set, the UI gains
 // a process panel and its REST endpoints.
 func (u *UI) SetProcesses(p *procman.Manager) { u.procs = p }
+
+// SetLogBuffer attaches the in-memory log buffer used by GET /api/logs and
+// GET /api/logs/stream.
+func (u *UI) SetLogBuffer(b *logbuf.Buffer) { u.logBuf = b }
 
 type staticAssetMeta struct {
 	version string
@@ -238,16 +244,21 @@ func (u *UI) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	u.clearLoginFailures(ip)
 	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
-	sessionID, err := u.auth.StartSession()
+	remember := r.PostFormValue("remember") == "1" || strings.EqualFold(r.PostFormValue("remember"), "on")
+	sessionID, err := u.auth.StartSessionWithRemember(remember)
 	if err != nil {
 		http.Error(w, "could not start session", http.StatusInternalServerError)
 		return
+	}
+	maxAge := 0
+	if remember {
+		maxAge = cookieMaxAge
 	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     u.auth.CookieName(),
 		Value:    sessionID,
 		Path:     "/",
-		MaxAge:   cookieMaxAge,
+		MaxAge:   maxAge,
 		HttpOnly: true,
 		Secure:   secure,
 		// Lax, not Strict: the OAuth consent page is reached through a
@@ -309,6 +320,8 @@ func (u *UI) API() http.Handler {
 	top := http.NewServeMux()
 	u.addWorkspaceRoutes(top)
 	u.addSettingsRoutes(top)
+	u.addLogsRoutes(top)
+	u.addChangesRoutes(top)
 	top.HandleFunc("GET /events", u.handleEvents)
 	top.Handle("/", u.holdWorkspace(u.filesAPI()))
 	return top

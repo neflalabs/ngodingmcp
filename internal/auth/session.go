@@ -3,6 +3,9 @@ package auth
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -15,22 +18,90 @@ const (
 	sessionIDBytes    = 32
 )
 
+type sessionRecord struct {
+	Exp      time.Time `json:"exp"`
+	Remember bool      `json:"remember,omitempty"`
+}
+
 // SessionStore issues and validates opaque session IDs for the web UI.
-// It is deliberately in-memory: restarting the server signs everyone out,
-// which is the safe default for a credential that guards a file editor.
+// By default it is in-memory; calling EnablePersistence persists "remember me"
+// sessions to disk (capped at DefaultSessionTTL = 7 days).
 type SessionStore struct {
-	mu  sync.Mutex
-	m   map[string]time.Time
-	ttl time.Duration
+	mu   sync.Mutex
+	m    map[string]sessionRecord
+	ttl  time.Duration
+	path string
 }
 
 // NewSessionStore returns an empty session store.
 func NewSessionStore() *SessionStore {
-	return &SessionStore{m: map[string]time.Time{}, ttl: DefaultSessionTTL}
+	return &SessionStore{m: map[string]sessionRecord{}, ttl: DefaultSessionTTL}
 }
 
-// Create mints a new session ID and records it.
+// EnablePersistence loads any live remembered sessions from path and saves
+// subsequent changes atomically with 0600 permissions.
+func (s *SessionStore) EnablePersistence(path string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.path = path
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	var loaded map[string]sessionRecord
+	if err := json.Unmarshal(data, &loaded); err != nil {
+		return err
+	}
+	now := time.Now()
+	maxExp := now.Add(s.ttl)
+	for id, rec := range loaded {
+		if !rec.Remember || now.After(rec.Exp) {
+			continue
+		}
+		if rec.Exp.After(maxExp) {
+			rec.Exp = maxExp
+		}
+		s.m[id] = rec
+	}
+	return nil
+}
+
+func (s *SessionStore) saveLocked() {
+	if s.path == "" {
+		return
+	}
+	persist := make(map[string]sessionRecord)
+	now := time.Now()
+	for id, rec := range s.m {
+		if rec.Remember && now.Before(rec.Exp) {
+			persist[id] = rec
+		}
+	}
+	data, err := json.Marshal(persist)
+	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		return
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return
+	}
+	_ = os.Rename(tmp, s.path)
+}
+
+// Create mints a new session ID and records it (not persisted across restarts).
 func (s *SessionStore) Create() (string, error) {
+	return s.CreateWithRemember(false)
+}
+
+// CreateWithRemember mints a new session ID. When remember is true and
+// persistence is enabled, the session survives restarts up to DefaultSessionTTL.
+func (s *SessionStore) CreateWithRemember(remember bool) (string, error) {
 	b := make([]byte, sessionIDBytes)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
@@ -42,14 +113,17 @@ func (s *SessionStore) Create() (string, error) {
 	if len(s.m) >= maxSessions {
 		// Evict the oldest entries rather than grow without bound.
 		oldest, oldestExp := "", time.Time{}
-		for k, exp := range s.m {
-			if oldest == "" || exp.Before(oldestExp) {
-				oldest, oldestExp = k, exp
+		for k, rec := range s.m {
+			if oldest == "" || rec.Exp.Before(oldestExp) {
+				oldest, oldestExp = k, rec.Exp
 			}
 		}
 		delete(s.m, oldest)
 	}
-	s.m[id] = time.Now().Add(s.ttl)
+	s.m[id] = sessionRecord{Exp: time.Now().Add(s.ttl), Remember: remember}
+	if remember {
+		s.saveLocked()
+	}
 	return id, nil
 }
 
@@ -61,19 +135,30 @@ func (s *SessionStore) Valid(id string) bool {
 	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	exp, ok := s.m[id]
-	if !ok || now.After(exp) {
+	rec, ok := s.m[id]
+	if !ok || now.After(rec.Exp) {
 		delete(s.m, id)
+		if ok && rec.Remember {
+			s.saveLocked()
+		}
 		return false
 	}
-	s.m[id] = now.Add(s.ttl)
+	rec.Exp = now.Add(s.ttl)
+	s.m[id] = rec
+	if rec.Remember {
+		s.saveLocked()
+	}
 	return true
 }
 
 // Revoke permanently invalidates id.
 func (s *SessionStore) Revoke(id string) {
 	s.mu.Lock()
+	rec, existed := s.m[id]
 	delete(s.m, id)
+	if existed && rec.Remember {
+		s.saveLocked()
+	}
 	s.mu.Unlock()
 }
 
@@ -86,8 +171,8 @@ func (s *SessionStore) Len() int {
 }
 
 func (s *SessionStore) sweepLocked(now time.Time) {
-	for k, exp := range s.m {
-		if now.After(exp) {
+	for k, rec := range s.m {
+		if now.After(rec.Exp) {
 			delete(s.m, k)
 		}
 	}
