@@ -24,7 +24,7 @@ import (
 	"ngodingmcp/internal/tui"
 )
 
-const usageText = `NgodingMCP — sandboxed text-editor MCP server
+const usageText = `NgodingMCP by NeflaLabs — sandboxed text-editor MCP server
 
 Usage:
   ngodingmcp                    Show this help
@@ -321,7 +321,7 @@ func runServer(opts *serverOptions) error {
 
 func printBanner(srv *app.Server) {
 	info := buildinfo.Get()
-	fmt.Fprintf(os.Stderr, "\nNgodingMCP %s\n", info.Version())
+	fmt.Fprintf(os.Stderr, "\nNgodingMCP %s (NeflaLabs)\n", info.Version())
 	if built := info.Built(); built != "" {
 		fmt.Fprintf(os.Stderr, "  built:     %s\n", built)
 	}

@@ -665,6 +665,7 @@ input:focus, textarea:focus { border-color: var(--focus-border); }
   box-shadow: 0 20px 60px var(--shadow);
 }
 .login-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.login-head .brand { font-size: 20px; }
 .login-head .theme-toggle { padding: 4px 7px; }
 .login-card input { padding: 10px 12px; font-family: var(--mono); }
 .login-card button { padding: 9px; }

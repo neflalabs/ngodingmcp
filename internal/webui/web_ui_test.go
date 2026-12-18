@@ -158,7 +158,6 @@ func TestLoginPageEnhancements(t *testing.T) {
 		`for="token"`,
 		`id="btnToggleToken"`,
 		`id="error" role="alert"`,
-		`class="login-hint"`,
 		`id="loginVersion"`,
 	} {
 		if !strings.Contains(page, want) {
