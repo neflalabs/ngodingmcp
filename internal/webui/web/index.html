@@ -57,9 +57,10 @@
   </aside>
 
   <section class="editor-pane">
+    <div id="tabBar" class="tab-bar hidden" role="tablist"></div>
     <div class="editorbar">
       <span id="currentPath" class="path">no file selected</span>
-      <div class="editor-actions">
+      <div class="editor-actions hidden">
         <button id="btnCheckSyntax" disabled title="Check syntax">✓<span class="btn-label"> check syntax</span></button>
         <button id="btnRename" disabled title="Rename file"><span class="btn-icon mobile-only" aria-hidden="true">✏</span><span class="btn-label">rename</span></button>
         <button id="btnDelete" disabled class="danger" title="Delete file"><span class="btn-icon mobile-only" aria-hidden="true">✕</span><span class="btn-label">delete</span></button>
@@ -81,8 +82,8 @@
     <footer class="statusbar">
       <span id="liveDot" class="live-dot" title="Connecting live sync…"></span>
       <span id="status">ready</span>
-      <span id="tokenEstimate">~0 tokens</span>
-      <span id="cursor">Ln 1, Col 1</span>
+      <span id="tokenEstimate" class="hidden">~0 tokens</span>
+      <span id="cursor" class="hidden">Ln 1, Col 1</span>
       <span id="appVersion" class="app-version" title="NgodingMCP version"></span>
     </footer>
   </section>

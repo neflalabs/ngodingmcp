@@ -267,6 +267,78 @@ input:focus, textarea:focus { border-color: var(--focus-border); }
 }
 .editor-actions { display: flex; gap: 6px; }
 
+/* Browser-like Editor Tab Bar */
+.tab-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 4px 8px 0;
+  background: var(--bg-2);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.tab-bar.hidden { display: none; }
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 220px;
+  padding: 6px 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+  background: var(--bg);
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.tab:hover {
+  color: var(--text);
+  background: var(--bg-3);
+}
+.tab.active {
+  color: var(--active-text);
+  background: var(--bg);
+  border-color: var(--border);
+  position: relative;
+}
+.tab.active::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: var(--bg);
+}
+.tab.dirty .tab-label { color: var(--warning); }
+.tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--muted);
+  opacity: .75;
+}
+.tab-close:hover {
+  opacity: 1;
+  color: var(--text);
+  background: var(--btn-hover-bg);
+}
+
 /* Editor with Line Numbers */
 .editor-container {
   display: flex;
@@ -947,3 +1019,10 @@ height: calc(100dvh - 46px);
 
 /* Shared danger text for error messages */
 .err-text { color: var(--danger); }
+
+/* Hide glob filter until search is focused or active */
+.search:not(:focus-within):has(#searchInput:placeholder-shown):has(#globInput:placeholder-shown) #globInput {
+  display: none;
+}
+
+/* IDE Tab Bar */

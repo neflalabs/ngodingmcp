@@ -129,20 +129,208 @@ function updateTokenEstimateNow() {
 }
 const updateTokenEstimate = debounce(updateTokenEstimateNow, 150);
 
+const openTabs = [];
+let applyingTab = false;
+
+function getTab(path) {
+  return openTabs.find((t) => t.path === path) || null;
+}
+
+function syncCurrentTab() {
+  if (applyingTab || !state.currentPath) return;
+  const t = getTab(state.currentPath);
+  if (!t) return;
+  t.dirty = !!state.dirty;
+  t.content = editor.value;
+  t.scrollTop = editor.scrollTop;
+  t.selectionStart = editor.selectionStart;
+  t.selectionEnd = editor.selectionEnd;
+  t.externalConflict = !!state.externalConflict;
+}
+
+function snapshotCurrentTab() {
+  syncCurrentTab();
+}
+
 function updateUI() {
   const hasFile = !!state.currentPath;
   $("btnSave").disabled = !hasFile || !state.dirty;
   $("btnRename").disabled = !hasFile;
   $("btnDelete").disabled = !hasFile;
   $("btnCheckSyntax").disabled = !hasFile;
+  const actions = document.querySelector(".editor-actions");
+  if (actions) actions.classList.toggle("hidden", !hasFile);
+  $("tokenEstimate").classList.toggle("hidden", !hasFile);
+  $("cursor").classList.toggle("hidden", !hasFile);
   editor.disabled = !hasFile;
   $("currentPath").textContent = state.currentPath || "no file selected";
   const badge = $("saveState");
   badge.textContent = state.dirty ? "unsaved" : "saved";
   badge.classList.toggle("dirty", state.dirty);
   document.title = (state.dirty ? "● " : "") + (state.currentPath || "NgodingMCP");
+  syncCurrentTab();
   updateLineNumbers();
   updateTokenEstimateNow();
+  renderTabs();
+}
+
+function ensureTab(path, initial = {}) {
+  if (!path) return null;
+  let t = getTab(path);
+  if (!t) {
+    t = {
+      path,
+      content: "",
+      savedContent: "",
+      dirty: false,
+      scrollTop: 0,
+      selectionStart: 0,
+      selectionEnd: 0,
+      externalConflict: false,
+      externalConflictMsg: "",
+      stale: false,
+      statusText: "",
+      totalLines: null,
+      size: null,
+      ...initial,
+    };
+    openTabs.push(t);
+  } else {
+    Object.assign(t, initial);
+  }
+  renderTabs();
+  return t;
+}
+
+function applyTabToEditor(tab, lineNum = null) {
+  applyingTab = true;
+  try {
+    state.currentPath = tab.path;
+    editor.value = tab.content;
+    state.dirty = !!tab.dirty;
+    state.externalConflict = !!tab.externalConflict;
+  } finally {
+    applyingTab = false;
+  }
+  syntaxBanner.classList.add("hidden");
+  syntaxBanner.textContent = "";
+  setActiveNode(tab.path);
+  updateUI();
+  const maxPos = editor.value.length;
+  if (lineNum) {
+    jumpToLine(lineNum);
+  } else {
+    editor.setSelectionRange(Math.min(tab.selectionStart || 0, maxPos), Math.min(tab.selectionEnd || 0, maxPos));
+    editor.scrollTop = tab.scrollTop || 0;
+    lineNumbers.scrollTop = tab.scrollTop || 0;
+    updateCursor();
+    editor.focus();
+  }
+  setStatus(tab.statusText || `${countLinesFast(editor.value)} lines · ${tab.size ?? 0} bytes`);
+}
+
+function resetEditorView(statusMsg) {
+  clearExternalConflict();
+  setActiveNode(null);
+  editor.value = "";
+  syntaxBanner.classList.add("hidden");
+  syntaxBanner.textContent = "";
+  state.currentPath = null;
+  state.dirty = false;
+  updateUI();
+  if (statusMsg) setStatus(statusMsg);
+}
+
+function clearTabs(statusMsg) {
+  openTabs.length = 0;
+  resetEditorView(statusMsg);
+  renderTabs();
+}
+
+function dropTabs(path, isDir = false) {
+  const matches = (p) => p === path || (isDir && p.startsWith(path + "/"));
+  const wasCurrent = !!state.currentPath && matches(state.currentPath);
+  for (let i = openTabs.length - 1; i >= 0; i--) {
+    if (matches(openTabs[i].path)) openTabs.splice(i, 1);
+  }
+  if (wasCurrent) {
+    if (openTabs.length > 0) {
+      applyTabToEditor(openTabs[0]);
+    } else {
+      resetEditorView("workspace loaded");
+    }
+  }
+  renderTabs();
+}
+
+function remapTabPaths(from, to) {
+  for (const t of openTabs) {
+    if (t.path === from) t.path = to;
+    else if (t.path.startsWith(from + "/")) t.path = to + t.path.slice(from.length);
+  }
+  if (state.currentPath === from) state.currentPath = to;
+  else if (state.currentPath && state.currentPath.startsWith(from + "/")) {
+    state.currentPath = to + state.currentPath.slice(from.length);
+  } else {
+    renderTabs();
+  }
+}
+
+function closeTab(path) {
+  const idx = openTabs.findIndex((t) => t.path === path);
+  if (idx < 0) return;
+  const target = openTabs[idx];
+  const isCurrent = state.currentPath === path;
+  const isDirty = isCurrent ? !!state.dirty : !!target.dirty;
+  if (isDirty && !confirm(`Discard unsaved changes in "${path}"?`)) return;
+  openTabs.splice(idx, 1);
+  if (isCurrent) {
+    if (openTabs.length > 0) {
+      applyTabToEditor(openTabs[Math.min(idx, openTabs.length - 1)]);
+      return;
+    }
+    resetEditorView("workspace loaded");
+  }
+  renderTabs();
+}
+
+function renderTabs() {
+  const bar = $("tabBar");
+  if (!bar) return;
+  bar.classList.toggle("hidden", openTabs.length === 0);
+  bar.innerHTML = "";
+  const frag = document.createDocumentFragment();
+  for (const t of openTabs) {
+    const isActive = t.path === state.currentPath;
+    const el = document.createElement("div");
+    el.className = "tab" + (isActive ? " active" : "") + (t.dirty ? " dirty" : "");
+    el.setAttribute("role", "tab");
+    el.setAttribute("aria-selected", isActive ? "true" : "false");
+    el.title = t.path;
+    const name = document.createElement("span");
+    name.className = "tab-label";
+    name.textContent = (t.dirty ? "● " : "") + t.path.split("/").pop();
+    const close = document.createElement("span");
+    close.className = "tab-close";
+    close.textContent = "✕";
+    close.title = "Close tab";
+    close.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeTab(t.path);
+    });
+    el.append(name, close);
+    el.addEventListener("click", () => {
+      if (t.path !== state.currentPath) openFile(t.path);
+    });
+    el.addEventListener("auxclick", (e) => {
+      if (e.button === 1) {
+        e.preventDefault();
+        closeTab(t.path);
+      }
+    });
+    frag.appendChild(el);
+  }
+  bar.appendChild(frag);
 }
 
 onState(["currentPath", "dirty"], () => {
@@ -343,15 +531,10 @@ async function renamePath(oldPath, isDir) {
       method: "POST",
       body: { from: oldPath, to },
     });
-    if (isDir) {
-      remapExpandedDirs(oldPath, data.path);
-      if (state.currentPath && state.currentPath.startsWith(oldPath + "/")) {
-        state.currentPath = data.path + state.currentPath.slice(oldPath.length);
-      }
-    } else if (state.currentPath === oldPath) {
-      state.currentPath = data.path;
-    }
+    if (isDir) remapExpandedDirs(oldPath, data.path);
+    remapTabPaths(oldPath, data.path);
     await loadTree();
+    setActiveNode(state.currentPath);
     setStatus(`Renamed to ${data.path}`);
   } catch (err) {
     setStatus(err.message, true);
@@ -369,13 +552,7 @@ async function deletePath(targetPath, isDir) {
       method: "DELETE",
     });
     pruneExpandedDirs(targetPath, isDir);
-    if (state.currentPath === targetPath || (isDir && state.currentPath && state.currentPath.startsWith(targetPath + "/"))) {
-      clearExternalConflict();
-      editor.value = "";
-      syntaxBanner.classList.add("hidden");
-      state.currentPath = null;
-      state.dirty = false;
-    }
+    dropTabs(targetPath, isDir);
     await loadTree();
     setStatus(`Deleted ${targetPath}`);
   } catch (err) {
@@ -432,36 +609,51 @@ function jumpToLine(lineNum) {
 
 async function openFile(path, lineNum = null, options = {}) {
   const { force = false, preserveScroll = false } = options;
-  if (!force && state.currentPath === path && lineNum) {
-    jumpToLine(lineNum);
+  if (!force && state.currentPath === path) {
+    if (lineNum) jumpToLine(lineNum);
+    else editor.focus();
     return;
   }
-  if (!force && state.dirty && !confirm("Discard unsaved changes?")) return;
+  snapshotCurrentTab();
+
+  const existing = getTab(path);
+  if (!force && existing && !existing.stale && !preserveScroll) {
+    existing.stale = false;
+    applyTabToEditor(existing, lineNum);
+    if (isMobileViewport()) {
+      setSidebarCollapsed(true, false);
+    }
+    return;
+  }
+
   const prevScrollTop = editor.scrollTop;
   const prevSelStart = editor.selectionStart;
   const prevSelEnd = editor.selectionEnd;
   try {
     const data = await api("/file?path=" + encodeURIComponent(path));
-    clearExternalConflict();
-    editor.value = data.content;
-    state.currentPath = data.path;
-    state.dirty = false;
-    updateUI();
-    setActiveNode(data.path);
-    syntaxBanner.classList.add("hidden");
-    syntaxBanner.textContent = "";
-    setStatus(`${data.totalLines} lines · ${data.size} bytes`);
+    const tab = ensureTab(data.path, {
+      content: data.content,
+      savedContent: data.content,
+      dirty: false,
+      externalConflict: false,
+      externalConflictMsg: "",
+      stale: false,
+      statusText: `${data.totalLines} lines · ${data.size} bytes`,
+      totalLines: data.totalLines,
+      size: data.size,
+    });
+    applyTabToEditor(tab, lineNum);
     if (preserveScroll) {
       const maxPos = editor.value.length;
       editor.setSelectionRange(Math.min(prevSelStart, maxPos), Math.min(prevSelEnd, maxPos));
       editor.scrollTop = prevScrollTop;
       lineNumbers.scrollTop = prevScrollTop;
       updateCursor();
-    } else if (lineNum) {
-      jumpToLine(lineNum);
-    } else {
+    } else if (!lineNum) {
+      editor.setSelectionRange(0, 0);
+      editor.scrollTop = 0;
+      lineNumbers.scrollTop = 0;
       updateCursor();
-      editor.focus();
     }
     if (isMobileViewport() && !preserveScroll) {
       setSidebarCollapsed(true, false);
@@ -474,15 +666,30 @@ async function openFile(path, lineNum = null, options = {}) {
 async function saveFile() {
   if (!state.currentPath) return;
   const savingPath = state.currentPath;
+  const savingContent = editor.value;
   state.lastSelfWritePath = savingPath;
   state.lastSelfWriteAt = Date.now();
   try {
     const data = await api("/file", {
       method: "PUT",
-      body: { path: savingPath, content: editor.value },
+      body: { path: savingPath, content: savingContent },
     });
-    clearExternalConflict();
-    state.dirty = false;
+    const tab = getTab(savingPath);
+    const savedStillClean = state.currentPath !== savingPath || editor.value === savingContent;
+    if (tab) {
+      tab.savedContent = savingContent;
+      tab.dirty = !savedStillClean;
+      tab.content = savedStillClean ? savingContent : editor.value;
+      tab.externalConflict = false;
+      tab.externalConflictMsg = "";
+      tab.size = data.bytes;
+      tab.statusText = `${countLinesFast(savingContent)} lines · ${data.bytes} bytes`;
+    }
+    if (state.currentPath === savingPath) {
+      clearExternalConflict();
+      if (savedStillClean) state.dirty = false;
+    }
+    renderTabs();
     setStatus(`saved ${data.bytes} bytes at ${new Date().toLocaleTimeString()}`);
     // Auto-check syntax on save
     checkSyntax();
@@ -583,8 +790,9 @@ async function renameCurrent() {
       body: { from: oldPath, to },
     });
     // Preserve dirty state if the editor has unsaved buffer edits.
-    state.currentPath = data.path;
+    remapTabPaths(oldPath, data.path);
     await loadTree();
+    setActiveNode(state.currentPath);
     setStatus("renamed");
   } catch (err) {
     setStatus(err.message, true);
@@ -596,11 +804,7 @@ async function deleteCurrent() {
   if (!confirm(`Delete ${state.currentPath}?`)) return;
   try {
     await api("/file?path=" + encodeURIComponent(state.currentPath), { method: "DELETE" });
-    clearExternalConflict();
-    editor.value = "";
-    syntaxBanner.classList.add("hidden");
-    state.currentPath = null;
-    state.dirty = false;
+    dropTabs(state.currentPath, false);
     await loadTree();
     setStatus("deleted");
   } catch (err) {
@@ -1376,18 +1580,13 @@ async function switchWorkspace(name) {
       }
       res = await api("/workspaces/" + encodeURIComponent(name) + "/activate", { method: "POST", body: { stopProcesses: true } });
     }
-    // The old workspace's file is gone from view.
-    clearExternalConflict();
-    state.activeNode = null;
-    state.expandedDirs.clear();
-    editor.value = "";
-    syntaxBanner.classList.add("hidden");
+    // The old workspace's tabs are gone from view.
     searchResults.classList.add("hidden");
     searchResults.innerHTML = "";
     $("uploadDir").value = "";
     if (procLogs.name) closeProcLogs();
-    state.currentPath = null;
-    state.dirty = false;
+    clearTabs();
+    state.expandedDirs.clear();
     await loadWorkspaces();
     renderWorkspaces();
     await loadTree();
@@ -1437,14 +1636,8 @@ function handleWorkspaceEvent(ev) {
   }
 
   if (ev.op === "switch") {
-    clearExternalConflict();
     state.expandedDirs.clear();
-    state.activeNode = null;
-    if (state.currentPath) {
-      state.currentPath = null;
-      state.dirty = false;
-      editor.value = "";
-    }
+    clearTabs();
     loadWorkspaces().catch(() => {});
     scheduleTreeRefresh();
     if (!$("procPanel").classList.contains("hidden")) loadProcesses();
@@ -1454,47 +1647,51 @@ function handleWorkspaceEvent(ev) {
 
   if (ev.op === "rename" && ev.from) {
     remapExpandedDirs(ev.from, ev.path);
-    if (state.currentPath === ev.from) {
-      state.currentPath = ev.path;
-      setStatus("renamed externally to " + ev.path);
-    } else if (state.currentPath && state.currentPath.startsWith(ev.from + "/")) {
-      state.currentPath = ev.path + state.currentPath.slice(ev.from.length);
-    }
+    remapTabPaths(ev.from, ev.path);
+    if (state.currentPath === ev.path) setStatus("renamed externally to " + ev.path);
     scheduleTreeRefresh();
     return;
   }
 
   if (ev.op === "delete" && ev.path) {
     pruneExpandedDirs(ev.path, true);
-    if (
+    const deletedCurrent =
       state.currentPath === ev.path ||
-      (state.currentPath && state.currentPath.startsWith(ev.path + "/"))
-    ) {
-      if (state.dirty) {
-        showExternalConflict(`"${state.currentPath}" was deleted on disk. Save to recreate or discard.`);
-      } else {
-        clearExternalConflict();
-        editor.value = "";
-        syntaxBanner.classList.add("hidden");
-        const removed = state.currentPath;
-        state.currentPath = null;
-        state.dirty = false;
-        setStatus(`"${removed}" was deleted externally`);
+      (state.currentPath && state.currentPath.startsWith(ev.path + "/"));
+    if (deletedCurrent && state.dirty) {
+      showExternalConflict(`"${state.currentPath}" was deleted on disk. Save to recreate or discard.`);
+      for (let i = openTabs.length - 1; i >= 0; i--) {
+        const p = openTabs[i].path;
+        if (p !== state.currentPath && (p === ev.path || p.startsWith(ev.path + "/"))) {
+          openTabs.splice(i, 1);
+        }
       }
+      renderTabs();
+    } else {
+      const removed = state.currentPath;
+      dropTabs(ev.path, true);
+      if (deletedCurrent) setStatus(`"${removed}" was deleted externally`);
     }
     scheduleTreeRefresh();
     return;
   }
 
-  if (ev.op === "write" && ev.path && ev.path === state.currentPath) {
-    checkActiveFileAfterEvent("modified", ev.path);
+  if (ev.op === "write" && ev.path) {
+    const tab = getTab(ev.path);
+    if (tab && tab.path !== state.currentPath && tab.content === tab.savedContent) {
+      tab.stale = true;
+    }
+    if (ev.path === state.currentPath) {
+      checkActiveFileAfterEvent("modified", ev.path);
+    }
   }
   scheduleTreeRefresh();
 }
 
 async function checkActiveFileAfterEvent(kind, path) {
   if (!state.currentPath || state.currentPath !== path) return;
-  if (state.dirty) {
+  const tab = getTab(path);
+  if (state.dirty || (tab && tab.content !== tab.savedContent)) {
     showExternalConflict(`"${path}" was ${kind} on disk while you have unsaved edits.`);
     return;
   }
@@ -1506,6 +1703,15 @@ async function checkActiveFileAfterEvent(kind, path) {
     const prevStart = editor.selectionStart;
     const prevEnd = editor.selectionEnd;
     editor.value = data.content;
+    const tab = getTab(path);
+    if (tab) {
+      tab.content = data.content;
+      tab.savedContent = data.content;
+      tab.dirty = false;
+      tab.totalLines = data.totalLines;
+      tab.size = data.size;
+      tab.statusText = `${data.totalLines} lines · ${data.size} bytes`;
+    }
     clearExternalConflict();
     updateUI();
     const maxPos = editor.value.length;
