@@ -7,13 +7,13 @@ tidak bisa keluar dari root.
 
 | Mode | Jumlah | Isi |
 |---|---|---|
-| Default | 38 | tool inti (file, edit, search, inspect, git) |
-| `--allow-run` | 45 | 38 inti + `run_command` + 6 tool proses |
-| `--allow-download` | 39 | 38 inti + `download_file` |
-| `--allow-run --allow-download` | 46 | semuanya |
+| Default | 42 | tool inti (file, edit, search, inspect, git, skills) |
+| `--allow-run` | 49 | 42 inti + `run_command` + 6 tool proses |
+| `--allow-download` | 43 | 42 inti + `download_file` |
+| `--allow-run --allow-download` | 50 | semuanya |
 
-Daftar tool aktif bisa dicek di TUI (baris `tools: N active`). Kontrak semua 46
-tool (nama, deskripsi, anotasi, schema) dikunci di
+Daftar tool aktif bisa dicek di TUI (baris `tools: N active`). Kontrak semua tool
+(nama, deskripsi, anotasi, schema) dikunci di
 `internal/mcpserver/testdata/tools.golden.json`, lihat [development.md](development.md).
 
 ### Profil: mematikan modul tool
@@ -28,17 +28,20 @@ tetap makan token. Tiga modul tool inti bisa dimatikan dengan `--disable-tools`,
 | `git_write` | `git_init`, `git_add`, `git_unstage`, `git_commit`, `git_create_branch`, `git_switch_branch` |
 | `git_remote` | `git_remote`, `git_fetch`, `git_pull`, `git_push`, `git_merge`, `git_github_*` |
 
-Tool file, edit, search, dan git read-only (`git_status`, `git_diff`, `git_log`)
+Tool file, edit, search, skills (`list_skills`, `read_skill`, `skills_list`, `skills_read`), dan git read-only (`git_status`, `git_diff`, `git_log`)
 selalu aktif. Contoh profil paling kecil:
-`--disable-tools inspect,git_write,git_remote` (20 tool).
+`--disable-tools inspect,git_write,git_remote` (24 tool).
 
-### Resource `AGENTS.md`
+### Resource `AGENTS.md` dan Skills
 
-Server menyediakan resource MCP `ngodingmcp://agents` (MIME `text/markdown`)
-yang membaca `AGENTS.md` di root workspace. Resource tidak masuk `tools/list`,
-jadi tidak menambah biaya tetap; client membacanya saat butuh. Isinya sebaiknya
-struktur folder, konvensi, dan perintah test proyek. Instructions handshake
-menyarankan client membacanya lebih dulu.
+Server menyediakan resource MCP on-demand (tidak masuk `tools/list`, jadi tidak menambah biaya tetap):
+
+- `ngodingmcp://agents` (`text/markdown`): membaca `AGENTS.md` di root workspace. Instructions handshake menyarankan client membacanya lebih dulu.
+- `ngodingmcp://skills` (`application/json`): katalog skill user dari `~/.config/ngodingmcp/skills`.
+- `ngodingmcp://skills/{name}` (`text/markdown`): isi `SKILL.md` untuk skill tertentu.
+- `ngodingmcp://skills/{name}/{path}` (`text/plain`): file pendukung di dalam direktori skill.
+
+Untuk client yang hanya membaca tools, tersedia `list_skills`, `read_skill`, serta alias `skills_list` dan `skills_read`.
 
 ### Isi hasil tool
 
@@ -72,6 +75,7 @@ yang diteruskan ke model, jadi isi yang sama tidak dikirim dua kali:
 | Git read | `git_status`, `git_diff`, `git_log` |
 | Git write | `git_init`, `git_add`, `git_unstage`, `git_commit`, `git_create_branch`, `git_switch_branch` |
 | Git remote | `git_remote`, `git_fetch`, `git_pull`, `git_push`, `git_merge`, `git_github_create_repo`, `git_github_runs`, `git_github_run_view`, `git_github_run_rerun` |
+| Skills | `list_skills`, `read_skill`, `skills_list`, `skills_read` |
 
 Perilaku umum:
 

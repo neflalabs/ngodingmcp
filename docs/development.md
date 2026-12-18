@@ -22,6 +22,7 @@ ngodingmcp/
 │   ├── tui/                    # control panel (bubbletea)
 │   ├── service/                # systemd user service: unit + env file, systemctl/journalctl
 │   │                           #   lewat interface Commander (test tidak memanggil systemd)
+│   ├── skills/                 # discovery & pembacaan aman user skills (~/.config/ngodingmcp/skills)
 │   ├── runner/                 # eksekusi command allowlisted (opt-in)
 │   ├── procman/                # background process manager (opt-in)
 │   ├── workspace/              # operasi file tersandbox + atomic write, pindah root saat jalan,
@@ -37,7 +38,7 @@ ngodingmcp/
 │   │   ├── modules.go          #   modul tool inti yang bisa dimatikan (--disable-tools)
 │   │   ├── safe_error.go       #   scrub path host dari error, tahan workspace selama tool call
 │   │   ├── activity.go         #   log aktivitas per tool call
-│   │   ├── resources.go        #   resource ngodingmcp://agents (AGENTS.md root)
+│   │   ├── resources.go        #   resource ngodingmcp://agents & ngodingmcp://skills (+ template)
 │   │   ├── tools_file.go       #   read/write/list/info/mkdir/move/delete
 │   │   ├── tools_read.go       #   outline, read_symbol, read_files
 │   │   ├── tools_edit.go       #   replace_text, edit_file, insert/delete/replace_lines
@@ -45,12 +46,15 @@ ngodingmcp/
 │   │   ├── tools_inspect.go    #   workspace_stats, validate_syntax, count_tokens
 │   │   ├── tools_git.go        #   git read-only + git write
 │   │   ├── tools_git_remote.go #   git remote/fetch/pull/push/merge, git_github_create_repo & actions
+│   │   ├── tools_skills.go     #   list_skills, read_skill, skills_list, skills_read
 │   │   ├── tools_run.go        #   run_command (opt-in)
 │   │   ├── tools_process.go    #   background process tools (opt-in)
 │   │   ├── tools_download.go   #   download_file (opt-in)
-│   │   └── testdata/tools.golden.json  # kontrak semua 46 tool (TestToolContract)
+│   │   └── testdata/tools.golden.json  # kontrak semua 50 tool (TestToolContract)
 │   └── webui/                  # REST API (termasuk /api/upload, /api/workspaces) + embedded UI
-│       └── web/                # index.html, login.html, app.js, login.js, theme.js, style.css
+│       └── web/                # index.html, login.html, login.js, theme.js, style.css,
+│                               #   app.js, core.js, dialog.js, editor.js, icons.js,
+│                               #   markdown.js, processes.js, tabs.js, tools.js, tree.js, workspaces.js
 ├── main_test.go, service_cmd_test.go
 └── internal/*/*_test.go        # app, buildinfo, config, fetch, gitwrite, mcpserver, procman,
                                 #   oauth, runner, service, tui, webui, workspace
@@ -97,7 +101,7 @@ dinaikkan, ubah di kedua tempat.
 Build, versi, dan `make clean`: lihat [versioning.md](versioning.md).
 
 Nama, deskripsi, anotasi, dan schema semua tool dikunci oleh `TestToolContract`
-(`internal/mcpserver/testdata/tools.golden.json`, 46 tool dengan semua opt-in
+(`internal/mcpserver/testdata/tools.golden.json`, 50 tool dengan semua opt-in
 aktif). Kalau kontrak tool memang sengaja diubah, perbarui snapshot lalu review
 diff-nya:
 

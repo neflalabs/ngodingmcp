@@ -7,8 +7,8 @@
 ./ngodingmcp serve --allow-run
 ```
 
-Tanpa `--allow-run` ada 32 tool. Dengan `--allow-run` jadi 39: 32 tool inti +
-`run_command` + 6 tool proses (40 kalau `download_file` juga aktif).
+Tanpa `--allow-run` ada 42 tool. Dengan `--allow-run` jadi 49: 42 tool inti +
+`run_command` + 6 tool proses (50 kalau `download_file` juga aktif).
 
 ## Allowlist
 
@@ -22,13 +22,21 @@ Saat aktif, policy memakai daftar **predefined di kode** (`internal/runner/polic
 | `gofmt -l` | `bun test` |
 | `staticcheck` | `bun run build` |
 | `node` | `bun run dev` |
-| `git status` | `ngodingmcp restart` |
-| `git diff` | `npm init -y` |
-| `git log` | `npm install` |
-| | `npm ci` |
-| | `npm test` |
-| | `npm run build` |
-| | `npm run dev` |
+| `git status` | `npm init -y` |
+| `git diff` | `npm install` |
+| `git log` | `npm ci` |
+| `make build` | `npm test` |
+| `make test` | `npm run build` |
+| `make check` | `npm run dev` |
+| | `pnpm install` |
+| | `pnpm install --frozen-lockfile` |
+| | `pnpm test` |
+| | `pnpm run build` |
+| | `pnpm run dev` |
+| | `make taskdev-validate` |
+| | `make taskdev-sync` |
+| | `make taskdev-next` |
+| | `ngodingmcp restart` |
 
 `bun install` dan `npm install` hanya tanpa argumen. Untuk initiate, jalankan
 `bun init -y` atau `npm init -y`; untuk menambah dependency, ubah `package.json`
