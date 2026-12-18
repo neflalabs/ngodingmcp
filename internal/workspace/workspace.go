@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"ngodingmcp/internal/changehistory"
 	"os"
 	"path"
 	"path/filepath"
@@ -50,6 +51,7 @@ type Workspace struct {
 	writeMu sync.Mutex
 	hub     changeHub
 	idx     workspaceIndex
+	history atomic.Pointer[changehistory.Buffer]
 }
 
 // state is the immutable root and settings of one workspace. A switch

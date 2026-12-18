@@ -56,8 +56,9 @@ func TestToolContract(t *testing.T) {
 		_ = mgr.Shutdown(ctx)
 	})
 	dl := fetch.New(fetch.Options{MaxBytes: 20 << 20})
+	switcher := &fakeWorkspaceSwitcher{ws: ws, targets: map[string]string{"default": root}, active: "default"}
 
-	s := mcpserver.NewWithOptions(ws, "test", mcpserver.Options{Runner: run, Processes: mgr, Downloader: dl})
+	s := mcpserver.NewWithOptions(ws, "test", mcpserver.Options{Runner: run, Processes: mgr, Downloader: dl, Workspaces: switcher})
 	ctx := context.Background()
 	serverT, clientT := mcp.NewInMemoryTransports()
 	if _, err := s.Connect(ctx, serverT, nil); err != nil {

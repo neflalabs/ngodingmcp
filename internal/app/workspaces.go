@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"ngodingmcp/internal/config"
+	"ngodingmcp/internal/mcpserver"
 	"ngodingmcp/internal/procman"
 	"ngodingmcp/internal/runner"
 	"ngodingmcp/internal/webui"
@@ -57,6 +58,50 @@ type workspaceManager struct {
 }
 
 var _ webui.Workspaces = (*workspaceManager)(nil)
+var _ mcpserver.WorkspaceSwitcher = (*workspaceManager)(nil)
+
+func (m *workspaceManager) ListWorkspaces() (mcpserver.WorkspaceListResult, error) {
+	list, err := m.List()
+	if err != nil {
+		return mcpserver.WorkspaceListResult{}, err
+	}
+	items := make([]mcpserver.WorkspaceSummary, len(list.Workspaces))
+	for i, w := range list.Workspaces {
+		items[i] = mcpserver.WorkspaceSummary{
+			Name:    w.Name,
+			Active:  w.Active,
+			Missing: w.Missing,
+		}
+	}
+	return mcpserver.WorkspaceListResult{
+		ActiveName:       list.ActiveName,
+		Workspaces:       items,
+		RunningProcesses: list.RunningProcesses,
+	}, nil
+}
+
+func (m *workspaceManager) SwitchWorkspace(ctx context.Context, name string, stopProcesses bool) (mcpserver.WorkspaceSwitchResult, error) {
+	res, err := m.Switch(ctx, name, stopProcesses)
+	if err != nil {
+		var running *webui.ProcessesRunningError
+		switch {
+		case errors.Is(err, webui.ErrWorkspaceNotFound):
+			return mcpserver.WorkspaceSwitchResult{}, fmt.Errorf("workspace %q not found; call list_workspaces", name)
+		case errors.As(err, &running):
+			return mcpserver.WorkspaceSwitchResult{}, fmt.Errorf("cannot switch workspace while processes are running (%s); retry with stop_processes=true", strings.Join(running.Names, ", "))
+		case errors.Is(err, webui.ErrWorkspaceInvalid):
+			return mcpserver.WorkspaceSwitchResult{}, fmt.Errorf("workspace %q is unavailable or invalid", name)
+		case errors.Is(err, workspace.ErrBusy):
+			return mcpserver.WorkspaceSwitchResult{}, errors.New("workspace is busy; try again when running requests finish")
+		default:
+			return mcpserver.WorkspaceSwitchResult{}, fmt.Errorf("cannot switch to workspace %q", name)
+		}
+	}
+	return mcpserver.WorkspaceSwitchResult{
+		Name:             res.Name,
+		StoppedProcesses: res.StoppedProcesses,
+	}, nil
+}
 
 func (m *workspaceManager) List() (webui.WorkspaceList, error) {
 	m.mu.Lock()

@@ -28,15 +28,20 @@ Saat aktif, policy memakai daftar **predefined di kode** (`internal/runner/polic
 | `make build` | `npm test` |
 | `make test` | `npm run build` |
 | `make check` | `npm run dev` |
-| | `pnpm install` |
-| | `pnpm install --frozen-lockfile` |
-| | `pnpm test` |
-| | `pnpm run build` |
-| | `pnpm run dev` |
-| | `make taskdev-validate` |
-| | `make taskdev-sync` |
-| | `make taskdev-next` |
-| | `ngodingmcp restart` |
+| `docker ps` | `pnpm install` |
+| `docker logs` | `pnpm install --frozen-lockfile` |
+| `docker images` | `pnpm test` |
+| `docker info` | `pnpm run build` |
+| `docker version` | `pnpm run dev` |
+| `docker compose ps` | `pnpm run dev:hybrid` |
+| `docker compose logs` | `make taskdev-validate` |
+| `docker compose up` | `make taskdev-sync` |
+| `docker compose down` | `make taskdev-next` |
+| `docker compose start` | `ngodingmcp restart` |
+| `docker compose stop` | |
+| `docker compose restart` | |
+| `docker compose build` | |
+| `docker compose config` | |
 
 `bun install` dan `npm install` hanya tanpa argumen. Untuk initiate, jalankan
 `bun init -y` atau `npm init -y`; untuk menambah dependency, ubah `package.json`

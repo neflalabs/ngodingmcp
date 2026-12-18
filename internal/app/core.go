@@ -14,10 +14,12 @@ import (
 
 	"ngodingmcp/internal/config"
 	"ngodingmcp/internal/fetch"
+	"ngodingmcp/internal/logbuf"
 	"ngodingmcp/internal/mcpserver"
 	"ngodingmcp/internal/procman"
 	"ngodingmcp/internal/runner"
 	"ngodingmcp/internal/selfrestart"
+	"ngodingmcp/internal/webui"
 	"ngodingmcp/internal/workspace"
 )
 
@@ -27,8 +29,10 @@ type Core struct {
 	Runner     *runner.Runner
 	Processes  *procman.Manager
 	Downloader *fetch.Client
+	Workspaces *workspaceManager
 	ToolCount  int
 	Logger     *slog.Logger
+	LogBuffer  *logbuf.Buffer
 	Disabled   []mcpserver.Module
 }
 
@@ -57,6 +61,8 @@ func NewCore(cfg Config) (*Core, error) {
 		Writer: cfg.LogWriter,
 		Logger: cfg.Logger,
 	})
+	logBuf := logbuf.New(logbuf.DefaultCapacity)
+	logger = slog.New(logbuf.NewHandler(logger.Handler(), logBuf))
 
 	disabled, err := mcpserver.ParseModules(cfg.DisableTools)
 	if err != nil {
@@ -102,10 +108,20 @@ func NewCore(cfg Config) (*Core, error) {
 		})
 	}
 
+	wsManager := &workspaceManager{
+		store:    packageConfigStore{},
+		ws:       ws,
+		runner:   cmdRunner,
+		procs:    procMgr,
+		defaults: webui.WorkspaceDefaults{AllowSensitive: cfg.AllowSensitive, MaxFileBytes: ws.MaxRead()},
+		logger:   logger,
+	}
+
 	toolOpts := mcpserver.Options{
 		Runner:     cmdRunner,
 		Processes:  procMgr,
 		Downloader: downloader,
+		Workspaces: wsManager,
 		Disabled:   disabled,
 		Logger:     logger,
 	}
@@ -151,8 +167,10 @@ func NewCore(cfg Config) (*Core, error) {
 		Runner:     cmdRunner,
 		Processes:  procMgr,
 		Downloader: downloader,
+		Workspaces: wsManager,
 		ToolCount:  toolCount,
 		Logger:     logger,
+		LogBuffer:  logBuf,
 		Disabled:   disabled,
 	}, nil
 }

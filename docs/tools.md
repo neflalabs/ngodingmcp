@@ -7,10 +7,10 @@ tidak bisa keluar dari root.
 
 | Mode | Jumlah | Isi |
 |---|---|---|
-| Default | 42 | tool inti (file, edit, search, inspect, git, skills) |
-| `--allow-run` | 49 | 42 inti + `run_command` + 6 tool proses |
-| `--allow-download` | 43 | 42 inti + `download_file` |
-| `--allow-run --allow-download` | 50 | semuanya |
+| Default | 44 | tool inti (file, edit, search, inspect, git, skills, workspaces) |
+| `--allow-run` | 51 | 44 inti + `run_command` + 6 tool proses |
+| `--allow-download` | 45 | 44 inti + `download_file` |
+| `--allow-run --allow-download` | 52 | semuanya |
 
 Daftar tool aktif bisa dicek di TUI (baris `tools: N active`). Kontrak semua tool
 (nama, deskripsi, anotasi, schema) dikunci di
@@ -28,9 +28,9 @@ tetap makan token. Tiga modul tool inti bisa dimatikan dengan `--disable-tools`,
 | `git_write` | `git_init`, `git_add`, `git_unstage`, `git_commit`, `git_create_branch`, `git_switch_branch` |
 | `git_remote` | `git_remote`, `git_fetch`, `git_pull`, `git_push`, `git_merge`, `git_github_*` |
 
-Tool file, edit, search, skills (`list_skills`, `read_skill`, `skills_list`, `skills_read`), dan git read-only (`git_status`, `git_diff`, `git_log`)
+Tool file, edit, search, skills (`list_skills`, `read_skill`, `skills_list`, `skills_read`), workspaces (`list_workspaces`, `switch_workspace`), dan git read-only (`git_status`, `git_diff`, `git_log`)
 selalu aktif. Contoh profil paling kecil:
-`--disable-tools inspect,git_write,git_remote` (24 tool).
+`--disable-tools inspect,git_write,git_remote` (26 tool).
 
 ### Resource `AGENTS.md` dan Skills
 
@@ -76,6 +76,7 @@ yang diteruskan ke model, jadi isi yang sama tidak dikirim dua kali:
 | Git write | `git_init`, `git_add`, `git_unstage`, `git_commit`, `git_create_branch`, `git_switch_branch` |
 | Git remote | `git_remote`, `git_fetch`, `git_pull`, `git_push`, `git_merge`, `git_github_create_repo`, `git_github_runs`, `git_github_run_view`, `git_github_run_rerun` |
 | Skills | `list_skills`, `read_skill`, `skills_list`, `skills_read` |
+| Workspaces | `list_workspaces`, `switch_workspace` |
 
 Perilaku umum:
 
@@ -313,3 +314,10 @@ Pengaman:
 
 Allowlist host kosong secara default karena host URL bertanda tangan (signed URL)
 dari MCP client tidak diketahui sebelumnya.
+
+## Tool switching workspace
+
+Aktif otomatis saat `mcpserver.Options.Workspaces` diisi (termasuk di server utama):
+
+- `list_workspaces` (read-only): menampilkan nama workspace yang tersimpan di config/Web UI, status (`active`, `missing`), dan daftar background process yang sedang berjalan. Path absolut host tidak pernah diekspos.
+- `switch_workspace`: memindahkan workspace aktif ke nama workspace tersimpan lain (`name`). Hanya menerima nama yang sudah terdaftar (bukan path bebas). Jika masih ada background process berjalan, switch ditolak kecuali `stop_processes: true`.

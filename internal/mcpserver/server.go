@@ -48,6 +48,8 @@ type Options struct {
 	Processes *procman.Manager
 	// Downloader enables download_file when non-nil.
 	Downloader *fetch.Client
+	// Workspaces enables list_workspaces and switch_workspace when non-nil.
+	Workspaces WorkspaceSwitcher
 	// Disabled switches core tool modules off (see Module); validate user
 	// input with ParseModules.
 	Disabled []Module
@@ -132,6 +134,9 @@ func RegisterTools(s *mcp.Server, ws Workspace, opts Options) {
 	}
 	if opts.Downloader != nil {
 		addDownloadFile(s, ws, opts.Downloader) // download_file
+	}
+	if opts.Workspaces != nil {
+		addWorkspaceTools(s, opts.Workspaces) // list_workspaces, switch_workspace
 	}
 }
 

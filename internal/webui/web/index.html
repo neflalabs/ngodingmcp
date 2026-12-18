@@ -25,7 +25,6 @@
     <button id="btnStats" class="ghost" title="Workspace Stats"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-chart"/></svg><span class="btn-label">Stats</span></button>
     <button id="btnChanges" class="ghost changes-btn" type="button" title="Code Changes &amp; Diff History"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-gitDiff"/></svg><span class="btn-label">Changes</span><span class="changes-badge hidden" id="changesBadge" aria-label="unread changes">0</span></button>
     <button id="btnLogs" class="ghost logs-btn" type="button" title="Activity &amp; Connection Logs"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-activity"/></svg><span class="btn-label">Logs</span><span class="logs-status-dot" id="logsStatusDot" aria-hidden="true"></span></button>
-    <button id="btnSearchReplaceModal" class="ghost" title="Global Search & Replace"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-zap"/></svg><span class="btn-label">Replace</span></button>
     <span class="badge" id="saveState">saved</span>
     <button id="btnTheme" class="ghost theme-toggle" type="button" data-theme-toggle title="Toggle theme"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg></button>
     <form method="post" action="/logout"><button class="ghost" type="submit" title="Logout"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-logout"/></svg><span class="btn-label">Logout</span></button></form>
@@ -39,7 +38,7 @@
       <button id="btnNewFile" title="New file"><svg class="icon" aria-hidden="true"><use href="#i-filePlus"/></svg><span class="btn-label">file</span></button>
       <button id="btnNewFolder" title="New folder"><svg class="icon" aria-hidden="true"><use href="#i-folderPlus"/></svg><span class="btn-label">dir</span></button>
       <button id="btnUpload" title="Upload files"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg><span class="btn-label">upload</span></button>
-      <button id="btnRefresh" class="icon-only" title="Refresh tree"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+      <button id="btnSearchReplaceModal" title="Global Search & Replace"><svg class="icon" aria-hidden="true"><use href="#i-zap"/></svg><span class="btn-label">Replace</span></button>
     </div>
     <div class="search">
       <input id="searchInput" placeholder="Search contents…" autocomplete="off">

@@ -1,0 +1,329 @@
+// Package changehistory stores a bounded, chronological history of workspace
+// code mutations (create, edit, delete, rename, mkdir) with compact unified
+// diffs and optional append-only JSONL persistence outside the workspace repo.
+package changehistory
+
+import (
+	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	// DefaultCapacity is the default number of recent changes kept in memory.
+	DefaultCapacity = 100
+	// DefaultMaxFileEntries triggers atomic compaction when JSONL exceeds this many lines.
+	DefaultMaxFileEntries = 200
+	// DefaultMaxFileBytes triggers atomic compaction when JSONL exceeds this size.
+	DefaultMaxFileBytes = 4 << 20 // 4 MiB
+)
+
+// Change represents a single recorded workspace mutation.
+type Change struct {
+	ID        string    `json:"id"`
+	Seq       uint64    `json:"seq"`
+	Time      time.Time `json:"time"`
+	Op        string    `json:"op"`               // create, edit, delete, rename, mkdir
+	Source    string    `json:"source,omitempty"` // mcp, webui
+	Path      string    `json:"path"`
+	OldPath   string    `json:"oldPath,omitempty"`
+	Added     int       `json:"added"`
+	Removed   int       `json:"removed"`
+	Diff      string    `json:"diff,omitempty"`
+	Truncated bool      `json:"truncated,omitempty"`
+}
+
+// Summary returns a shallow copy without the Diff payload for lightweight list endpoints.
+func (c Change) Summary() Change {
+	c.Diff = ""
+	return c
+}
+
+// Options configures a Buffer.
+type Options struct {
+	Capacity       int
+	Path           string // optional JSONL persistence file path
+	MaxFileEntries int
+	MaxFileBytes   int64
+}
+
+// Buffer is a thread-safe FIFO ring buffer of Changes with optional JSONL persistence.
+type Buffer struct {
+	mu             sync.RWMutex
+	entries        []Change
+	head           int
+	count          int
+	capacity       int
+	nextSeq        uint64
+	path           string
+	maxFileEntries int
+	maxFileBytes   int64
+	fileEntries    int
+}
+
+// DefaultHistoryPath returns ~/.config/ngodingmcp/history/<sha256(root)[:16]>.jsonl.
+func DefaultHistoryPath(workspaceRoot string) (string, error) {
+	cfgDir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	abs, err := filepath.Abs(workspaceRoot)
+	if err != nil {
+		abs = workspaceRoot
+	}
+	sum := sha256.Sum256([]byte(abs))
+	name := hex.EncodeToString(sum[:8]) + ".jsonl"
+	return filepath.Join(cfgDir, "ngodingmcp", "history", name), nil
+}
+
+// New creates a Buffer and loads existing entries from opts.Path if configured.
+func New(opts Options) (*Buffer, error) {
+	capVal := opts.Capacity
+	if capVal <= 0 {
+		capVal = DefaultCapacity
+	}
+	maxEntries := opts.MaxFileEntries
+	if maxEntries <= 0 {
+		maxEntries = DefaultMaxFileEntries
+	}
+	maxBytes := opts.MaxFileBytes
+	if maxBytes <= 0 {
+		maxBytes = DefaultMaxFileBytes
+	}
+	b := &Buffer{
+		entries:        make([]Change, capVal),
+		capacity:       capVal,
+		path:           opts.Path,
+		maxFileEntries: maxEntries,
+		maxFileBytes:   maxBytes,
+	}
+	if b.path != "" {
+		if err := b.load(); err != nil {
+			return nil, err
+		}
+	}
+	return b, nil
+}
+
+// Record assigns a monotonic Seq and ID, appends c to the ring buffer, and
+// persists it to the JSONL file if configured.
+func (b *Buffer) Record(c Change) Change {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	b.nextSeq++
+	c.Seq = b.nextSeq
+	if c.ID == "" {
+		c.ID = fmt.Sprintf("chg-%d", c.Seq)
+	}
+	if c.Time.IsZero() {
+		c.Time = time.Now()
+	}
+	if c.Source == "" {
+		c.Source = "mcp"
+	}
+
+	b.entries[b.head] = c
+	b.head = (b.head + 1) % b.capacity
+	if b.count < b.capacity {
+		b.count++
+	}
+
+	if b.path != "" {
+		b.appendLocked(c)
+	}
+	return c
+}
+
+// List returns up to limit recent changes in reverse-chronological (newest first)
+// order without diff payloads.
+func (b *Buffer) List(limit int, opFilter, pathFilter string) []Change {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+
+	if b.count == 0 {
+		return []Change{}
+	}
+	if limit <= 0 || limit > b.count {
+		limit = b.count
+	}
+	opFilter = strings.ToLower(strings.TrimSpace(opFilter))
+	pathFilter = strings.ToLower(strings.TrimSpace(pathFilter))
+
+	out := make([]Change, 0, limit)
+	for i := 0; i < b.count && len(out) < limit; i++ {
+		idx := (b.head - 1 - i + b.capacity) % b.capacity
+		c := b.entries[idx]
+		if opFilter != "" && opFilter != "all" && strings.ToLower(c.Op) != opFilter {
+			continue
+		}
+		if pathFilter != "" && !strings.Contains(strings.ToLower(c.Path), pathFilter) && !strings.Contains(strings.ToLower(c.OldPath), pathFilter) {
+			continue
+		}
+		out = append(out, c.Summary())
+	}
+	return out
+}
+
+// Get returns a single Change (including its Diff) by ID.
+func (b *Buffer) Get(id string) (Change, bool) {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+
+	for i := 0; i < b.count; i++ {
+		idx := (b.head - 1 - i + b.capacity) % b.capacity
+		if b.entries[idx].ID == id {
+			return b.entries[idx], true
+		}
+	}
+	return Change{}, false
+}
+
+// Len returns the number of buffered changes.
+func (b *Buffer) Len() int {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.count
+}
+
+// Clear empties the in-memory buffer and truncates the backing JSONL file if set.
+func (b *Buffer) Clear() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	b.entries = make([]Change, b.capacity)
+	b.head = 0
+	b.count = 0
+	b.fileEntries = 0
+
+	if b.path == "" {
+		return nil
+	}
+	if err := os.Truncate(b.path, 0); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func (b *Buffer) load() error {
+	f, err := os.Open(b.path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	defer f.Close()
+
+	var loaded []Change
+	sc := bufio.NewScanner(f)
+	// Allow lines larger than bufio's 64 KiB default (diffs can be up to 64 KiB + JSON overhead).
+	sc.Buffer(make([]byte, 64<<10), 2<<20)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" {
+			continue
+		}
+		var c Change
+		if err := json.Unmarshal([]byte(line), &c); err != nil {
+			// Skip corrupt/partial lines gracefully.
+			continue
+		}
+		loaded = append(loaded, c)
+	}
+	if err := sc.Err(); err != nil {
+		return err
+	}
+
+	b.fileEntries = len(loaded)
+	if len(loaded) > b.capacity {
+		loaded = loaded[len(loaded)-b.capacity:]
+	}
+	for _, c := range loaded {
+		if c.Seq > b.nextSeq {
+			b.nextSeq = c.Seq
+		}
+		b.entries[b.head] = c
+		b.head = (b.head + 1) % b.capacity
+		if b.count < b.capacity {
+			b.count++
+		}
+	}
+	return nil
+}
+
+func (b *Buffer) appendLocked(c Change) {
+	if err := os.MkdirAll(filepath.Dir(b.path), 0o700); err != nil {
+		return
+	}
+	data, err := json.Marshal(c)
+	if err != nil {
+		return
+	}
+	data = append(data, '\n')
+
+	f, err := os.OpenFile(b.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	_, _ = f.Write(data)
+	_ = f.Close()
+	b.fileEntries++
+
+	if b.fileEntries > b.maxFileEntries {
+		_ = b.compactLocked()
+		return
+	}
+	if info, err := os.Stat(b.path); err == nil && info.Size() > b.maxFileBytes {
+		_ = b.compactLocked()
+	}
+}
+
+func (b *Buffer) compactLocked() error {
+	dir := filepath.Dir(b.path)
+	tmp, err := os.CreateTemp(dir, ".history-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+
+	w := bufio.NewWriter(tmp)
+	start := (b.head - b.count + b.capacity) % b.capacity
+	for i := 0; i < b.count; i++ {
+		c := b.entries[(start+i)%b.capacity]
+		line, err := json.Marshal(c)
+		if err != nil {
+			continue
+		}
+		_, _ = w.Write(line)
+		_ = w.WriteByte('\n')
+	}
+	if err := w.Flush(); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := os.Rename(tmpName, b.path); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	b.fileEntries = b.count
+	return nil
+}

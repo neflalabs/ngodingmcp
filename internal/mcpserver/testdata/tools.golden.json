@@ -892,6 +892,18 @@
   },
   {
     "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List saved workspaces (name, active status, missing status) and any running background processes. Host paths are not exposed.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "name": "list_workspaces"
+  },
+  {
+    "annotations": {
       "destructiveHint": false,
       "idempotentHint": false,
       "readOnlyHint": false
@@ -1493,6 +1505,27 @@
       "type": "object"
     },
     "name": "stop_process"
+  },
+  {
+    "description": "Switch the active workspace to another saved workspace by name. Refuses to switch while background processes are running unless stop_processes is true.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "exact name of a saved workspace from list_workspaces",
+          "type": "string"
+        },
+        "stop_processes": {
+          "description": "stop running background processes before switching (default false)",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "switch_workspace"
   },
   {
     "annotations": {

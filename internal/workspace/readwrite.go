@@ -80,14 +80,23 @@ func (w *Workspace) ReadFile(rel string, offset, limit int) (ReadResult, error) 
 // WriteFile writes content to rel atomically, creating parent directories.
 // The whole operation is serialized with other writes and edits.
 func (w *Workspace) WriteFile(rel, content string) (string, int, error) {
+	return w.WriteFileFrom("mcp", rel, content)
+}
+
+// WriteFileFrom is WriteFile tagged with a mutation source ("mcp" or "webui").
+func (w *Workspace) WriteFileFrom(source, rel, content string) (string, int, error) {
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
-	return w.writeFileLocked(rel, content)
+	return w.writeFileLockedFrom(source, rel, content)
 }
 
 // writeFileLocked is WriteFile without taking writeMu. Callers that already
 // hold writeMu must use this to avoid a self-deadlock.
 func (w *Workspace) writeFileLocked(rel, content string) (string, int, error) {
+	return w.writeFileLockedFrom("mcp", rel, content)
+}
+
+func (w *Workspace) writeFileLockedFrom(source, rel, content string) (string, int, error) {
 	full, err := w.resolve(rel)
 	if err != nil {
 		return "", 0, err
@@ -99,6 +108,7 @@ func (w *Workspace) writeFileLocked(rel, content string) (string, int, error) {
 	if info, err := os.Stat(target); err == nil && info.IsDir() {
 		return "", 0, ErrIsDir
 	}
+	oldData, existed := w.readSnapshotForHistory(target)
 	dir := filepath.Dir(target)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", 0, err
@@ -128,6 +138,11 @@ func (w *Workspace) writeFileLocked(rel, content string) (string, int, error) {
 		return "", 0, err
 	}
 	relp := w.relPath(full)
+	op := "create"
+	if existed {
+		op = "edit"
+	}
+	w.recordFileDiff(source, op, relp, "", oldData, []byte(content))
 	w.hub.notify("write", relp, "")
 	return relp, len(content), nil
 }

@@ -20,7 +20,7 @@ func TestDefaultPolicy(t *testing.T) {
 	if !contains(exact, "bun install --frozen-lockfile") {
 		t.Errorf("default exact missing bun install: %v", exact)
 	}
-	for _, want := range []string{"bun init -y", "bun install", "npm init -y", "npm install", "npm ci", "npm test", "npm run build", "npm run dev"} {
+	for _, want := range []string{"bun init -y", "bun install", "npm init -y", "npm install", "npm ci", "npm test", "npm run build", "npm run dev", "pnpm run dev:hybrid"} {
 		if !contains(exact, want) {
 			t.Errorf("default exact missing %q: %v", want, exact)
 		}
@@ -72,6 +72,7 @@ func TestDefaultPolicyJsCommands(t *testing.T) {
 		{"npm", "test"},
 		{"npm", "run", "build"},
 		{"npm", "run", "dev"},
+		{"pnpm", "run", "dev:hybrid"},
 	}
 	for _, argv := range allowed {
 		if err := r.Check(argv); err != nil {
@@ -124,6 +125,48 @@ func TestDefaultPolicyTaskdevCommands(t *testing.T) {
 		{"sh", "-c", "make taskdev-validate"},
 		{"go", "build", "-toolexec=sh -c id", "."},
 		{"git", "diff", "../../etc/passwd"},
+	}
+	for _, argv := range denied {
+		if err := r.Check(argv); !errors.Is(err, ErrNotAllowed) {
+			t.Errorf("%v: err = %v, want ErrNotAllowed", argv, err)
+		}
+	}
+}
+
+func TestDefaultPolicyDockerCommands(t *testing.T) {
+	prefix, exact := DefaultPolicy()
+	r, err := New(Options{Root: t.TempDir(), Allowlist: prefix, ExactAllowlist: exact})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	allowed := [][]string{
+		{"docker", "ps"},
+		{"docker", "ps", "-a"},
+		{"docker", "logs", "app"},
+		{"docker", "images"},
+		{"docker", "info"},
+		{"docker", "version"},
+		{"docker", "compose", "ps"},
+		{"docker", "compose", "logs", "-f"},
+		{"docker", "compose", "up", "-d"},
+		{"docker", "compose", "down"},
+		{"docker", "compose", "start"},
+		{"docker", "compose", "stop"},
+		{"docker", "compose", "restart"},
+		{"docker", "compose", "build"},
+		{"docker", "compose", "config"},
+	}
+	for _, argv := range allowed {
+		if err := r.Check(argv); err != nil {
+			t.Errorf("%v: err = %v, want allowed", argv, err)
+		}
+	}
+	denied := [][]string{
+		{"docker", "run", "alpine"},
+		{"docker", "exec", "-it", "app", "sh"},
+		{"docker", "rm", "-f", "app"},
+		{"docker", "system", "prune"},
+		{"docker", "compose", "exec", "app", "sh"},
 	}
 	for _, argv := range denied {
 		if err := r.Check(argv); !errors.Is(err, ErrNotAllowed) {

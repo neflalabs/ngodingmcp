@@ -1,0 +1,323 @@
+// logs.js — Activity & Connection Logs modal backed by GET /api/logs and
+// SSE stream GET /api/logs/stream.
+
+import { $, api } from "./core.js";
+
+const MAX_ENTRIES = 300;
+
+const logState = {
+  entries: [],
+  seenSeqs: new Set(),
+  filter: "all",
+  query: "",
+  paused: false,
+  source: null,
+  statusLevel: "ok", // ok | warn | error
+};
+
+function formatTime(iso) {
+  if (!iso) return "--:--:--";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso).slice(11, 19) || "--:--:--";
+  return d.toLocaleTimeString([], { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function categoryLabel(cat) {
+  switch ((cat || "").toLowerCase()) {
+    case "mcp": return "MCP";
+    case "oauth": return "AUTH";
+    case "http": return "HTTP";
+    default: return "SYS";
+  }
+}
+
+function normalizeLevel(lvl) {
+  const l = (lvl || "info").toLowerCase();
+  if (l === "error" || l === "warn" || l === "debug") return l;
+  return "info";
+}
+
+function updateStatusDot() {
+  const dot = $("logsStatusDot");
+  if (!dot) return;
+  dot.classList.toggle("is-error", logState.statusLevel === "error");
+  dot.classList.toggle("is-warn", logState.statusLevel === "warn");
+}
+
+function noteStatusLevel(level) {
+  if (level === "error") {
+    logState.statusLevel = "error";
+    updateStatusDot();
+  } else if (level === "warn" && logState.statusLevel !== "error") {
+    logState.statusLevel = "warn";
+    updateStatusDot();
+  }
+}
+
+function matchesFilter(entry) {
+  const cat = (entry.category || "system").toLowerCase();
+  const lvl = normalizeLevel(entry.level);
+  if (logState.filter === "mcp" && cat !== "mcp") return false;
+  if (logState.filter === "oauth" && cat !== "oauth") return false;
+  if (logState.filter === "errors" && lvl !== "warn" && lvl !== "error") return false;
+
+  const q = logState.query;
+  if (!q) return true;
+  if ((entry.msg || "").toLowerCase().includes(q)) return true;
+  if (cat.includes(q) || lvl.includes(q)) return true;
+  if (entry.attrs && typeof entry.attrs === "object") {
+    try {
+      return JSON.stringify(entry.attrs).toLowerCase().includes(q);
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+function addEntry(entry) {
+  if (!entry || typeof entry !== "object") return false;
+  const seq = Number(entry.seq) || 0;
+  if (seq > 0 && logState.seenSeqs.has(seq)) return false;
+  if (seq > 0) logState.seenSeqs.add(seq);
+
+  logState.entries.push(entry);
+  if (logState.entries.length > MAX_ENTRIES) {
+    const removed = logState.entries.splice(0, logState.entries.length - MAX_ENTRIES);
+    for (const r of removed) {
+      if (r && r.seq) logState.seenSeqs.delete(Number(r.seq));
+    }
+  }
+  noteStatusLevel(normalizeLevel(entry.level));
+  return true;
+}
+
+function createBadge(text, className) {
+  const span = document.createElement("span");
+  span.className = className;
+  span.textContent = text;
+  return span;
+}
+
+function buildRow(entry) {
+  const lvl = normalizeLevel(entry.level);
+  const cat = (entry.category || "system").toLowerCase();
+  const attrs = entry.attrs && typeof entry.attrs === "object" ? entry.attrs : null;
+  const hasAttrs = attrs && Object.keys(attrs).length > 0;
+
+  const row = document.createElement("div");
+  row.className = `log-row level-${lvl}`;
+  if (hasAttrs) row.classList.add("is-expandable");
+
+  const main = document.createElement("div");
+  main.className = "log-row-main";
+
+  const timeEl = document.createElement("span");
+  timeEl.className = "log-time";
+  timeEl.textContent = formatTime(entry.time);
+
+  const catEl = createBadge(categoryLabel(cat), `log-cat cat-${cat}`);
+
+  const msgEl = document.createElement("span");
+  msgEl.className = "log-msg";
+  msgEl.textContent = entry.msg || "";
+
+  main.append(timeEl, catEl, msgEl);
+
+  const meta = document.createElement("span");
+  meta.className = "log-meta";
+  if (attrs && attrs.ip) {
+    const ipBadge = createBadge(String(attrs.ip), "log-pill");
+    ipBadge.title = attrs.remote ? `Source IP (remote: ${attrs.remote})` : "Source IP";
+    meta.append(ipBadge);
+  }
+  if (attrs && attrs.ua) {
+    const uaFull = String(attrs.ua);
+    const uaShort = uaFull.split(/\s+/)[0].slice(0, 24);
+    const uaBadge = createBadge(uaShort, "log-pill");
+    uaBadge.title = uaFull;
+    meta.append(uaBadge);
+  }
+  if (attrs && attrs.status != null) {
+    const code = Number(attrs.status);
+    const cls = code >= 500 ? "is-err" : code >= 400 ? "is-warn" : "is-ok";
+    meta.append(createBadge(String(attrs.status), `log-pill ${cls}`));
+  }
+  if (attrs && attrs.duration != null) {
+    meta.append(createBadge(String(attrs.duration), "log-pill"));
+  }
+  if (attrs && (attrs.content_tokens != null || attrs.structured_tokens != null)) {
+    const ct = Number(attrs.content_tokens) || 0;
+    const st = Number(attrs.structured_tokens) || 0;
+    const total = ct + st;
+    if (total > 0) {
+      meta.append(createBadge(`~${total} tok`, "log-pill"));
+    }
+  }
+  if (meta.childNodes.length > 0) main.append(meta);
+
+  row.append(main);
+
+  if (hasAttrs) {
+    const detail = document.createElement("pre");
+    detail.className = "log-detail";
+    try {
+      detail.textContent = JSON.stringify(attrs, null, 2);
+    } catch {
+      detail.textContent = String(attrs);
+    }
+    row.append(detail);
+    main.addEventListener("click", () => {
+      row.classList.toggle("is-expanded");
+    });
+  }
+
+  return row;
+}
+
+function renderLogs() {
+  const list = $("logsList");
+  if (!list) return;
+  const follow = $("logsFollow") ? $("logsFollow").checked : true;
+
+  list.textContent = "";
+  const visible = logState.entries.filter(matchesFilter);
+  if (visible.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "logs-empty";
+    empty.textContent = logState.entries.length === 0
+      ? "No log entries yet."
+      : "No logs match the current filter.";
+    list.append(empty);
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const e of visible) frag.append(buildRow(e));
+  list.append(frag);
+
+  if (follow) {
+    list.scrollTop = list.scrollHeight;
+  }
+}
+
+function appendRowIfVisible(entry) {
+  const list = $("logsList");
+  if (!list) return;
+  if (!matchesFilter(entry)) return;
+
+  const empty = list.querySelector(".logs-empty");
+  if (empty) empty.remove();
+
+  list.append(buildRow(entry));
+  while (list.children.length > MAX_ENTRIES) {
+    list.firstElementChild.remove();
+  }
+  if ($("logsFollow") && $("logsFollow").checked) {
+    list.scrollTop = list.scrollHeight;
+  }
+}
+
+export function closeLogsStream() {
+  if (logState.source) {
+    logState.source.close();
+    logState.source = null;
+  }
+}
+
+function connectLogsStream() {
+  closeLogsStream();
+  const src = new EventSource("/api/logs/stream");
+  logState.source = src;
+
+  src.onmessage = (ev) => {
+    let data;
+    try {
+      data = JSON.parse(ev.data);
+    } catch {
+      return;
+    }
+    if (!data || data.op === "hello") return;
+    const added = addEntry(data);
+    if (added && !logState.paused) {
+      appendRowIfVisible(data);
+    }
+  };
+}
+
+async function openLogsModal() {
+  const modal = $("logsModal");
+  if (!modal) return;
+  modal.showModal();
+
+  // Reset dot when user opens the logs modal.
+  logState.statusLevel = "ok";
+  updateStatusDot();
+
+  try {
+    const data = await api("/logs?limit=200");
+    if (data && Array.isArray(data.entries)) {
+      for (const e of data.entries) addEntry(e);
+    }
+  } catch (err) {
+    const list = $("logsList");
+    if (list) {
+      list.textContent = "";
+      const empty = document.createElement("div");
+      empty.className = "logs-empty";
+      empty.textContent = `Failed to load logs: ${err.message}`;
+      list.append(empty);
+    }
+  }
+  renderLogs();
+  connectLogsStream();
+}
+
+export function bindLogsListeners() {
+  const btnOpen = $("btnLogs");
+  const btnClose = $("btnCloseLogs");
+  const modal = $("logsModal");
+  const search = $("logsSearch");
+  const btnPause = $("btnLogsPause");
+  const btnClear = $("btnLogsClear");
+
+  if (btnOpen) btnOpen.addEventListener("click", openLogsModal);
+  if (btnClose && modal) btnClose.addEventListener("click", () => modal.close());
+  if (modal) modal.addEventListener("close", closeLogsStream);
+
+  document.querySelectorAll("[data-log-filter]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      logState.filter = chip.getAttribute("data-log-filter") || "all";
+      document.querySelectorAll("[data-log-filter]").forEach((c) => {
+        c.classList.toggle("is-active", c === chip);
+      });
+      renderLogs();
+    });
+  });
+
+  if (search) {
+    search.addEventListener("input", () => {
+      logState.query = search.value.trim().toLowerCase();
+      renderLogs();
+    });
+  }
+
+  if (btnPause) {
+    btnPause.addEventListener("click", () => {
+      logState.paused = !logState.paused;
+      btnPause.textContent = logState.paused ? "resume" : "pause";
+      btnPause.classList.toggle("is-active", logState.paused);
+      if (!logState.paused) renderLogs();
+    });
+  }
+
+  if (btnClear) {
+    btnClear.addEventListener("click", () => {
+      logState.entries = [];
+      logState.seenSeqs.clear();
+      logState.statusLevel = "ok";
+      updateStatusDot();
+      renderLogs();
+    });
+  }
+}

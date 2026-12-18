@@ -225,6 +225,11 @@ func (w *Workspace) Stat(rel string) (Info, error) {
 
 // Mkdir creates a directory (and parents) inside the workspace.
 func (w *Workspace) Mkdir(rel string) (string, error) {
+	return w.MkdirFrom("mcp", rel)
+}
+
+// MkdirFrom is Mkdir tagged with a mutation source ("mcp" or "webui").
+func (w *Workspace) MkdirFrom(source, rel string) (string, error) {
 	full, err := w.resolve(rel)
 	if err != nil {
 		return "", err
@@ -233,6 +238,7 @@ func (w *Workspace) Mkdir(rel string) (string, error) {
 		return "", err
 	}
 	relp := w.relPath(full)
+	w.recordMetaChange(source, "mkdir", relp, "")
 	w.hub.notify("mkdir", relp, "")
 	return relp, nil
 }
@@ -241,6 +247,11 @@ func (w *Workspace) Mkdir(rel string) (string, error) {
 // never overwritten, and the destination parent is created only after the
 // source is known to exist.
 func (w *Workspace) Rename(from, to string) (string, error) {
+	return w.RenameFrom("mcp", from, to)
+}
+
+// RenameFrom is Rename tagged with a mutation source ("mcp" or "webui").
+func (w *Workspace) RenameFrom(source, from, to string) (string, error) {
 	src, err := w.resolve(from)
 	if err != nil {
 		return "", err
@@ -268,6 +279,7 @@ func (w *Workspace) Rename(from, to string) (string, error) {
 		return "", err
 	}
 	toRel := w.relPath(dst)
+	w.recordMetaChange(source, "rename", toRel, fromRel)
 	w.hub.notify("rename", toRel, fromRel)
 	return toRel, nil
 }
@@ -275,6 +287,11 @@ func (w *Workspace) Rename(from, to string) (string, error) {
 // Delete removes a file or directory. If recursive is true and rel is a directory,
 // the entire subtree is removed. The workspace root itself can never be deleted.
 func (w *Workspace) Delete(rel string, recursive ...bool) error {
+	return w.DeleteFrom("mcp", rel, recursive...)
+}
+
+// DeleteFrom is Delete tagged with a mutation source ("mcp" or "webui").
+func (w *Workspace) DeleteFrom(source, rel string, recursive ...bool) error {
 	full, err := w.resolve(rel)
 	if err != nil {
 		return err
@@ -287,14 +304,26 @@ func (w *Workspace) Delete(rel string, recursive ...bool) error {
 		if err := w.checkNoSensitiveInside(full); err != nil {
 			return err
 		}
+		oldData, hadFile := w.readSnapshotForHistory(full)
 		if err := os.RemoveAll(full); err != nil {
 			return err
+		}
+		if hadFile {
+			w.recordFileDiff(source, "delete", relp, "", oldData, nil)
+		} else {
+			w.recordMetaChange(source, "delete", relp, "")
 		}
 		w.hub.notify("delete", relp, "")
 		return nil
 	}
+	oldData, hadFile := w.readSnapshotForHistory(full)
 	if err := os.Remove(full); err != nil {
 		return err
+	}
+	if hadFile {
+		w.recordFileDiff(source, "delete", relp, "", oldData, nil)
+	} else {
+		w.recordMetaChange(source, "delete", relp, "")
 	}
 	w.hub.notify("delete", relp, "")
 	return nil

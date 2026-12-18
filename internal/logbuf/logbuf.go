@@ -1,0 +1,346 @@
+// Package logbuf provides a thread-safe, in-memory ring buffer and
+// non-blocking pub/sub fan-out wrapped as a slog.Handler. It preserves the
+// downstream handler while recording structured, secret-redacted log entries
+// for the Web UI Connection & Activity Logs view.
+package logbuf
+
+import (
+	"context"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	// DefaultCapacity is the default number of recent log entries retained.
+	DefaultCapacity = 300
+	// DefaultSubBuffer is the default per-subscriber channel buffer size.
+	DefaultSubBuffer = 64
+	// redactedValue replaces sensitive attribute values before storage.
+	redactedValue = "[REDACTED]"
+)
+
+// Entry is a single structured log record stored in the ring buffer.
+type Entry struct {
+	Seq      uint64         `json:"seq"`
+	Time     time.Time      `json:"time"`
+	Level    string         `json:"level"`
+	Category string         `json:"category"`
+	Msg      string         `json:"msg"`
+	Attrs    map[string]any `json:"attrs,omitempty"`
+}
+
+// Buffer stores recent log Entries in FIFO order and fans out new entries to
+// active subscribers without blocking writers.
+type Buffer struct {
+	mu       sync.RWMutex
+	entries  []Entry
+	head     int // next write position when full
+	count    int
+	capacity int
+	nextSeq  uint64
+	subs     map[chan Entry]struct{}
+}
+
+// New creates a Buffer with the given capacity. Values <= 0 use DefaultCapacity.
+func New(capacity int) *Buffer {
+	if capacity <= 0 {
+		capacity = DefaultCapacity
+	}
+	return &Buffer{
+		entries:  make([]Entry, capacity),
+		capacity: capacity,
+		subs:     make(map[chan Entry]struct{}),
+	}
+}
+
+// Append records an entry with a monotonically increasing Seq and broadcasts it
+// to subscribers without blocking.
+func (b *Buffer) Append(e Entry) Entry {
+	b.mu.Lock()
+	b.nextSeq++
+	e.Seq = b.nextSeq
+	if e.Time.IsZero() {
+		e.Time = time.Now()
+	}
+	if e.Level == "" {
+		e.Level = "info"
+	}
+	if e.Category == "" {
+		e.Category = "system"
+	}
+	// Deep-copy attrs map so callers cannot mutate buffered records.
+	if len(e.Attrs) > 0 {
+		cp := make(map[string]any, len(e.Attrs))
+		for k, v := range e.Attrs {
+			cp[k] = v
+		}
+		e.Attrs = cp
+	}
+
+	b.entries[b.head] = e
+	b.head = (b.head + 1) % b.capacity
+	if b.count < b.capacity {
+		b.count++
+	}
+
+	for ch := range b.subs {
+		select {
+		case ch <- e:
+		default:
+			// Slow subscriber: drop instead of blocking the logger.
+		}
+	}
+	b.mu.Unlock()
+	return e
+}
+
+// Snapshot returns up to limit recent entries in chronological (ascending Seq)
+// order. If limit <= 0 or exceeds the buffered count, all entries are returned.
+func (b *Buffer) Snapshot(limit int) []Entry {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+
+	if b.count == 0 {
+		return []Entry{}
+	}
+	n := b.count
+	if limit > 0 && limit < n {
+		n = limit
+	}
+	out := make([]Entry, n)
+	// Oldest entry in the buffer is at (head - count + capacity) % capacity.
+	start := (b.head - n + b.capacity) % b.capacity
+	for i := 0; i < n; i++ {
+		out[i] = b.entries[(start+i)%b.capacity]
+	}
+	return out
+}
+
+// Len returns the current number of buffered entries.
+func (b *Buffer) Len() int {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.count
+}
+
+// Subscribe registers a non-blocking subscriber channel and returns an
+// unsubscribe function that removes and closes the channel.
+func (b *Buffer) Subscribe() (<-chan Entry, func()) {
+	ch := make(chan Entry, DefaultSubBuffer)
+	b.mu.Lock()
+	b.subs[ch] = struct{}{}
+	b.mu.Unlock()
+
+	var once sync.Once
+	cancel := func() {
+		once.Do(func() {
+			b.mu.Lock()
+			if _, ok := b.subs[ch]; ok {
+				delete(b.subs, ch)
+				close(ch)
+			}
+			b.mu.Unlock()
+		})
+	}
+	return ch, cancel
+}
+
+// Handler wraps a downstream slog.Handler, forwarding every record while also
+// capturing a redacted Entry in Buffer.
+type Handler struct {
+	next   slog.Handler
+	buf    *Buffer
+	attrs  []slog.Attr
+	groups []string
+}
+
+// NewHandler creates a Handler that forwards logs to next (if non-nil) and
+// stores structured copies in buf.
+func NewHandler(next slog.Handler, buf *Buffer) *Handler {
+	return &Handler{next: next, buf: buf}
+}
+
+// Enabled implements slog.Handler.
+func (h *Handler) Enabled(ctx context.Context, level slog.Level) bool {
+	if h.next != nil {
+		return h.next.Enabled(ctx, level)
+	}
+	return true
+}
+
+// Handle implements slog.Handler.
+func (h *Handler) Handle(ctx context.Context, r slog.Record) error {
+	if h.buf != nil {
+		attrs := make(map[string]any)
+		prefix := strings.Join(h.groups, ".")
+		for _, a := range h.attrs {
+			addAttr(attrs, prefix, a)
+		}
+		r.Attrs(func(a slog.Attr) bool {
+			addAttr(attrs, prefix, a)
+			return true
+		})
+		if len(attrs) == 0 {
+			attrs = nil
+		}
+		bEntry := Entry{
+			Time:     r.Time,
+			Level:    levelString(r.Level),
+			Category: classifyCategory(r.Message, attrs),
+			Msg:      r.Message,
+			Attrs:    attrs,
+		}
+		h.buf.Append(bEntry)
+	}
+	if h.next != nil {
+		return h.next.Handle(ctx, r)
+	}
+	return nil
+}
+
+// WithAttrs implements slog.Handler.
+func (h *Handler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	var next slog.Handler
+	if h.next != nil {
+		next = h.next.WithAttrs(attrs)
+	}
+	cp := make([]slog.Attr, len(h.attrs)+len(attrs))
+	copy(cp, h.attrs)
+	copy(cp[len(h.attrs):], attrs)
+	return &Handler{
+		next:   next,
+		buf:    h.buf,
+		attrs:  cp,
+		groups: h.groups,
+	}
+}
+
+// WithGroup implements slog.Handler.
+func (h *Handler) WithGroup(name string) slog.Handler {
+	if name == "" {
+		return h
+	}
+	var next slog.Handler
+	if h.next != nil {
+		next = h.next.WithGroup(name)
+	}
+	cp := make([]string, len(h.groups)+1)
+	copy(cp, h.groups)
+	cp[len(h.groups)] = name
+	return &Handler{
+		next:   next,
+		buf:    h.buf,
+		attrs:  h.attrs,
+		groups: cp,
+	}
+}
+
+func levelString(l slog.Level) string {
+	switch {
+	case l >= slog.LevelError:
+		return "error"
+	case l >= slog.LevelWarn:
+		return "warn"
+	case l >= slog.LevelInfo:
+		return "info"
+	default:
+		return "debug"
+	}
+}
+
+func addAttr(dst map[string]any, prefix string, a slog.Attr) {
+	a.Value = a.Value.Resolve()
+	if a.Equal(slog.Attr{}) {
+		return
+	}
+	key := a.Key
+	if prefix != "" {
+		key = prefix + "." + key
+	}
+	if a.Value.Kind() == slog.KindGroup {
+		for _, ga := range a.Value.Group() {
+			addAttr(dst, key, ga)
+		}
+		return
+	}
+	if isSensitiveKey(key) {
+		dst[key] = redactedValue
+		return
+	}
+	val := a.Value.Any()
+	if s, ok := val.(string); ok {
+		dst[key] = redactValue(s)
+		return
+	}
+	dst[key] = val
+}
+
+var sensitiveKeyTokens = []string{
+	"token",
+	"authorization",
+	"cookie",
+	"secret",
+	"password",
+	"refresh_token",
+	"access_token",
+	"client_secret",
+	"code_verifier",
+}
+
+var nonSensitiveTokenKeys = map[string]bool{
+	"content_tokens":    true,
+	"structured_tokens": true,
+	"input_tokens":      true,
+	"output_tokens":     true,
+	"total_tokens":      true,
+}
+
+func isSensitiveKey(key string) bool {
+	lk := strings.ToLower(key)
+	// Exact matches for short keys that could otherwise match benign names.
+	base := lk
+	if idx := strings.LastIndexByte(lk, '.'); idx >= 0 {
+		base = lk[idx+1:]
+	}
+	if nonSensitiveTokenKeys[base] {
+		return false
+	}
+	if base == "code" || base == "auth" || base == "key" {
+		return true
+	}
+	for _, tok := range sensitiveKeyTokens {
+		if strings.Contains(lk, tok) {
+			return true
+		}
+	}
+	return false
+}
+
+func redactValue(s string) string {
+	ls := strings.ToLower(s)
+	if strings.HasPrefix(ls, "bearer ") || strings.HasPrefix(ls, "basic ") {
+		return redactedValue
+	}
+	return s
+}
+
+func classifyCategory(msg string, attrs map[string]any) string {
+	if attrs != nil {
+		if cat, ok := attrs["category"].(string); ok && cat != "" {
+			return strings.ToLower(cat)
+		}
+	}
+	lm := strings.ToLower(msg)
+	switch {
+	case strings.Contains(lm, "oauth") || strings.Contains(lm, "token") || strings.Contains(lm, "login") || strings.Contains(lm, "auth"):
+		return "oauth"
+	case strings.Contains(lm, "mcp") || strings.Contains(lm, "tools/call") || strings.HasPrefix(lm, "→") || strings.Contains(lm, "activity"):
+		return "mcp"
+	case strings.Contains(lm, "http") || (attrs != nil && attrs["method"] != nil && attrs["path"] != nil):
+		return "http"
+	default:
+		return "system"
+	}
+}

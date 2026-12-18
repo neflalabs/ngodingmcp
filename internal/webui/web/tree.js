@@ -2,6 +2,7 @@
 
 import { treeEl, debounce, state, api, setStatus, ctx, iconEl } from "./core.js";
 import { uiPrompt, uiConfirm } from "./dialog.js";
+import { getTreeChangeBadge, clearTreeChangeBadge } from "./changes.js";
 
 let treeLoadToken = 0;
 
@@ -44,6 +45,17 @@ export async function renderDir(parent, dir, token = treeLoadToken) {
     label.className = "node-label";
     label.textContent = entry.name;
     row.appendChild(label);
+
+    if (!entry.isDir) {
+      const chgBadge = getTreeChangeBadge(entry.path);
+      if (chgBadge) {
+        const b = document.createElement("span");
+        b.className = `tree-chg-badge tree-chg-${chgBadge.toLowerCase()}`;
+        b.textContent = chgBadge;
+        b.title = chgBadge === "N" ? "Created recently" : "Modified recently";
+        row.appendChild(b);
+      }
+    }
 
     // Hover action buttons
     const actions = document.createElement("span");
@@ -126,6 +138,9 @@ export async function renderDir(parent, dir, token = treeLoadToken) {
       }
       row.addEventListener("click", (ev) => {
         ev.stopPropagation();
+        clearTreeChangeBadge(entry.path);
+        const b = row.querySelector(".tree-chg-badge");
+        if (b) b.remove();
         ctx.openFile(entry.path);
       });
       li.append(row);

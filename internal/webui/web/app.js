@@ -363,7 +363,6 @@ $("btnSave").addEventListener("click", saveFile);
 $("btnCheckSyntax").addEventListener("click", checkSyntax);
 $("btnNewFile").addEventListener("click", newFile);
 $("btnNewFolder").addEventListener("click", newFolder);
-$("btnRefresh").addEventListener("click", loadTree);
 $("btnRename").addEventListener("click", renameCurrent);
 $("btnDelete").addEventListener("click", deleteCurrent);
 

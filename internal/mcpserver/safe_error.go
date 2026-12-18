@@ -40,6 +40,11 @@ func holdWorkspaceMiddleware(ws Workspace) mcp.Middleware {
 			if method != "tools/call" {
 				return next(ctx, method, req)
 			}
+			// switch_workspace acquires the exclusive workspace gate itself;
+			// holding the read lock here would deadlock until ErrBusy.
+			if r, ok := req.(*mcp.CallToolRequest); ok && r.Params != nil && r.Params.Name == switchWorkspaceToolName {
+				return next(ctx, method, req)
+			}
 			release := ws.Hold()
 			defer release()
 			return next(ctx, method, req)

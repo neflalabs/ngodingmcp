@@ -112,7 +112,7 @@ func (u *UI) handlePutFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	p, n, err := u.ws.WriteFile(req.Path, req.Content)
+	p, n, err := u.ws.WriteFileFrom("webui", req.Path, req.Content)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -123,7 +123,7 @@ func (u *UI) handlePutFile(w http.ResponseWriter, r *http.Request) {
 func (u *UI) handleDelete(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Query().Get("path")
 	recursive := r.URL.Query().Get("recursive") == "1"
-	if err := u.ws.Delete(p, recursive); err != nil {
+	if err := u.ws.DeleteFrom("webui", p, recursive); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -140,7 +140,7 @@ func (u *UI) handleMkdir(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	p, err := u.ws.Mkdir(req.Path)
+	p, err := u.ws.MkdirFrom("webui", req.Path)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -159,7 +159,7 @@ func (u *UI) handleRename(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	p, err := u.ws.Rename(req.From, req.To)
+	p, err := u.ws.RenameFrom("webui", req.From, req.To)
 	if err != nil {
 		writeErr(w, err)
 		return
