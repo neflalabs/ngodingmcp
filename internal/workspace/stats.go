@@ -42,6 +42,51 @@ type WorkspaceStats struct {
 // Stats walks the entire workspace and returns aggregate statistics.
 // It skips .git/, binary files, and files exceeding maxRead.
 func (w *Workspace) Stats() (WorkspaceStats, error) {
+	if idx, err := w.getIndex(); err == nil {
+		byExt := make(map[string]ExtStats)
+		allLargest := make([]LargestFile, 0, len(idx.files))
+		allRecent := make([]RecentFile, 0, len(idx.files))
+		var totalFiles, totalLines int
+		var totalBytes int64
+		for _, cf := range idx.files {
+			totalFiles++
+			totalLines += cf.lines
+			totalBytes += cf.size
+			es := byExt[cf.ext]
+			es.Files++
+			es.Lines += cf.lines
+			es.Bytes += cf.size
+			byExt[cf.ext] = es
+			allLargest = append(allLargest, LargestFile{Path: cf.rel, Lines: cf.lines})
+			allRecent = append(allRecent, RecentFile{Path: cf.rel, ModTime: cf.modTime})
+		}
+		sort.Slice(allLargest, func(i, j int) bool {
+			if allLargest[i].Lines != allLargest[j].Lines {
+				return allLargest[i].Lines > allLargest[j].Lines
+			}
+			return allLargest[i].Path < allLargest[j].Path
+		})
+		if len(allLargest) > 5 {
+			allLargest = allLargest[:5]
+		}
+		sort.Slice(allRecent, func(i, j int) bool {
+			if !allRecent[i].ModTime.Equal(allRecent[j].ModTime) {
+				return allRecent[i].ModTime.After(allRecent[j].ModTime)
+			}
+			return allRecent[i].Path < allRecent[j].Path
+		})
+		if len(allRecent) > 5 {
+			allRecent = allRecent[:5]
+		}
+		return WorkspaceStats{
+			TotalFiles:   totalFiles,
+			TotalLines:   totalLines,
+			TotalBytes:   totalBytes,
+			ByExtension:  byExt,
+			LargestFiles: allLargest,
+			RecentFiles:  allRecent,
+		}, nil
+	}
 	files, err := w.walkFiltered(w.Root(), nil)
 	if err != nil {
 		return WorkspaceStats{}, err

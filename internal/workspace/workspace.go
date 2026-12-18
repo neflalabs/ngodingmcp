@@ -49,6 +49,7 @@ type Workspace struct {
 	// clients need stale detection across separate read/edit calls.
 	writeMu sync.Mutex
 	hub     changeHub
+	idx     workspaceIndex
 }
 
 // state is the immutable root and settings of one workspace. A switch
@@ -288,6 +289,17 @@ func countLines(s string) int {
 	}
 	n := strings.Count(s, "\n")
 	if !strings.HasSuffix(s, "\n") {
+		n++
+	}
+	return n
+}
+
+func countLinesBytes(data []byte) int {
+	if len(data) == 0 {
+		return 0
+	}
+	n := bytes.Count(data, []byte{'\n'})
+	if data[len(data)-1] != '\n' {
 		n++
 	}
 	return n

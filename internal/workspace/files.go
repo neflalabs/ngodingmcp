@@ -87,6 +87,21 @@ func (w *Workspace) ListFilesWithOptions(rel string, o ListOptions) ([]Entry, bo
 	var entries []Entry
 	var truncated bool
 	if recursive {
+		if rel == "" || rel == "." {
+			if idx, idxErr := w.getIndex(); idxErr == nil {
+				for _, e := range idx.entries {
+					if o.Depth > 0 && listDepth(e.Path) > o.Depth {
+						continue
+					}
+					if limit > 0 && len(entries) >= limit {
+						truncated = true
+						break
+					}
+					entries = append(entries, e)
+				}
+				return entries, truncated, nil
+			}
+		}
 		err = filepath.WalkDir(full, func(p string, d fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
 				return walkErr

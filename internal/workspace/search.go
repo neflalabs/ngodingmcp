@@ -105,6 +105,37 @@ func clipAroundMatch(re *regexp.Regexp, line string, max int) string {
 	return out
 }
 
+// searchLines matches re against each logical line, preserving the
+// strings.Split semantics for empty files and trailing newlines.
+func searchLines(re *regexp.Regexp, relpath string, data []byte, budget int) []Match {
+	if budget <= 0 {
+		return nil
+	}
+	var kept []Match
+	lineNum := 0
+	rest := data
+	for len(kept) < budget {
+		lineNum++
+		idx := bytes.IndexByte(rest, '\n')
+		var line []byte
+		if idx < 0 {
+			line = rest
+			rest = nil
+		} else {
+			line = rest[:idx]
+			rest = rest[idx+1:]
+		}
+		if re.Match(line) {
+			text := string(bytes.TrimRight(line, "\r"))
+			kept = append(kept, Match{Path: relpath, Line: lineNum, Text: clipAroundMatch(re, text, MaxMatchTextBytes)})
+		}
+		if idx < 0 {
+			break
+		}
+	}
+	return kept
+}
+
 // SearchText searches for pattern (a Go regular expression) inside rel,
 // optionally filtering paths with a glob.
 func (w *Workspace) SearchText(rel, pattern, glob string, maxResults int) ([]Match, error) {
@@ -129,6 +160,31 @@ func (w *Workspace) SearchText(rel, pattern, glob string, maxResults int) ([]Mat
 	if maxResults <= 0 {
 		maxResults = 100
 	}
+	// re.Match(data) is only a valid shortcut when ^/$ cannot be line anchors.
+	allowPrefilter := !strings.ContainsAny(pattern, "^$") &&
+		!strings.Contains(pattern, `\A`) && !strings.Contains(pattern, `\z`)
+	if rel == "" || rel == "." {
+		if idx, idxErr := w.getIndex(); idxErr == nil {
+			var matches []Match
+			for _, cf := range idx.files {
+				if len(matches) >= maxResults {
+					break
+				}
+				target := cf.rel
+				if !matchFullPath {
+					target = path.Base(cf.rel)
+				}
+				if !globRe.MatchString(target) {
+					continue
+				}
+				if allowPrefilter && !re.Match(cf.data) {
+					continue
+				}
+				matches = append(matches, searchLines(re, cf.rel, cf.data, maxResults-len(matches))...)
+			}
+			return matches, nil
+		}
+	}
 	files, err := w.walkFiltered(full, func(relp string) bool {
 		target := relp
 		if !matchFullPath {
@@ -150,29 +206,10 @@ func (w *Workspace) SearchText(rel, pattern, glob string, maxResults int) ([]Mat
 		if put != nil {
 			defer put()
 		}
-		if !re.Match(data) {
+		if allowPrefilter && !re.Match(data) {
 			return fileResult{}, 0
 		}
-		relpath := w.relPath(p)
-		var kept []Match
-		lineNum := 0
-		rest := data
-		for len(rest) > 0 && len(kept) < budget {
-			lineNum++
-			idx := bytes.IndexByte(rest, '\n')
-			var line []byte
-			if idx < 0 {
-				line = rest
-				rest = nil
-			} else {
-				line = rest[:idx]
-				rest = rest[idx+1:]
-			}
-			if re.Match(line) {
-				text := string(bytes.TrimSuffix(line, []byte("\r")))
-				kept = append(kept, Match{Path: relpath, Line: lineNum, Text: clipAroundMatch(re, text, MaxMatchTextBytes)})
-			}
-		}
+		kept := searchLines(re, w.relPath(p), data, budget)
 		return fileResult{matches: kept}, len(kept)
 	})
 	var matches []Match
