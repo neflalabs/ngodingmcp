@@ -23,6 +23,8 @@
   <div class="top-actions">
     <button id="btnSettings" class="ghost" type="button" title="Server settings"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="btn-label">Settings</span></button>
     <button id="btnStats" class="ghost" title="Workspace Stats"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-chart"/></svg><span class="btn-label">Stats</span></button>
+    <button id="btnChanges" class="ghost changes-btn" type="button" title="Code Changes &amp; Diff History"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-gitDiff"/></svg><span class="btn-label">Changes</span><span class="changes-badge hidden" id="changesBadge" aria-label="unread changes">0</span></button>
+    <button id="btnLogs" class="ghost logs-btn" type="button" title="Activity &amp; Connection Logs"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-activity"/></svg><span class="btn-label">Logs</span><span class="logs-status-dot" id="logsStatusDot" aria-hidden="true"></span></button>
     <button id="btnSearchReplaceModal" class="ghost" title="Global Search & Replace"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-zap"/></svg><span class="btn-label">Replace</span></button>
     <span class="badge" id="saveState">saved</span>
     <button id="btnTheme" class="ghost theme-toggle" type="button" data-theme-toggle title="Toggle theme"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg></button>
@@ -150,6 +152,73 @@
       <button id="btnProcLogsStop" class="danger" title="Stop this process"><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg>stop</button>
     </div>
     <pre id="procLogsOutput" class="proc-logs-output"></pre>
+  </div>
+</dialog>
+
+<!-- Activity & Connection Logs Modal -->
+<dialog id="logsModal" class="modal">
+  <div class="modal-content logs-modal-content">
+    <div class="modal-header">
+      <h3>Activity &amp; Connection Logs</h3>
+      <button class="ghost close-modal" id="btnCloseLogs" type="button" aria-label="Close logs"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="logs-toolbar">
+      <div class="logs-chips" role="tablist" aria-label="Log filter">
+        <button type="button" class="logs-chip is-active" data-log-filter="all">All</button>
+        <button type="button" class="logs-chip" data-log-filter="mcp">MCP</button>
+        <button type="button" class="logs-chip" data-log-filter="oauth">Auth</button>
+        <button type="button" class="logs-chip" data-log-filter="errors">Errors</button>
+      </div>
+      <div class="logs-controls">
+        <input id="logsSearch" class="logs-search" type="search" placeholder="Filter tool, path, IP…" autocomplete="off" spellcheck="false">
+        <label class="proc-follow"><input type="checkbox" id="logsFollow" checked> follow</label>
+        <button type="button" id="btnLogsPause" class="ghost" title="Pause live updates">pause</button>
+        <button type="button" id="btnLogsClear" class="ghost" title="Clear current view">clear</button>
+      </div>
+    </div>
+    <div id="logsList" class="logs-list" role="log" aria-live="polite">
+      <div class="logs-empty">No log entries yet.</div>
+    </div>
+  </div>
+</dialog>
+
+<!-- Code Changes & Diff History Modal -->
+<dialog id="changesModal" class="modal">
+  <div class="modal-content changes-modal-content">
+    <div class="modal-header">
+      <h3>Code Changes &amp; Diff History</h3>
+      <button class="ghost close-modal" id="btnCloseChanges" type="button" aria-label="Close changes"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="changes-toolbar">
+      <div class="logs-chips" role="tablist" aria-label="Change filter">
+        <button type="button" class="changes-chip is-active" data-change-filter="all">All</button>
+        <button type="button" class="changes-chip" data-change-filter="edit">Edit</button>
+        <button type="button" class="changes-chip" data-change-filter="create">Create</button>
+        <button type="button" class="changes-chip" data-change-filter="delete">Delete</button>
+      </div>
+      <div class="changes-controls">
+        <button type="button" id="btnChangesRefresh" class="ghost" title="Refresh history">refresh</button>
+        <button type="button" id="btnChangesClear" class="ghost" title="Clear change history">clear</button>
+      </div>
+    </div>
+    <div class="changes-split" id="changesSplit">
+      <div class="changes-timeline" id="changesTimeline" role="list">
+        <div class="logs-empty">No code changes recorded yet.</div>
+      </div>
+      <div class="changes-detail" id="changesDetail">
+        <div class="changes-detail-bar">
+          <button type="button" id="btnChangesBack" class="ghost changes-back-btn">← Back</button>
+          <span class="changes-detail-title" id="changesDetailTitle">Select a change</span>
+          <div class="changes-detail-actions">
+            <button type="button" id="btnChangesOpen" class="ghost hidden">Open file</button>
+            <button type="button" id="btnChangesCopy" class="ghost hidden">Copy diff</button>
+          </div>
+        </div>
+        <div class="changes-diff-view" id="changesDiffView">
+          <div class="logs-empty">Select a change from the timeline to inspect its diff.</div>
+        </div>
+      </div>
+    </div>
   </div>
 </dialog>
 

@@ -70,6 +70,8 @@ import {
   loadWorkspaces,
   bindWorkspaceListeners,
 } from "./workspaces.js";
+import { bindLogsListeners, closeLogsStream } from "./logs.js";
+import { bindChanges, notifyWorkspaceChangeEvent } from "./changes.js";
 import { bindUIDialog, uiAlert } from "./dialog.js";
 
 // Wire cross-module callbacks once before any listener or init code runs.
@@ -188,6 +190,7 @@ function handleWorkspaceEvent(ev) {
       checkActiveFileAfterEvent("modified", ev.path);
     }
   }
+  notifyWorkspaceChangeEvent(ev);
   scheduleTreeRefresh();
 }
 
@@ -324,6 +327,8 @@ bindEditorListeners();
 bindToolsListeners();
 bindProcessListeners();
 bindWorkspaceListeners();
+bindLogsListeners();
+bindChanges();
 
 $("btnSidebar").addEventListener("click", toggleSidebar);
 $("sidebarBackdrop").addEventListener("click", () => setSidebarCollapsed(true, false));
@@ -373,6 +378,7 @@ document.querySelectorAll("dialog.modal").forEach((dialog) => {
 
 window.addEventListener("beforeunload", (ev) => {
   if (eventSource) eventSource.close();
+  closeLogsStream();
   if (state.dirty) {
     ev.preventDefault();
     ev.returnValue = "";
