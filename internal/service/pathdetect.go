@@ -156,10 +156,6 @@ func candidateToolDirs(home, goRoot, goPath, goos string) []string {
 	return dirs
 }
 
-func dirHasRunnerTool(dir string) bool {
-	return dirHasRunnerToolForGOOS(dir, runtime.GOOS)
-}
-
 func dirHasRunnerToolForGOOS(dir, goos string) bool {
 	info, err := os.Stat(dir)
 	if err != nil || !info.IsDir() {
