@@ -104,8 +104,10 @@ export function updateUI() {
   editor.disabled = !hasFile;
   $("currentPath").textContent = state.currentPath || "no file selected";
   const badge = $("saveState");
-  badge.textContent = state.dirty ? "unsaved" : "saved";
+  const showBadge = hasFile && state.dirty;
+  badge.textContent = "unsaved";
   badge.classList.toggle("dirty", state.dirty);
+  badge.classList.toggle("hidden", !showBadge);
   document.title = (state.dirty ? "● " : "") + (state.currentPath || "NgodingMCP");
   syncCurrentTab();
   ctx.updateLineNumbers();
