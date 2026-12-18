@@ -44,13 +44,27 @@ func activityMiddleware(logger *slog.Logger, namespace string) mcp.Middleware {
 			res, err := next(ctx, method, req)
 
 			name, target := "unknown", ""
+			var rawArgs json.RawMessage
 			if r, ok := req.(*mcp.CallToolRequest); ok && r.Params != nil {
 				name = mayamcpapi.SanitizeTarget(r.Params.Name)
-				target = activityTarget(r.Params.Arguments)
+				rawArgs = r.Params.Arguments
+				target = activityTarget(rawArgs)
 			}
 			ok, detail := activityOutcomeWith(res, err, namespace)
 			line := ActivityLine(name, target, ok, detail, time.Since(started))
-			attrs := []any{}
+			attrs := []any{
+				"tool", name,
+				"ok", ok,
+			}
+			if target != "" {
+				attrs = append(attrs, "target", target)
+			}
+			if detail != "" {
+				attrs = append(attrs, "detail", detail)
+			}
+			if summary := activityArgsSummary(rawArgs); len(summary) > 0 {
+				attrs = append(attrs, "args", summary)
+			}
 			if size, measured := mayamcpapi.MeasureActivity(res); measured {
 				line += size.Suffix(true)
 				attrs = append(attrs,
@@ -175,6 +189,44 @@ func activityTarget(raw json.RawMessage) string {
 		target = fmt.Sprintf("%q", str("pattern"))
 	}
 	return mayamcpapi.SanitizeTarget(target)
+}
+
+// activityArgsSummary extracts a small map of strictly non-sensitive
+// arguments so the Logs view can show what a tool call was doing (e.g. line
+// range, glob filter, branch) without leaking file contents or secrets.
+func activityArgsSummary(raw json.RawMessage) map[string]any {
+	if len(raw) == 0 {
+		return nil
+	}
+	var args map[string]any
+	if json.Unmarshal(raw, &args) != nil {
+		return nil
+	}
+	out := make(map[string]any)
+	for _, k := range []string{
+		"offset", "limit", "from", "to", "line",
+		"depth", "max_entries", "max_results", "max_files",
+		"glob", "branch", "remote", "remote_branch",
+		"dry_run", "recursive", "all", "staged", "stat", "full",
+		"replace_all", "ff_only", "switch", "body", "tail_lines",
+	} {
+		v, ok := args[k]
+		if !ok || v == nil {
+			continue
+		}
+		if s, isStr := v.(string); isStr {
+			if s == "" {
+				continue
+			}
+			out[k] = mayamcpapi.SanitizeTarget(s)
+		} else {
+			out[k] = v
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // urlHost returns only the host of raw, or "?" when it does not parse.
