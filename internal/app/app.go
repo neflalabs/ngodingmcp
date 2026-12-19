@@ -21,7 +21,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"ngodingmcp/internal/auth"
-	"ngodingmcp/internal/changehistory"
 	"ngodingmcp/internal/oauth"
 	"ngodingmcp/internal/procman"
 	"ngodingmcp/internal/webui"
@@ -83,8 +82,11 @@ type Server struct {
 	generated bool
 	version   string
 	cfg       Config
-	procs     *procman.Manager
-	download  bool
+	procs       *procman.Manager
+	pool        *workspacePool
+	sessions    *sessionRegistry
+	sweepCancel context.CancelFunc
+	download    bool
 	tools     int
 	http      *http.Server
 	listener  net.Listener
@@ -131,13 +133,6 @@ func New(cfg Config) (*Server, error) {
 	if name, changed := wsManager.restoreSaved(wsManager.store.Load().Workspaces); changed {
 		logger.Info("restored saved workspace settings", "name", name)
 	}
-	if histPath, err := changehistory.DefaultHistoryPath(ws.Root()); err == nil {
-		if chBuf, err := changehistory.New(changehistory.Options{Path: histPath}); err == nil {
-			ws.SetChangeHistory(chBuf)
-		} else {
-			logger.Warn("change history disabled: load failed", "err", err)
-		}
-	}
 	ui.SetWorkspaces(wsManager)
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(
@@ -176,7 +171,15 @@ func New(cfg Config) (*Server, error) {
 	if oauthServer != nil {
 		oauthServer.RegisterRoutes(mux)
 	}
-	mux.Handle("/mcp", mcpAuth(mcpHandler))
+	mcpDeleteHook := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete && wsManager.sessions != nil {
+			if sid := strings.TrimSpace(r.Header.Get("Mcp-Session-Id")); sid != "" {
+				wsManager.sessions.delete(sid)
+			}
+		}
+		mcpHandler.ServeHTTP(w, r)
+	})
+	mux.Handle("/mcp", mcpAuth(mcpDeleteHook))
 	mux.Handle("/api/", authn.API(http.StripPrefix("/api", ui.API())))
 	mux.Handle("GET /{$}", authn.Page(http.HandlerFunc(ui.Index)))
 
@@ -187,6 +190,8 @@ func New(cfg Config) (*Server, error) {
 		version:   cfg.Version,
 		cfg:       cfg,
 		procs:     core.Processes,
+		pool:      wsManager.pool,
+		sessions:  wsManager.sessions,
 		download:  core.Downloader != nil,
 		tools:     core.ToolCount,
 		logger:    logger,
@@ -225,6 +230,11 @@ func (s *Server) Start() error {
 		return err
 	}
 	s.listener = ln
+	if s.sessions != nil || s.pool != nil {
+		sweepCtx, cancel := context.WithCancel(context.Background())
+		s.sweepCancel = cancel
+		go s.runSweeper(sweepCtx)
+	}
 	go func() {
 		// http.ErrServerClosed means Shutdown() was called: clean stop.
 		// Any other error (including the listener being closed from
@@ -245,9 +255,42 @@ func (s *Server) Start() error {
 // signal and treat a value as a reason to exit with status 1.
 func (s *Server) Err() <-chan error { return s.serveErr }
 
+// runSweeper periodically removes idle MCP sessions and unused workspace pool
+// entries. It exits cleanly when ctx is canceled during Shutdown.
+func (s *Server) runSweeper(ctx context.Context) {
+	ticker := time.NewTicker(defaultSweepEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if s.sessions != nil {
+				if n := s.sessions.sweepIdle(defaultSessionTTL); n > 0 {
+					s.logger.Info("swept idle MCP sessions", "count", n)
+				}
+			}
+			if s.pool != nil {
+				var hasSession func(string) bool
+				if s.sessions != nil {
+					hasSession = s.sessions.hasRoot
+				}
+				if n := s.pool.sweepIdle(defaultPoolTTL, hasSession, s.ws.Root()); n > 0 {
+					s.logger.Info("evicted idle workspace pool entries", "count", n)
+				}
+			}
+		}
+	}
+}
+
 // Shutdown gracefully stops the server and every background process it owns.
 func (s *Server) Shutdown(ctx context.Context) error {
-	if s.procs != nil {
+	if s.sweepCancel != nil {
+		s.sweepCancel()
+	}
+	if s.pool != nil {
+		s.pool.shutdown(ctx)
+	} else if s.procs != nil {
 		_ = s.procs.Shutdown(ctx)
 	}
 	return s.http.Shutdown(ctx)

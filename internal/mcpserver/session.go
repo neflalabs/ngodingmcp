@@ -1,0 +1,143 @@
+package mcpserver
+
+import (
+	"context"
+	"strings"
+	"sync"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"ngodingmcp/internal/procman"
+	"ngodingmcp/internal/runner"
+)
+
+type sessionIDKey struct{}
+type sessionCtxKey struct{}
+
+// SessionContext holds the resolved workspace runtime for one MCP session.
+type SessionContext struct {
+	ID        string
+	Name      string
+	Workspace Workspace
+	Runner    *runner.Runner
+	Processes *procman.Manager
+	WriteMu   *sync.Mutex
+}
+
+// SessionResolver maps an MCP session ID to its active workspace runtime.
+type SessionResolver interface {
+	ResolveSession(id string) (SessionContext, bool)
+}
+
+// WithSessionID stores the MCP session identifier in ctx.
+func WithSessionID(ctx context.Context, id string) context.Context {
+	if id == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, sessionIDKey{}, id)
+}
+
+// SessionIDFromContext returns the MCP session ID previously attached to ctx,
+// or an empty string when absent.
+func SessionIDFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	id, _ := ctx.Value(sessionIDKey{}).(string)
+	return id
+}
+
+// WithSessionContext stores the resolved session runtime in ctx.
+func WithSessionContext(ctx context.Context, sc *SessionContext) context.Context {
+	if sc == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, sessionCtxKey{}, sc)
+}
+
+// SessionContextFromContext returns the resolved session runtime from ctx, or nil.
+func SessionContextFromContext(ctx context.Context) *SessionContext {
+	if ctx == nil {
+		return nil
+	}
+	sc, _ := ctx.Value(sessionCtxKey{}).(*SessionContext)
+	return sc
+}
+
+// resolveWorkspace returns the session's active workspace when present in ctx,
+// falling back to the default workspace.
+func resolveWorkspace(ctx context.Context, fallback Workspace) Workspace {
+	if sc := SessionContextFromContext(ctx); sc != nil && sc.Workspace != nil {
+		return sc.Workspace
+	}
+	return fallback
+}
+
+// resolveRunner returns the session's active command runner when present in ctx.
+func resolveRunner(ctx context.Context, fallback *runner.Runner) *runner.Runner {
+	if sc := SessionContextFromContext(ctx); sc != nil && sc.Runner != nil {
+		return sc.Runner
+	}
+	return fallback
+}
+
+// resolveProcesses returns the session's active process manager when present in ctx.
+func resolveProcesses(ctx context.Context, fallback *procman.Manager) *procman.Manager {
+	if sc := SessionContextFromContext(ctx); sc != nil && sc.Processes != nil {
+		return sc.Processes
+	}
+	return fallback
+}
+
+// lockWrite serializes file mutations, download_file, and Git write operations
+// for the session's workspace pool entry. It returns a no-op unlock function
+// when no WriteMu is attached to ctx.
+func lockWrite(ctx context.Context) func() {
+	sc := SessionContextFromContext(ctx)
+	if sc == nil || sc.WriteMu == nil {
+		return func() {}
+	}
+	sc.WriteMu.Lock()
+	return sc.WriteMu.Unlock
+}
+
+// SessionIDFromRequest extracts the Mcp-Session-Id from req when available.
+func SessionIDFromRequest(req mcp.Request) string {
+	if req == nil {
+		return ""
+	}
+	sess := req.GetSession()
+	if sess == nil {
+		return ""
+	}
+	return strings.TrimSpace(sess.ID())
+}
+
+// ShortSessionID returns a compact identifier suitable for logs and UI badges.
+func ShortSessionID(id string) string {
+	id = strings.TrimSpace(id)
+	if len(id) <= 8 {
+		return id
+	}
+	return id[:8]
+}
+
+// SessionMiddleware attaches the Mcp-Session-Id and resolved SessionContext
+// to the request context before downstream middleware, resources, and tools run.
+func SessionMiddleware(resolver SessionResolver) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			sid := SessionIDFromRequest(req)
+			if sid != "" {
+				ctx = WithSessionID(ctx, sid)
+			}
+			if resolver != nil {
+				if sc, ok := resolver.ResolveSession(sid); ok {
+					sc.ID = sid
+					ctx = WithSessionContext(ctx, &sc)
+				}
+			}
+			return next(ctx, method, req)
+		}
+	}
+}

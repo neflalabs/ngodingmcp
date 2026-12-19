@@ -23,8 +23,8 @@ func addResources(s *mcp.Server, ws Workspace, uri string) {
 		Title:       "Project guide (AGENTS.md)",
 		Description: "Project structure, conventions and test commands from AGENTS.md at the workspace root.",
 		MIMEType:    "text/markdown",
-	}, func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-		res, err := ws.ReadFile("AGENTS.md", 0, 0)
+	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		res, err := resolveWorkspace(ctx, ws).ReadFile("AGENTS.md", 0, 0)
 		if err != nil {
 			return nil, mcp.ResourceNotFoundError(req.Params.URI)
 		}

@@ -13,16 +13,17 @@ func safeErrorMiddleware(ws Workspace) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			res, err := next(ctx, method, req)
+			activeWS := resolveWorkspace(ctx, ws)
 			if err != nil {
 				// The SDK may surface err's message to the client (as a
 				// protocol error or an IsError result); scrub host paths
 				// here instead of gambling on which it does.
-				err = ws.SafeError(err)
+				err = activeWS.SafeError(err)
 			}
 			if r, ok := res.(*mcp.CallToolResult); ok && r != nil && r.IsError {
 				for _, c := range r.Content {
 					if tc, ok := c.(*mcp.TextContent); ok {
-						tc.Text = ws.ScrubPaths(tc.Text)
+						tc.Text = activeWS.ScrubPaths(tc.Text)
 					}
 				}
 			}
@@ -40,12 +41,15 @@ func holdWorkspaceMiddleware(ws Workspace) mcp.Middleware {
 			if method != "tools/call" {
 				return next(ctx, method, req)
 			}
-			// switch_workspace acquires the exclusive workspace gate itself;
-			// holding the read lock here would deadlock until ErrBusy.
-			if r, ok := req.(*mcp.CallToolRequest); ok && r.Params != nil && r.Params.Name == switchWorkspaceToolName {
+			// switch_workspace and list_workspaces only touch the session
+			// registry and saved config; holding the workspace lock here can
+			// deadlock during switches.
+			if r, ok := req.(*mcp.CallToolRequest); ok && r.Params != nil &&
+				(r.Params.Name == switchWorkspaceToolName || r.Params.Name == "list_workspaces") {
 				return next(ctx, method, req)
 			}
-			release := ws.Hold()
+			activeWS := resolveWorkspace(ctx, ws)
+			release := activeWS.Hold()
 			defer release()
 			return next(ctx, method, req)
 		}

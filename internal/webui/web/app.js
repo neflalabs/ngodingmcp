@@ -156,6 +156,7 @@ function handleWorkspaceEvent(ev) {
     remapExpandedDirs(ev.from, ev.path);
     remapTabPaths(ev.from, ev.path);
     if (state.currentPath === ev.path) setStatus("renamed externally to " + ev.path);
+    notifyWorkspaceChangeEvent(ev);
     scheduleTreeRefresh();
     return;
   }
@@ -179,6 +180,7 @@ function handleWorkspaceEvent(ev) {
       dropTabs(ev.path, true);
       if (deletedCurrent) setStatus(`"${removed}" was deleted externally`);
     }
+    notifyWorkspaceChangeEvent(ev);
     scheduleTreeRefresh();
     return;
   }

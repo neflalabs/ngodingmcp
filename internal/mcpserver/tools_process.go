@@ -53,12 +53,13 @@ func addStartProcess(s *mcp.Server, mgr *procman.Manager) {
 	addUntypedTool(s, &mcp.Tool{
 		Name:        "start_process",
 		Description: desc,
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in startProcessArgs) (*mcp.CallToolResult, startProcessOut, error) {
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in startProcessArgs) (*mcp.CallToolResult, startProcessOut, error) {
+		activeMgr := resolveProcesses(ctx, mgr)
 		argv := append(strings.Fields(in.Command), in.Args...)
 		if len(argv) == 0 {
 			return nil, startProcessOut{}, runner.ErrEmptyCommand
 		}
-		info, err := mgr.StartWithOptions(procman.StartOptions{
+		info, err := activeMgr.StartWithOptions(procman.StartOptions{
 			Name:         in.Name,
 			Argv:         argv,
 			Dir:          in.Cwd,
@@ -69,7 +70,7 @@ func addStartProcess(s *mcp.Server, mgr *procman.Manager) {
 		})
 		if err != nil {
 			if errors.Is(err, procman.ErrNotReady) && info.Name != "" {
-				_, logs, _ := mgr.Logs(info.Name, 20, 0)
+				_, logs, _ := activeMgr.Logs(info.Name, 20, 0)
 				if tail := formatLogLines(logs, true); tail != "" {
 					return nil, startProcessOut{}, fmt.Errorf("%w\nrecent output:\n%s\nprocess %q is still running; use stop_process to end it", err, tail, info.Name)
 				}
@@ -99,8 +100,8 @@ func addListProcesses(s *mcp.Server, mgr *procman.Manager) {
 		Name:        "list_processes",
 		Description: "List this session's background processes: status, readiness, PID, exit code, runtime.",
 		Annotations: readOnly(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, _ listProcessesArgs) (*mcp.CallToolResult, listProcessesOut, error) {
-		procs := mgr.List()
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ listProcessesArgs) (*mcp.CallToolResult, listProcessesOut, error) {
+		procs := resolveProcesses(ctx, mgr).List()
 		var b strings.Builder
 		if len(procs) == 0 {
 			b.WriteString("no processes\n")
@@ -142,8 +143,8 @@ func addProcessLogs(s *mcp.Server, mgr *procman.Manager) {
 		Name:        "process_logs",
 		Description: "Read process output: after_seq = the last nextSeq for new lines only, else the last tail_lines.",
 		Annotations: readOnly(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in processLogsArgs) (*mcp.CallToolResult, processLogsOut, error) {
-		info, logs, err := mgr.Logs(in.Name, in.TailLines, in.AfterSeq)
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in processLogsArgs) (*mcp.CallToolResult, processLogsOut, error) {
+		info, logs, err := resolveProcesses(ctx, mgr).Logs(in.Name, in.TailLines, in.AfterSeq)
 		if err != nil {
 			return nil, processLogsOut{}, err
 		}
@@ -188,9 +189,9 @@ func addStopProcess(s *mcp.Server, mgr *procman.Manager) {
 		Name:        "stop_process",
 		Description: "Stop a background process and its children (SIGTERM, then SIGKILL after the grace period).",
 		Annotations: destructive(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in stopProcessArgs) (*mcp.CallToolResult, stopProcessOut, error) {
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in stopProcessArgs) (*mcp.CallToolResult, stopProcessOut, error) {
 		wait := in.Wait == nil || *in.Wait
-		info, err := mgr.Stop(in.Name, seconds(in.TimeoutSeconds), wait)
+		info, err := resolveProcesses(ctx, mgr).Stop(in.Name, seconds(in.TimeoutSeconds), wait)
 		if err != nil {
 			return nil, stopProcessOut{}, err
 		}
@@ -213,8 +214,8 @@ func addRestartProcess(s *mcp.Server, mgr *procman.Manager) {
 	addUntypedTool(s, &mcp.Tool{
 		Name:        "restart_process",
 		Description: "Restart a background process with the same command, cwd and env.",
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in restartProcessArgs) (*mcp.CallToolResult, restartProcessOut, error) {
-		info, err := mgr.Restart(in.Name, seconds(in.TimeoutSeconds))
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in restartProcessArgs) (*mcp.CallToolResult, restartProcessOut, error) {
+		info, err := resolveProcesses(ctx, mgr).Restart(in.Name, seconds(in.TimeoutSeconds))
 		if err != nil {
 			return nil, restartProcessOut{}, err
 		}
@@ -238,7 +239,7 @@ func addStopAllProcesses(s *mcp.Server, mgr *procman.Manager) {
 		Description: "Stop every background process.",
 		Annotations: destructive(),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in stopAllProcessesArgs) (*mcp.CallToolResult, stopAllProcessesOut, error) {
-		procs := mgr.StopAll(ctx, seconds(in.TimeoutSeconds))
+		procs := resolveProcesses(ctx, mgr).StopAll(ctx, seconds(in.TimeoutSeconds))
 		running := 0
 		for _, p := range procs {
 			if p.Running {

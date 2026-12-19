@@ -34,7 +34,7 @@ type WorkspaceSwitchResult struct {
 // WorkspaceSwitcher lists and switches saved workspaces. Implementations must
 // only accept names already saved in config and must never expose host paths.
 type WorkspaceSwitcher interface {
-	ListWorkspaces() (WorkspaceListResult, error)
+	ListWorkspaces(ctx context.Context) (WorkspaceListResult, error)
 	SwitchWorkspace(ctx context.Context, name string, stopProcesses bool) (WorkspaceSwitchResult, error)
 }
 
@@ -49,10 +49,13 @@ type listWorkspacesArgs struct{}
 func addListWorkspaces(s *mcp.Server, switcher WorkspaceSwitcher) {
 	addTextTool(s, &mcp.Tool{
 		Name:        "list_workspaces",
-		Description: "List saved workspaces (name, active status, missing status) and any running background processes. Host paths are not exposed.",
+		Description: "List saved workspaces (name, active status for this session, missing status) and any running background processes. Host paths are not exposed.",
 		Annotations: readOnly(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, _ listWorkspacesArgs) (*mcp.CallToolResult, any, error) {
-		res, err := switcher.ListWorkspaces()
+	}, func(ctx context.Context, req *mcp.CallToolRequest, _ listWorkspacesArgs) (*mcp.CallToolResult, any, error) {
+		if sid := SessionIDFromRequest(req); sid != "" {
+			ctx = WithSessionID(ctx, sid)
+		}
+		res, err := switcher.ListWorkspaces(ctx)
 		if err != nil {
 			return nil, nil, errors.New("cannot list saved workspaces")
 		}
@@ -87,17 +90,21 @@ func addListWorkspaces(s *mcp.Server, switcher WorkspaceSwitcher) {
 
 type switchWorkspaceArgs struct {
 	Name          string `json:"name" jsonschema:"exact name of a saved workspace from list_workspaces"`
-	StopProcesses bool   `json:"stop_processes,omitempty" jsonschema:"stop running background processes before switching (default false)"`
+	StopProcesses bool   `json:"stop_processes,omitempty" jsonschema:"kept for compatibility; in multi-client mode processes in the previous workspace stay running"`
 }
 
 func addSwitchWorkspace(s *mcp.Server, switcher WorkspaceSwitcher) {
 	addTextTool(s, &mcp.Tool{
 		Name:        switchWorkspaceToolName,
-		Description: "Switch the active workspace to another saved workspace by name. Refuses to switch while background processes are running unless stop_processes is true.",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in switchWorkspaceArgs) (*mcp.CallToolResult, any, error) {
+		Description: "Switch this session's active workspace to another saved workspace by name. Background processes in the previous workspace continue running.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in switchWorkspaceArgs) (*mcp.CallToolResult, any, error) {
 		name := strings.TrimSpace(in.Name)
 		if name == "" {
 			return nil, nil, errors.New("workspace name must not be empty; call list_workspaces")
+		}
+		sid := SessionIDFromRequest(req)
+		if sid != "" {
+			ctx = WithSessionID(ctx, sid)
 		}
 		res, err := switcher.SwitchWorkspace(ctx, name, in.StopProcesses)
 		if err != nil {

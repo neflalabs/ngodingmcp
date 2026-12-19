@@ -50,6 +50,14 @@ type WorkspaceDefaults struct {
 	MaxFileBytes   int64 `json:"maxFileBytes"`
 }
 
+// ActiveSessionItem is a read-only summary of an active MCP client session.
+type ActiveSessionItem struct {
+	ShortID  string `json:"shortId"`
+	Name     string `json:"name"`
+	Root     string `json:"root"`
+	LastSeen string `json:"lastSeen"`
+}
+
 // WorkspaceList is the selector state.
 type WorkspaceList struct {
 	// ActiveRoot is the folder in use now; ActiveName is its saved name, or
@@ -62,6 +70,8 @@ type WorkspaceList struct {
 	Workspaces []WorkspaceItem   `json:"workspaces"`
 	// RunningProcesses names the background processes a switch would stop.
 	RunningProcesses []string `json:"runningProcesses"`
+	// ActiveSessions lists active MCP client sessions and their workspaces.
+	ActiveSessions []ActiveSessionItem `json:"activeSessions"`
 }
 
 // SwitchResult reports a completed switch.

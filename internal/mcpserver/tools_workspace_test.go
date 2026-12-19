@@ -20,7 +20,7 @@ type fakeWorkspaceSwitcher struct {
 	running []string
 }
 
-func (f *fakeWorkspaceSwitcher) ListWorkspaces() (mcpserver.WorkspaceListResult, error) {
+func (f *fakeWorkspaceSwitcher) ListWorkspaces(context.Context) (mcpserver.WorkspaceListResult, error) {
 	items := []mcpserver.WorkspaceSummary{
 		{Name: "alpha", Active: f.active == "alpha"},
 		{Name: "beta", Active: f.active == "beta"},

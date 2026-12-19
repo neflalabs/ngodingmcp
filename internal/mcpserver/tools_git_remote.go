@@ -111,9 +111,10 @@ func addGitRemoteTool(s *mcp.Server, g *gitwrite.Git) {
 		Description: "List, add, set_url or remove remotes; https/ssh only, no credentials.",
 		Annotations: destructive(),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitRemoteArgs) (*mcp.CallToolResult, gitRemoteOut, error) {
+		active := sessionGitWrite(ctx, g)
 		switch strings.ToLower(strings.TrimSpace(in.Action)) {
 		case "", "list":
-			list, err := g.Remotes(ctx)
+			list, err := active.Remotes(ctx)
 			if err != nil {
 				return nil, gitRemoteOut{}, err
 			}
@@ -131,13 +132,19 @@ func addGitRemoteTool(s *mcp.Server, g *gitwrite.Git) {
 			msg := fmt.Sprintf("%d remote(s)", len(list))
 			return textResult(b.String()), gitRemoteOut{Message: msg, Remotes: list}, nil
 		case "add":
-			msg, err := g.AddRemote(ctx, in.Name, in.URL)
+			unlock := lockWrite(ctx)
+			defer unlock()
+			msg, err := active.AddRemote(ctx, in.Name, in.URL)
 			return remoteMessage(msg, err)
 		case "set_url", "set-url":
-			msg, err := g.SetRemoteURL(ctx, in.Name, in.URL)
+			unlock := lockWrite(ctx)
+			defer unlock()
+			msg, err := active.SetRemoteURL(ctx, in.Name, in.URL)
 			return remoteMessage(msg, err)
 		case "remove", "rm":
-			msg, err := g.RemoveRemote(ctx, in.Name)
+			unlock := lockWrite(ctx)
+			defer unlock()
+			msg, err := active.RemoveRemote(ctx, in.Name)
 			return remoteMessage(msg, err)
 		default:
 			return nil, gitRemoteOut{}, fmt.Errorf("unknown action %q; use list, add, set_url or remove", in.Action)
@@ -153,7 +160,9 @@ func addGitFetchTool(s *mcp.Server, g *gitwrite.Git) {
 			"Local branches and files are unchanged.",
 		Annotations: network(additiveIdempotent()),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitFetchArgs) (*mcp.CallToolResult, gitwrite.FetchResult, error) {
-		res, err := g.Fetch(ctx, gitwrite.FetchOptions{Remote: in.Remote, Prune: in.Prune})
+		unlock := lockWrite(ctx)
+		defer unlock()
+		res, err := sessionGitWrite(ctx, g).Fetch(ctx, gitwrite.FetchOptions{Remote: in.Remote, Prune: in.Prune})
 		if err != nil {
 			return nil, gitwrite.FetchResult{}, err
 		}
@@ -171,7 +180,9 @@ func addGitPullTool(s *mcp.Server, g *gitwrite.Git) {
 		Description: "Fetch and fast-forward the current branch; diverged is refused (use git_merge).",
 		Annotations: network(additive()),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitPullArgs) (*mcp.CallToolResult, gitwrite.PullResult, error) {
-		res, err := g.Pull(ctx, gitwrite.PullOptions{Remote: in.Remote, Branch: in.Branch})
+		unlock := lockWrite(ctx)
+		defer unlock()
+		res, err := sessionGitWrite(ctx, g).Pull(ctx, gitwrite.PullOptions{Remote: in.Remote, Branch: in.Branch})
 		if err != nil {
 			return nil, gitwrite.PullResult{}, err
 		}
@@ -202,7 +213,9 @@ func addGitPushTool(s *mcp.Server, g *gitwrite.Git) {
 		Description: "Push one local branch (default current) to a remote; never force, delete or push tags.",
 		Annotations: network(additive()),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitPushArgs) (*mcp.CallToolResult, gitwrite.PushResult, error) {
-		res, err := g.Push(ctx, gitwrite.PushOptions{Remote: in.Remote, Branch: in.Branch, RemoteBranch: in.RemoteBranch, SetUpstream: in.SetUpstream})
+		unlock := lockWrite(ctx)
+		defer unlock()
+		res, err := sessionGitWrite(ctx, g).Push(ctx, gitwrite.PushOptions{Remote: in.Remote, Branch: in.Branch, RemoteBranch: in.RemoteBranch, SetUpstream: in.SetUpstream})
 		if err != nil {
 			return nil, gitwrite.PushResult{}, err
 		}
@@ -224,7 +237,9 @@ func addGitMergeTool(s *mcp.Server, g *gitwrite.Git) {
 		Description: "Merge a branch, origin/<branch> or commit; needs a clean tree; conflicts abort and list files.",
 		Annotations: additive(),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitMergeArgs) (*mcp.CallToolResult, gitwrite.MergeResult, error) {
-		res, err := g.Merge(ctx, gitwrite.MergeOptions{Ref: in.Ref, FFOnly: in.FFOnly, Message: in.Message})
+		unlock := lockWrite(ctx)
+		defer unlock()
+		res, err := sessionGitWrite(ctx, g).Merge(ctx, gitwrite.MergeOptions{Ref: in.Ref, FFOnly: in.FFOnly, Message: in.Message})
 		if err != nil {
 			var conflict *gitwrite.MergeConflictError
 			if errors.As(err, &conflict) {
@@ -254,7 +269,9 @@ func addGitHubRepoTool(s *mcp.Server, g *gitwrite.Git) {
 		Description: "Create an empty GitHub repo with gh and add it as remote origin; private by default; nothing is pushed.",
 		Annotations: network(additive()),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitHubCreateRepoArgs) (*mcp.CallToolResult, gitwrite.GitHubRepoResult, error) {
-		res, err := g.CreateGitHubRepo(ctx, gitwrite.GitHubRepoOptions{
+		unlock := lockWrite(ctx)
+		defer unlock()
+		res, err := sessionGitWrite(ctx, g).CreateGitHubRepo(ctx, gitwrite.GitHubRepoOptions{
 			Name: in.Name, Owner: in.Owner, Visibility: in.Visibility, Description: in.Description,
 			Remote: in.Remote, SkipRemote: in.SkipRemote,
 		})
@@ -273,7 +290,7 @@ func addGitHubRunsTool(s *mcp.Server, g *gitwrite.Git) {
 		Description: "List recent GitHub Actions runs via gh.",
 		Annotations: network(readOnly()),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitHubRunsArgs) (*mcp.CallToolResult, gitwrite.GitHubRunsResult, error) {
-		res, err := g.ListGitHubRuns(ctx, gitwrite.GitHubRunsOptions{
+		res, err := sessionGitWrite(ctx, g).ListGitHubRuns(ctx, gitwrite.GitHubRunsOptions{
 			Workflow: in.Workflow, Branch: in.Branch, Status: in.Status, Limit: in.Limit,
 		})
 		if err != nil {
@@ -302,7 +319,7 @@ func addGitHubRunViewTool(s *mcp.Server, g *gitwrite.Git) {
 		Description: "Inspect an Actions run: jobs, steps, status; failed_logs adds failed step logs.",
 		Annotations: network(readOnly()),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitHubRunViewArgs) (*mcp.CallToolResult, gitwrite.GitHubRunDetail, error) {
-		res, err := g.ViewGitHubRun(ctx, gitwrite.GitHubRunViewOptions{
+		res, err := sessionGitWrite(ctx, g).ViewGitHubRun(ctx, gitwrite.GitHubRunViewOptions{
 			RunID: in.RunID, Workflow: in.Workflow, Branch: in.Branch, FailedLogs: in.FailedLogs,
 		})
 		if err != nil {
@@ -348,7 +365,7 @@ func addGitHubRunRerunTool(s *mcp.Server, g *gitwrite.Git) {
 		Description: "Re-run an Actions run; failed_only only failed jobs.",
 		Annotations: network(additive()),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitHubRunRerunArgs) (*mcp.CallToolResult, gitHubRunRerunOut, error) {
-		msg, err := g.RerunGitHubRun(ctx, in.RunID, in.FailedOnly)
+		msg, err := sessionGitWrite(ctx, g).RerunGitHubRun(ctx, in.RunID, in.FailedOnly)
 		if err != nil {
 			return nil, gitHubRunRerunOut{}, err
 		}

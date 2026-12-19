@@ -104,6 +104,33 @@ export function renderWorkspaces() {
     warn.classList.add("hidden");
   }
 
+  const sessWrap = $("wsSessionsWrap");
+  const sessList = $("wsSessionsList");
+  if (sessWrap && sessList) {
+    sessList.innerHTML = "";
+    const sessions = Array.isArray(d.activeSessions) ? d.activeSessions : [];
+    if (sessions.length > 0) {
+      for (const s of sessions) {
+        const li = document.createElement("li");
+        li.className = "ws-session-item";
+        const idEl = document.createElement("code");
+        idEl.textContent = s.shortId || "—";
+        const target = document.createElement("span");
+        target.textContent = s.name || s.root || "(default)";
+        target.title = s.root || "";
+        const timeEl = document.createElement("span");
+        timeEl.className = "ws-session-time";
+        const dt = s.lastSeen ? new Date(s.lastSeen) : null;
+        timeEl.textContent = dt && !isNaN(dt.getTime()) ? dt.toLocaleTimeString() : (s.lastSeen || "");
+        li.append(idEl, " · ", target, " · ", timeEl);
+        sessList.appendChild(li);
+      }
+      sessWrap.classList.remove("hidden");
+    } else {
+      sessWrap.classList.add("hidden");
+    }
+  }
+
   $("wsDefaults").textContent = "Defaults: " + wsSensitiveLabel(d.defaults.allowSensitive) +
     ", max " + formatBytes(d.defaults.maxFileBytes) + " per file. Empty settings inherit these.";
 }

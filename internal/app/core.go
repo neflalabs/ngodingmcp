@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	mayamcpapi "github.com/neflalabs/mayamcp/api"
 
+	"ngodingmcp/internal/changehistory"
 	"ngodingmcp/internal/config"
 	"ngodingmcp/internal/fetch"
 	"ngodingmcp/internal/logbuf"
@@ -35,6 +36,16 @@ type Core struct {
 	Logger     *slog.Logger
 	LogBuffer  *logbuf.Buffer
 	Disabled   []mcpserver.Module
+}
+
+func attachChangeHistory(ws *workspace.Workspace, logger *slog.Logger) {
+	if histPath, err := changehistory.DefaultHistoryPath(ws.Root()); err == nil {
+		if chBuf, err := changehistory.New(changehistory.Options{Path: histPath}); err == nil {
+			ws.SetChangeHistory(chBuf)
+		} else if logger != nil {
+			logger.Warn("change history disabled: load failed", "err", err)
+		}
+	}
 }
 
 // withDefaults resolves the empty fields shared by New and NewCore.
@@ -74,6 +85,7 @@ func NewCore(cfg Config) (*Core, error) {
 		return nil, err
 	}
 	ws.SetAllowSensitive(cfg.AllowSensitive)
+	attachChangeHistory(ws, logger)
 	if cfg.AllowSensitive {
 		logger.Warn("sensitive-file protection is disabled (--allow-sensitive)")
 	}
@@ -111,6 +123,51 @@ func NewCore(cfg Config) (*Core, error) {
 		})
 	}
 
+	sessions := newSessionRegistry()
+	var pool *workspacePool
+	pool = newWorkspacePool(func(settings workspace.Settings) (*poolEntry, error) {
+		pws, err := workspace.New(settings.Root, settings.MaxRead)
+		if err != nil {
+			return nil, err
+		}
+		pws.SetAllowSensitive(settings.AllowSensitive)
+		attachChangeHistory(pws, logger)
+		var prun *runner.Runner
+		var pprocs *procman.Manager
+		if cfg.AllowRun {
+			allow, exact := cfg.RunAllowlist, cfg.RunExactAllowlist
+			if len(allow) == 0 && len(exact) == 0 {
+				allow, exact = runner.DefaultPolicy()
+			}
+			prun, err = runner.New(runner.Options{
+				Root:           pws.Root(),
+				Allowlist:      allow,
+				ExactAllowlist: exact,
+				Timeout:        cfg.RunTimeout,
+				Restart:        restarter.Schedule,
+			})
+			if err != nil {
+				return nil, err
+			}
+			pprocs, err = procman.New(procman.Options{Root: pws.Root(), Runner: prun})
+			if err != nil {
+				return nil, err
+			}
+		}
+		return &poolEntry{
+			root:   pws.Root(),
+			ws:     pws,
+			runner: prun,
+			procs:  pprocs,
+		}, nil
+	})
+	pool.seed(&poolEntry{
+		root:   ws.Root(),
+		ws:     ws,
+		runner: cmdRunner,
+		procs:  procMgr,
+	})
+
 	wsManager := &workspaceManager{
 		store:    packageConfigStore{},
 		ws:       ws,
@@ -118,6 +175,8 @@ func NewCore(cfg Config) (*Core, error) {
 		procs:    procMgr,
 		defaults: webui.WorkspaceDefaults{AllowSensitive: cfg.AllowSensitive, MaxFileBytes: ws.MaxRead()},
 		logger:   logger,
+		sessions: sessions,
+		pool:     pool,
 	}
 
 	toolOpts := mcpserver.Options{
@@ -148,6 +207,7 @@ func NewCore(cfg Config) (*Core, error) {
 			mcpserver.RegisterResources(s, ws, toolOpts)
 		},
 		Middleware: []mcp.Middleware{
+			mcpserver.SessionMiddleware(wsManager),
 			mcpserver.SafeErrorMiddleware(ws),
 			mcpserver.HoldWorkspaceMiddleware(ws),
 			mcpserver.ActivityMiddleware(logger, namespace),

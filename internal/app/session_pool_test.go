@@ -1,0 +1,183 @@
+package app
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"ngodingmcp/internal/config"
+	"ngodingmcp/internal/mcpserver"
+	"ngodingmcp/internal/webui"
+	"ngodingmcp/internal/workspace"
+)
+
+type memConfigStore struct {
+	cfg config.Config
+}
+
+func (s *memConfigStore) Load() config.Config { return s.cfg }
+func (s *memConfigStore) Update(fn func(*config.Config)) error {
+	fn(&s.cfg)
+	return nil
+}
+
+func TestSessionRegistryAndSweep(t *testing.T) {
+	reg := newSessionRegistry()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	reg.now = func() time.Time { return now }
+
+	reg.set("sess-aaaa-1111", "/repo/a", "alpha")
+	reg.set("sess-bbbb-2222", "/repo/b", "beta")
+
+	if !reg.hasRoot("/repo/a") {
+		t.Fatal("expected hasRoot(/repo/a) = true")
+	}
+	if reg.count() != 2 {
+		t.Fatalf("expected 2 sessions, got %d", reg.count())
+	}
+
+	// Advance clock past TTL for alpha only; touch beta.
+	now = now.Add(90 * time.Minute)
+	reg.touch("sess-bbbb-2222")
+	now = now.Add(60 * time.Minute)
+
+	removed := reg.sweepIdle(2 * time.Hour)
+	if removed != 1 {
+		t.Fatalf("expected 1 swept session, got %d", removed)
+	}
+	if reg.hasRoot("/repo/a") {
+		t.Fatal("expected /repo/a session to be swept")
+	}
+	if !reg.hasRoot("/repo/b") {
+		t.Fatal("expected /repo/b session to remain active")
+	}
+}
+
+func TestWorkspacePoolEvictionRespectsSessionsAndDefault(t *testing.T) {
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	dirA := t.TempDir()
+	dirB := t.TempDir()
+
+	pool := newWorkspacePool(func(settings workspace.Settings) (*poolEntry, error) {
+		ws, err := workspace.New(settings.Root, settings.MaxRead)
+		if err != nil {
+			return nil, err
+		}
+		return &poolEntry{root: ws.Root(), ws: ws}, nil
+	})
+	pool.now = func() time.Time { return now }
+
+	if _, err := pool.getOrCreate(workspace.Settings{Root: dirA, MaxRead: 1024}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.getOrCreate(workspace.Settings{Root: dirB, MaxRead: 1024}); err != nil {
+		t.Fatal(err)
+	}
+
+	now = now.Add(45 * time.Minute)
+	evicted := pool.sweepIdle(30*time.Minute, func(root string) bool {
+		return root == dirB
+	}, dirA)
+	if evicted != 0 {
+		t.Fatalf("expected 0 evicted (dirA is default, dirB has session), got %d", evicted)
+	}
+
+	evicted = pool.sweepIdle(30*time.Minute, func(string) bool { return false }, dirA)
+	if evicted != 1 {
+		t.Fatalf("expected 1 evicted (dirB idle without session), got %d", evicted)
+	}
+}
+
+func TestMultiSessionSwitchIsolationAndProtection(t *testing.T) {
+	dirA := t.TempDir()
+	dirB := t.TempDir()
+	rootA, err := workspace.ResolveRoot(dirA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootB, err := workspace.ResolveRoot(dirB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rootA, "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rootB, "b.txt"), []byte("b"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	wsA, err := workspace.New(rootA, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions := newSessionRegistry()
+	pool := newWorkspacePool(func(settings workspace.Settings) (*poolEntry, error) {
+		w, err := workspace.New(settings.Root, settings.MaxRead)
+		if err != nil {
+			return nil, err
+		}
+		return &poolEntry{root: w.Root(), ws: w}, nil
+	})
+	pool.seed(&poolEntry{root: rootA, ws: wsA})
+
+	store := &memConfigStore{cfg: config.Config{
+		Root: rootA,
+		Workspaces: []config.SavedWorkspace{
+			{Name: "alpha", Path: rootA},
+			{Name: "beta", Path: rootB},
+		},
+	}}
+	mgr := &workspaceManager{
+		store:    store,
+		ws:       wsA,
+		defaults: webui.WorkspaceDefaults{MaxFileBytes: 1 << 20},
+		sessions: sessions,
+		pool:     pool,
+	}
+
+	// Empty session ID must be rejected for switch_workspace.
+	if _, err := mgr.SwitchWorkspace(context.Background(), "beta", false); err == nil {
+		t.Fatal("expected SwitchWorkspace without session ID to fail")
+	}
+
+	ctxA := mcpserver.WithSessionID(context.Background(), "sess-client-a")
+	ctxB := mcpserver.WithSessionID(context.Background(), "sess-client-b")
+
+	if _, err := mgr.SwitchWorkspace(ctxB, "beta", false); err != nil {
+		t.Fatalf("client B switch failed: %v", err)
+	}
+
+	// Global default root must NOT change.
+	if mgr.ws.Root() != rootA {
+		t.Fatalf("expected global root %q to remain unchanged, got %q", rootA, mgr.ws.Root())
+	}
+
+	listA, err := mgr.ListWorkspaces(ctxA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listA.ActiveName != "alpha" {
+		t.Fatalf("expected client A active workspace 'alpha', got %q", listA.ActiveName)
+	}
+
+	listB, err := mgr.ListWorkspaces(ctxB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listB.ActiveName != "beta" {
+		t.Fatalf("expected client B active workspace 'beta', got %q", listB.ActiveName)
+	}
+
+	// Deleting a workspace bound to an active session must be rejected.
+	if _, err := mgr.Delete("beta"); err == nil {
+		t.Fatal("expected Delete(beta) to fail while client B is bound to it")
+	}
+
+	// Changing the folder of a workspace bound to an active session must be rejected.
+	otherDir := t.TempDir()
+	if _, err := mgr.Save("beta", webui.WorkspaceInput{Name: "beta", Path: otherDir}); err == nil {
+		t.Fatal("expected Save(beta) folder change to fail while client B is bound to it")
+	}
+}

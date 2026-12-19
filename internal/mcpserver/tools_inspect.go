@@ -34,8 +34,8 @@ func addWorkspaceStats(s *mcp.Server, ws Workspace) {
 		Name:        "workspace_stats",
 		Description: "Workspace totals: files, lines, bytes, per-extension breakdown, largest and newest files.",
 		Annotations: readOnly(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, _ workspaceStatsArgs) (*mcp.CallToolResult, workspaceStatsOut, error) {
-		stats, err := ws.Stats()
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ workspaceStatsArgs) (*mcp.CallToolResult, workspaceStatsOut, error) {
+		stats, err := resolveWorkspace(ctx, ws).Stats()
 		if err != nil {
 			return nil, workspaceStatsOut{}, err
 		}
@@ -96,8 +96,8 @@ func addValidateSyntax(s *mcp.Server, ws Workspace) {
 		Name:        "validate_syntax",
 		Description: "Check syntax: Go/JSON parse, JS/TS/CSS delimiters; other types return check=none.",
 		Annotations: readOnly(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in validateSyntaxArgs) (*mcp.CallToolResult, validateSyntaxOut, error) {
-		res, err := ws.ValidateSyntax(in.Path)
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in validateSyntaxArgs) (*mcp.CallToolResult, validateSyntaxOut, error) {
+		res, err := resolveWorkspace(ctx, ws).ValidateSyntax(in.Path)
 		if err != nil {
 			return nil, validateSyntaxOut{}, err
 		}
@@ -137,8 +137,8 @@ func addCountTokens(s *mcp.Server, ws Workspace) {
 		Name:        "count_tokens",
 		Description: "Estimate tokens (bytes/4) without returning contents; dependency/cache dirs are skipped.",
 		Annotations: readOnly(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in countTokensArgs) (*mcp.CallToolResult, countTokensOut, error) {
-		items, err := ws.CountTokens(in.Paths)
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in countTokensArgs) (*mcp.CallToolResult, countTokensOut, error) {
+		items, err := resolveWorkspace(ctx, ws).CountTokens(in.Paths)
 		if err != nil {
 			return nil, countTokensOut{}, err
 		}

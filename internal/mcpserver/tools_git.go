@@ -64,13 +64,27 @@ type gitLogArgs struct {
 	Body  bool   `json:"body,omitempty" jsonschema:"include the commit body below the subject"`
 }
 
+func sessionGitRead(ctx context.Context, fallback *gitread.Git) *gitread.Git {
+	if sc := SessionContextFromContext(ctx); sc != nil && sc.Workspace != nil {
+		return gitread.New(sc.Workspace)
+	}
+	return fallback
+}
+
+func sessionGitWrite(ctx context.Context, fallback *gitwrite.Git) *gitwrite.Git {
+	if sc := SessionContextFromContext(ctx); sc != nil && sc.Workspace != nil {
+		return gitwrite.New(sc.Workspace)
+	}
+	return fallback
+}
+
 func addGitReadTools(s *mcp.Server, g *gitread.Git) {
 	addTextTool(s, &mcp.Tool{
 		Name:        "git_status",
 		Description: "`git status --short --branch`; sensitive files are hidden.",
 		Annotations: readOnly(),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ gitStatusArgs) (*mcp.CallToolResult, gitOut, error) {
-		res, err := g.Status(ctx)
+		res, err := sessionGitRead(ctx, g).Status(ctx)
 		return gitResult(res, err, "(clean)")
 	})
 
@@ -84,7 +98,7 @@ func addGitReadTools(s *mcp.Server, g *gitread.Git) {
 		if summaryOnly {
 			stat = true
 		}
-		res, err := g.Diff(ctx, gitread.DiffOptions{Path: in.Path, Staged: in.Staged, Stat: stat, Ref: in.Ref})
+		res, err := sessionGitRead(ctx, g).Diff(ctx, gitread.DiffOptions{Path: in.Path, Staged: in.Staged, Stat: stat, Ref: in.Ref})
 		if summaryOnly {
 			return gitResult(res, err, "(no differences)", "[patch omitted; set full=true or pass path for file contents]")
 		}
@@ -96,7 +110,7 @@ func addGitReadTools(s *mcp.Server, g *gitread.Git) {
 		Description: "Recent commits, one line each (default 10); body=true adds commit bodies. Optionally for one path.",
 		Annotations: readOnly(),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitLogArgs) (*mcp.CallToolResult, gitOut, error) {
-		res, err := g.Log(ctx, gitread.LogOptions{Path: in.Path, Limit: in.Limit, Body: in.Body})
+		res, err := sessionGitRead(ctx, g).Log(ctx, gitread.LogOptions{Path: in.Path, Limit: in.Limit, Body: in.Body})
 		return gitResult(res, err, "(no commits)")
 	})
 }
@@ -188,7 +202,9 @@ func addGitWriteTools(s *mcp.Server, g *gitwrite.Git) {
 		Description: "Create a git repository at the workspace root (branch main unless given).",
 		Annotations: additive(),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitInitArgs) (*mcp.CallToolResult, gitWriteOut, error) {
-		return gitMessageResult(g.Init(ctx, in.Branch))
+		unlock := lockWrite(ctx)
+		defer unlock()
+		return gitMessageResult(sessionGitWrite(ctx, g).Init(ctx, in.Branch))
 	})
 
 	addUntypedTool(s, &mcp.Tool{
@@ -196,7 +212,9 @@ func addGitWriteTools(s *mcp.Server, g *gitwrite.Git) {
 		Description: "Stage paths, or everything with all=true. Ignored files are never staged; sensitive files (.env, keys) are skipped and listed.",
 		Annotations: additiveIdempotent(),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitAddArgs) (*mcp.CallToolResult, gitwrite.AddResult, error) {
-		res, err := g.Add(ctx, gitwrite.AddOptions{Paths: in.Paths, All: in.All})
+		unlock := lockWrite(ctx)
+		defer unlock()
+		res, err := sessionGitWrite(ctx, g).Add(ctx, gitwrite.AddOptions{Paths: in.Paths, All: in.All})
 		if err != nil {
 			return nil, gitwrite.AddResult{}, err
 		}
@@ -223,7 +241,9 @@ func addGitWriteTools(s *mcp.Server, g *gitwrite.Git) {
 		Description: "Unstage paths, or everything with all=true; workspace files are unchanged.",
 		Annotations: additiveIdempotent(),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitUnstageArgs) (*mcp.CallToolResult, gitWriteOut, error) {
-		return gitMessageResult("unstaged; workspace files unchanged", g.Unstage(ctx, in.Paths, in.All))
+		unlock := lockWrite(ctx)
+		defer unlock()
+		return gitMessageResult("unstaged; workspace files unchanged", sessionGitWrite(ctx, g).Unstage(ctx, in.Paths, in.All))
 	})
 
 	addUntypedTool(s, &mcp.Tool{
@@ -231,7 +251,9 @@ func addGitWriteTools(s *mcp.Server, g *gitwrite.Git) {
 		Description: "Commit the staged changes. Never amends, runs hooks or signs; refuses when nothing or a sensitive file is staged.",
 		Annotations: additive(),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitCommitArgs) (*mcp.CallToolResult, gitwrite.CommitResult, error) {
-		res, err := g.Commit(ctx, gitwrite.CommitOptions{Message: in.Message, AuthorName: in.AuthorName, AuthorEmail: in.AuthorEmail})
+		unlock := lockWrite(ctx)
+		defer unlock()
+		res, err := sessionGitWrite(ctx, g).Commit(ctx, gitwrite.CommitOptions{Message: in.Message, AuthorName: in.AuthorName, AuthorEmail: in.AuthorEmail})
 		if err != nil {
 			return nil, gitwrite.CommitResult{}, err
 		}
@@ -248,7 +270,9 @@ func addGitWriteTools(s *mcp.Server, g *gitwrite.Git) {
 		Description: "Create a local branch at HEAD or start, optionally switching to it; never overwrites.",
 		Annotations: additive(),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitCreateBranchArgs) (*mcp.CallToolResult, gitWriteOut, error) {
-		return gitMessageResult(g.CreateBranch(ctx, in.Name, in.Start, in.Switch))
+		unlock := lockWrite(ctx)
+		defer unlock()
+		return gitMessageResult(sessionGitWrite(ctx, g).CreateBranch(ctx, in.Name, in.Start, in.Switch))
 	})
 
 	addUntypedTool(s, &mcp.Tool{
@@ -256,6 +280,8 @@ func addGitWriteTools(s *mcp.Server, g *gitwrite.Git) {
 		Description: "Switch to an existing local branch. No force: git refuses when uncommitted changes would be lost.",
 		Annotations: destructive(),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitSwitchArgs) (*mcp.CallToolResult, gitWriteOut, error) {
-		return gitMessageResult(g.Switch(ctx, in.Name))
+		unlock := lockWrite(ctx)
+		defer unlock()
+		return gitMessageResult(sessionGitWrite(ctx, g).Switch(ctx, in.Name))
 	})
 }

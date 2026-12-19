@@ -42,8 +42,10 @@ func addReplaceText(s *mcp.Server, ws Workspace) {
 		Name:        "replace_text",
 		Description: "Replace an exact substring; it must occur once unless replace_all=true.",
 		Annotations: destructive(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in replaceTextArgs) (*mcp.CallToolResult, replaceTextOut, error) {
-		p, n, err := ws.ReplaceText(in.Path, in.Old, in.New, in.ReplaceAll)
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in replaceTextArgs) (*mcp.CallToolResult, replaceTextOut, error) {
+		unlock := lockWrite(ctx)
+		defer unlock()
+		p, n, err := resolveWorkspace(ctx, ws).ReplaceText(in.Path, in.Old, in.New, in.ReplaceAll)
 		if err != nil {
 			return nil, replaceTextOut{}, err
 		}
@@ -69,8 +71,12 @@ func addEditFile(s *mcp.Server, ws Workspace) {
 		Name:        "edit_file",
 		Description: "Apply exact-text edits to one file, all or nothing; returns a unified diff. dry_run=true previews.",
 		Annotations: destructive(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in editFileArgs) (*mcp.CallToolResult, editFileOut, error) {
-		res, err := ws.EditFile(in.Path, in.Edits, in.DryRun)
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in editFileArgs) (*mcp.CallToolResult, editFileOut, error) {
+		if !in.DryRun {
+			unlock := lockWrite(ctx)
+			defer unlock()
+		}
+		res, err := resolveWorkspace(ctx, ws).EditFile(in.Path, in.Edits, in.DryRun)
 		if err != nil {
 			return nil, editFileOut{}, err
 		}
@@ -108,8 +114,10 @@ func addInsertText(s *mcp.Server, ws Workspace) {
 		Name:        "insert_text",
 		Description: "Insert text before a 1-based line; line = total_lines + 1 appends.",
 		Annotations: additive(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in insertTextArgs) (*mcp.CallToolResult, insertTextOut, error) {
-		p, err := ws.InsertText(in.Path, in.Line, in.Text)
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in insertTextArgs) (*mcp.CallToolResult, insertTextOut, error) {
+		unlock := lockWrite(ctx)
+		defer unlock()
+		p, err := resolveWorkspace(ctx, ws).InsertText(in.Path, in.Line, in.Text)
 		if err != nil {
 			return nil, insertTextOut{}, err
 		}
@@ -136,8 +144,10 @@ func addDeleteLines(s *mcp.Server, ws Workspace) {
 		Name:        "delete_lines",
 		Description: "Delete an inclusive range of 1-based lines from a file.",
 		Annotations: destructive(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in deleteLinesArgs) (*mcp.CallToolResult, deleteLinesOut, error) {
-		p, remaining, err := ws.DeleteLines(in.Path, in.From, in.To)
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in deleteLinesArgs) (*mcp.CallToolResult, deleteLinesOut, error) {
+		unlock := lockWrite(ctx)
+		defer unlock()
+		p, remaining, err := resolveWorkspace(ctx, ws).DeleteLines(in.Path, in.From, in.To)
 		if err != nil {
 			return nil, deleteLinesOut{}, err
 		}
@@ -165,8 +175,10 @@ func addReplaceLines(s *mcp.Server, ws Workspace) {
 		Name:        "replace_lines",
 		Description: "Replace an inclusive range of 1-based lines with new content.",
 		Annotations: destructive(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in replaceLinesArgs) (*mcp.CallToolResult, replaceLinesOut, error) {
-		p, total, err := ws.ReplaceLines(in.Path, in.From, in.To, in.NewContent)
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in replaceLinesArgs) (*mcp.CallToolResult, replaceLinesOut, error) {
+		unlock := lockWrite(ctx)
+		defer unlock()
+		p, total, err := resolveWorkspace(ctx, ws).ReplaceLines(in.Path, in.From, in.To, in.NewContent)
 		if err != nil {
 			return nil, replaceLinesOut{}, err
 		}

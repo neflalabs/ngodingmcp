@@ -51,7 +51,7 @@ func addSearchText(s *mcp.Server, ws Workspace) {
 		Name:        "search_text",
 		Description: "Regex search over file contents, grouped by file (default 30 matches; dependency/cache dirs skipped).",
 		Annotations: readOnly(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in searchTextArgs) (*mcp.CallToolResult, searchTextOut, error) {
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in searchTextArgs) (*mcp.CallToolResult, searchTextOut, error) {
 		limit := in.MaxResults
 		if limit <= 0 {
 			limit = DefaultSearchResults
@@ -59,7 +59,7 @@ func addSearchText(s *mcp.Server, ws Workspace) {
 		if limit > MaxSearchResults {
 			limit = MaxSearchResults
 		}
-		matches, err := ws.SearchText(in.Path, in.Pattern, in.Glob, limit)
+		matches, err := resolveWorkspace(ctx, ws).SearchText(in.Path, in.Pattern, in.Glob, limit)
 		if err != nil {
 			return nil, searchTextOut{}, err
 		}
@@ -125,8 +125,12 @@ func addSearchAndReplace(s *mcp.Server, ws Workspace) {
 		Name:        "search_and_replace",
 		Description: "Regex replace across files; dry_run=true previews (dependency/cache dirs skipped).",
 		Annotations: destructive(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in searchReplaceArgs) (*mcp.CallToolResult, searchReplaceOut, error) {
-		res, err := ws.SearchReplace(in.Path, in.Pattern, in.Replacement, in.Glob, in.DryRun, in.MaxFiles)
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in searchReplaceArgs) (*mcp.CallToolResult, searchReplaceOut, error) {
+		if !in.DryRun {
+			unlock := lockWrite(ctx)
+			defer unlock()
+		}
+		res, err := resolveWorkspace(ctx, ws).SearchReplace(in.Path, in.Pattern, in.Replacement, in.Glob, in.DryRun, in.MaxFiles)
 		if err != nil {
 			return nil, searchReplaceOut{}, err
 		}

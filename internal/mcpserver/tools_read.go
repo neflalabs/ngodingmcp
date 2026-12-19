@@ -43,8 +43,8 @@ func addOutline(s *mcp.Server, ws Workspace) {
 		Name:        "outline",
 		Description: "List top-level symbols with line ranges; Go AST plus a JS/TS fallback.",
 		Annotations: readOnly(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in outlineArgs) (*mcp.CallToolResult, workspace.Outline, error) {
-		out, err := ws.Outline(in.Path)
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in outlineArgs) (*mcp.CallToolResult, workspace.Outline, error) {
+		out, err := resolveWorkspace(ctx, ws).Outline(in.Path)
 		if err != nil {
 			return nil, workspace.Outline{}, err
 		}
@@ -89,8 +89,8 @@ func addReadSymbol(s *mcp.Server, ws Workspace) {
 		Name:        "read_symbol",
 		Description: "Read one top-level function or type by name.",
 		Annotations: readOnly(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in readSymbolArgs) (*mcp.CallToolResult, workspace.ReadResult, error) {
-		res, sym, err := ws.ReadSymbol(in.Path, in.Symbol)
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in readSymbolArgs) (*mcp.CallToolResult, workspace.ReadResult, error) {
+		res, sym, err := resolveWorkspace(ctx, ws).ReadSymbol(in.Path, in.Symbol)
 		if err != nil {
 			return nil, workspace.ReadResult{}, err
 		}
@@ -123,7 +123,8 @@ func addReadFiles(s *mcp.Server, ws Workspace) {
 		Name:        "read_files",
 		Description: "Read several files or ranges in one call; total content capped (default 64 KiB).",
 		Annotations: readOnly(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in readFilesArgs) (*mcp.CallToolResult, struct{}, error) {
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in readFilesArgs) (*mcp.CallToolResult, struct{}, error) {
+		activeWS := resolveWorkspace(ctx, ws)
 		if len(in.Files) == 0 {
 			return nil, struct{}{}, errors.New("files is required")
 		}
@@ -139,10 +140,10 @@ func addReadFiles(s *mcp.Server, ws Workspace) {
 		used := 0
 		next := len(in.Files)
 		for i, spec := range in.Files {
-			res, err := ws.ReadFile(spec.Path, spec.Offset, spec.Limit)
+			res, err := activeWS.ReadFile(spec.Path, spec.Offset, spec.Limit)
 			if err != nil {
 				writeReadBlockSeparator(&b)
-				fmt.Fprintf(&b, "== %s\n!! %s\n", spec.Path, ws.SafeError(err))
+				fmt.Fprintf(&b, "== %s\n!! %s\n", spec.Path, activeWS.SafeError(err))
 				continue
 			}
 			if unchangedSince(spec.IfChangedSince, res.Hash) {

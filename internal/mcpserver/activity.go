@@ -56,6 +56,14 @@ func activityMiddleware(logger *slog.Logger, namespace string) mcp.Middleware {
 				"tool", name,
 				"ok", ok,
 			}
+			if sid := SessionIDFromContext(ctx); sid != "" {
+				attrs = append(attrs, "session", ShortSessionID(sid))
+			} else if sid := SessionIDFromRequest(req); sid != "" {
+				attrs = append(attrs, "session", ShortSessionID(sid))
+			}
+			if sc := SessionContextFromContext(ctx); sc != nil && sc.Name != "" {
+				attrs = append(attrs, "workspace", sc.Name)
+			}
 			if target != "" {
 				attrs = append(attrs, "target", target)
 			}

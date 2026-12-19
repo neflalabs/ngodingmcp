@@ -55,51 +55,136 @@ type workspaceManager struct {
 	procs    *procman.Manager // nil when run_command is off
 	defaults webui.WorkspaceDefaults
 	logger   *slog.Logger
+	sessions *sessionRegistry
+	pool     *workspacePool
 }
 
 var _ webui.Workspaces = (*workspaceManager)(nil)
 var _ mcpserver.WorkspaceSwitcher = (*workspaceManager)(nil)
+var _ mcpserver.SessionResolver = (*workspaceManager)(nil)
 
-func (m *workspaceManager) ListWorkspaces() (mcpserver.WorkspaceListResult, error) {
-	list, err := m.List()
-	if err != nil {
-		return mcpserver.WorkspaceListResult{}, err
-	}
-	items := make([]mcpserver.WorkspaceSummary, len(list.Workspaces))
-	for i, w := range list.Workspaces {
-		items[i] = mcpserver.WorkspaceSummary{
-			Name:    w.Name,
-			Active:  w.Active,
-			Missing: w.Missing,
+func (m *workspaceManager) ResolveSession(id string) (mcpserver.SessionContext, bool) {
+	root := m.ws.Root()
+	name := ""
+	if id != "" && m.sessions != nil {
+		if r, n, ok := m.sessions.get(id); ok && r != "" {
+			root = r
+			name = n
 		}
 	}
+	if name == "" {
+		for _, s := range m.store.Load().Workspaces {
+			if s.Path == root {
+				name = s.Name
+				break
+			}
+		}
+	}
+	if m.pool != nil {
+		if e, ok := m.pool.get(root); ok && e.ws != nil {
+			return mcpserver.SessionContext{
+				ID:        id,
+				Name:      name,
+				Workspace: e.ws,
+				Runner:    e.runner,
+				Processes: e.procs,
+				WriteMu:   &e.writeMu,
+			}, true
+		}
+	}
+	return mcpserver.SessionContext{
+		ID:        id,
+		Name:      name,
+		Workspace: m.ws,
+		Runner:    m.runner,
+		Processes: m.procs,
+	}, true
+}
+
+func (m *workspaceManager) activeRootForSession(ctx context.Context) string {
+	if sid := mcpserver.SessionIDFromContext(ctx); sid != "" && m.sessions != nil {
+		if root, _, ok := m.sessions.get(sid); ok && root != "" {
+			return root
+		}
+	}
+	return m.ws.Root()
+}
+
+func (m *workspaceManager) ListWorkspaces(ctx context.Context) (mcpserver.WorkspaceListResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	saved := m.store.Load().Workspaces
+	activeRoot := m.activeRootForSession(ctx)
+	items := make([]mcpserver.WorkspaceSummary, 0, len(saved))
+	activeName := ""
+	for _, s := range saved {
+		item := mcpserver.WorkspaceSummary{Name: s.Name}
+		if info, err := os.Stat(s.Path); err != nil || !info.IsDir() {
+			item.Missing = true
+		}
+		if s.Path == activeRoot && activeName == "" {
+			item.Active = true
+			activeName = s.Name
+		}
+		items = append(items, item)
+	}
+	running := []string{}
+	if m.pool != nil {
+		if e, ok := m.pool.get(activeRoot); ok {
+			running = e.runningProcesses()
+		}
+	} else {
+		running = m.runningProcesses()
+	}
 	return mcpserver.WorkspaceListResult{
-		ActiveName:       list.ActiveName,
+		ActiveName:       activeName,
 		Workspaces:       items,
-		RunningProcesses: list.RunningProcesses,
+		RunningProcesses: running,
 	}, nil
 }
 
 func (m *workspaceManager) SwitchWorkspace(ctx context.Context, name string, stopProcesses bool) (mcpserver.WorkspaceSwitchResult, error) {
-	res, err := m.Switch(ctx, name, stopProcesses)
+	sid := mcpserver.SessionIDFromContext(ctx)
+	if sid == "" {
+		return mcpserver.WorkspaceSwitchResult{}, errors.New("cannot switch workspace without an active MCP session id")
+	}
+
+	m.mu.Lock()
+	saved := m.store.Load().Workspaces
+	idx := findWorkspace(saved, name)
+	if idx < 0 {
+		m.mu.Unlock()
+		return mcpserver.WorkspaceSwitchResult{}, fmt.Errorf("workspace %q not found; call list_workspaces", name)
+	}
+	entry := saved[idx]
+	root, err := workspace.ResolveRoot(entry.Path)
 	if err != nil {
-		var running *webui.ProcessesRunningError
-		switch {
-		case errors.Is(err, webui.ErrWorkspaceNotFound):
-			return mcpserver.WorkspaceSwitchResult{}, fmt.Errorf("workspace %q not found; call list_workspaces", name)
-		case errors.As(err, &running):
-			return mcpserver.WorkspaceSwitchResult{}, fmt.Errorf("cannot switch workspace while processes are running (%s); retry with stop_processes=true", strings.Join(running.Names, ", "))
-		case errors.Is(err, webui.ErrWorkspaceInvalid):
-			return mcpserver.WorkspaceSwitchResult{}, fmt.Errorf("workspace %q is unavailable or invalid", name)
-		case errors.Is(err, workspace.ErrBusy):
-			return mcpserver.WorkspaceSwitchResult{}, errors.New("workspace is busy; try again when running requests finish")
-		default:
+		m.mu.Unlock()
+		return mcpserver.WorkspaceSwitchResult{}, fmt.Errorf("workspace %q is unavailable or invalid", name)
+	}
+	entry.Path = root
+	settings := m.settingsFor(entry)
+	m.mu.Unlock()
+
+	// Multi-client mode: keep processes in the previous workspace running;
+	// stopProcesses is accepted for compatibility and treated as a no-op.
+	_ = stopProcesses
+
+	if m.pool != nil {
+		if _, err := m.pool.getOrCreate(settings); err != nil {
 			return mcpserver.WorkspaceSwitchResult{}, fmt.Errorf("cannot switch to workspace %q", name)
 		}
 	}
+	if m.sessions != nil {
+		m.sessions.set(sid, root, entry.Name)
+	}
+	if m.logger != nil {
+		m.logger.Info("session workspace switched", "session", mcpserver.ShortSessionID(sid), "workspace", entry.Name)
+	}
 	return mcpserver.WorkspaceSwitchResult{
-		Name:             res.Name,
-		StoppedProcesses: res.StoppedProcesses,
+		Name:             entry.Name,
+		StoppedProcesses: []string{},
 	}, nil
 }
 
@@ -117,6 +202,17 @@ func (m *workspaceManager) listLocked(saved []config.SavedWorkspace) webui.Works
 		Defaults:         m.defaults,
 		Workspaces:       []webui.WorkspaceItem{},
 		RunningProcesses: m.runningProcesses(),
+		ActiveSessions:   []webui.ActiveSessionItem{},
+	}
+	if m.sessions != nil {
+		for _, sess := range m.sessions.list() {
+			out.ActiveSessions = append(out.ActiveSessions, webui.ActiveSessionItem{
+				ShortID:  sess.ShortID,
+				Name:     sess.Name,
+				Root:     sess.Root,
+				LastSeen: sess.LastSeen.Format(time.RFC3339),
+			})
+		}
 	}
 	for _, s := range saved {
 		item := webui.WorkspaceItem{
@@ -260,6 +356,10 @@ func (m *workspaceManager) Save(original string, in webui.WorkspaceInput) (webui
 			}
 			applyActive = true
 		}
+		if idx >= 0 && m.sessions != nil && m.sessions.hasRoot(list[idx].Path) && entry.Path != list[idx].Path {
+			err = fmt.Errorf("%w: cannot change folder while an active MCP session is bound to this workspace", webui.ErrWorkspaceInvalid)
+			return
+		}
 		if idx >= 0 {
 			list[idx] = entry
 		} else {
@@ -281,6 +381,14 @@ func (m *workspaceManager) Save(original string, in webui.WorkspaceInput) (webui
 			return webui.WorkspaceList{}, fmt.Errorf("saved, but the new settings are not active yet: %w", err)
 		}
 	}
+	if m.pool != nil {
+		if e, ok := m.pool.get(entry.Path); ok && e.ws != nil && e.ws != m.ws {
+			settings := m.settingsFor(entry)
+			ctx, cancel := context.WithTimeout(context.Background(), switchWait)
+			defer cancel()
+			_ = e.ws.Switch(ctx, settings, nil)
+		}
+	}
 	return m.listLocked(saved), nil
 }
 
@@ -293,6 +401,10 @@ func (m *workspaceManager) Delete(name string) (webui.WorkspaceList, error) {
 		idx := findWorkspace(c.Workspaces, name)
 		if idx < 0 {
 			err = webui.ErrWorkspaceNotFound
+			return
+		}
+		if m.sessions != nil && m.sessions.hasRoot(c.Workspaces[idx].Path) {
+			err = fmt.Errorf("%w: cannot delete workspace while an active MCP session is bound to it", webui.ErrWorkspaceInvalid)
 			return
 		}
 		c.Workspaces = append(c.Workspaces[:idx:idx], c.Workspaces[idx+1:]...)

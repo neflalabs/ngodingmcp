@@ -239,8 +239,8 @@ export function notifyWorkspaceChangeEvent(ev) {
     recentFileBadges.set(ev.path, recentFileBadges.has(ev.path) ? "M" : "M");
   } else if (ev.op === "delete") {
     recentFileBadges.delete(ev.path);
-  } else if (ev.op === "rename" && ev.oldPath) {
-    recentFileBadges.delete(ev.oldPath);
+  } else if (ev.op === "rename" && (ev.from || ev.oldPath)) {
+    recentFileBadges.delete(ev.from || ev.oldPath);
     recentFileBadges.set(ev.path, "M");
   }
 

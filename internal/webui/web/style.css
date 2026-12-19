@@ -1113,7 +1113,25 @@ button.busy { cursor: progress; }
   border: 1px solid var(--banner-err-border);
   color: var(--banner-err-text);
 }
-.ws-warn.hidden, .ws-form button.hidden { display: none; }
+.ws-warn.hidden, .ws-sessions.hidden, .ws-form button.hidden { display: none; }
+.ws-sessions {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.ws-sessions h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; }
+.ws-sessions-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ws-session-item { font-size: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ws-session-item code { font-size: 11px; }
+.ws-session-time { opacity: 0.7; }
 .ws-form { border-top: 1px solid var(--border); padding-top: 12px; }
 .ws-form h4 { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
 .ws-form-row { display: flex; gap: 10px; }

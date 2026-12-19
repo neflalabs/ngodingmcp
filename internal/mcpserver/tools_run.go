@@ -38,18 +38,19 @@ func addRunCommand(s *mcp.Server, run *runner.Runner, namespace string) {
 			return nil, nil, runner.ErrEmptyCommand
 		}
 
+		activeRun := resolveRunner(ctx, run)
 		if in.TimeoutSeconds > 0 {
-			d := min(seconds(in.TimeoutSeconds), run.Timeout())
+			d := min(seconds(in.TimeoutSeconds), activeRun.Timeout())
 			var cancel context.CancelFunc
 			ctx, cancel = context.WithTimeout(ctx, d)
 			defer cancel()
 		}
 
-		res, err := run.Run(ctx, argv)
+		res, err := activeRun.Run(ctx, argv)
 		if err != nil {
 			return nil, nil, err
 		}
-		result := textResult(formatRunResult(res, run.Timeout(), in.Full))
+		result := textResult(formatRunResult(res, activeRun.Timeout(), in.Full))
 		result.Meta = runMetaWith(namespace, res)
 		return result, nil, nil
 	})

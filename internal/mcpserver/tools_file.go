@@ -42,8 +42,8 @@ func addReadFile(s *mcp.Server, ws Workspace) {
 		Name:        "read_file",
 		Description: "Read text as numbered lines; offset/limit slice, if_changed_since skips unchanged.",
 		Annotations: readOnly(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in readFileArgs) (*mcp.CallToolResult, readFileOut, error) {
-		res, err := ws.ReadFile(in.Path, in.Offset, in.Limit)
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in readFileArgs) (*mcp.CallToolResult, readFileOut, error) {
+		res, err := resolveWorkspace(ctx, ws).ReadFile(in.Path, in.Offset, in.Limit)
 		if err != nil {
 			return nil, readFileOut{}, err
 		}
@@ -80,12 +80,15 @@ func addWriteFile(s *mcp.Server, ws Workspace) {
 		Name:        "write_file",
 		Description: "Create or overwrite a file atomically; parent directories are created.",
 		Annotations: destructive(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in writeFileArgs) (*mcp.CallToolResult, writeFileOut, error) {
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in writeFileArgs) (*mcp.CallToolResult, writeFileOut, error) {
+		unlock := lockWrite(ctx)
+		defer unlock()
+		activeWS := resolveWorkspace(ctx, ws)
 		old, existed := "", false
-		if prev, err := ws.ReadFile(in.Path, 0, 0); err == nil {
+		if prev, err := activeWS.ReadFile(in.Path, 0, 0); err == nil {
 			old, existed = prev.Content, true
 		}
-		p, n, err := ws.WriteFile(in.Path, in.Content)
+		p, n, err := activeWS.WriteFile(in.Path, in.Content)
 		if err != nil {
 			return nil, writeFileOut{}, err
 		}
@@ -168,9 +171,9 @@ func addListFiles(s *mcp.Server, ws Workspace) {
 		Name:        "list_files",
 		Description: "List files, one level or recursively; recursive caps at 300 entries (depth/max_entries tune it).",
 		Annotations: readOnly(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in listFilesArgs) (*mcp.CallToolResult, listFilesOut, error) {
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listFilesArgs) (*mcp.CallToolResult, listFilesOut, error) {
 		opts := workspace.ListOptions{Recursive: in.Recursive, Depth: in.Depth, MaxEntries: in.MaxEntries}
-		entries, truncated, err := ws.ListFilesWithOptions(in.Path, opts)
+		entries, truncated, err := resolveWorkspace(ctx, ws).ListFilesWithOptions(in.Path, opts)
 		if err != nil {
 			return nil, listFilesOut{}, err
 		}
@@ -207,8 +210,8 @@ func addFileInfo(s *mcp.Server, ws Workspace) {
 		Name:        "file_info",
 		Description: "File or directory metadata: size, modified time, line count.",
 		Annotations: readOnly(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in fileInfoArgs) (*mcp.CallToolResult, fileInfoOut, error) {
-		info, err := ws.Stat(in.Path)
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in fileInfoArgs) (*mcp.CallToolResult, fileInfoOut, error) {
+		info, err := resolveWorkspace(ctx, ws).Stat(in.Path)
 		if err != nil {
 			return nil, fileInfoOut{}, err
 		}
@@ -233,8 +236,10 @@ func addMkdirPath(s *mcp.Server, ws Workspace) {
 		Name:        "mkdir_path",
 		Description: "Create a directory and any missing parents.",
 		Annotations: additive(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in mkdirPathArgs) (*mcp.CallToolResult, mkdirPathOut, error) {
-		p, err := ws.Mkdir(in.Path)
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mkdirPathArgs) (*mcp.CallToolResult, mkdirPathOut, error) {
+		unlock := lockWrite(ctx)
+		defer unlock()
+		p, err := resolveWorkspace(ctx, ws).Mkdir(in.Path)
 		if err != nil {
 			return nil, mkdirPathOut{}, err
 		}
@@ -258,8 +263,10 @@ func addMovePath(s *mcp.Server, ws Workspace) {
 		Name:        "move_path",
 		Description: "Move or rename a file or directory; refuses to overwrite an existing destination.",
 		Annotations: destructive(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in movePathArgs) (*mcp.CallToolResult, movePathOut, error) {
-		p, err := ws.Rename(in.From, in.To)
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in movePathArgs) (*mcp.CallToolResult, movePathOut, error) {
+		unlock := lockWrite(ctx)
+		defer unlock()
+		p, err := resolveWorkspace(ctx, ws).Rename(in.From, in.To)
 		if err != nil {
 			return nil, movePathOut{}, err
 		}
@@ -283,8 +290,10 @@ func addDeletePath(s *mcp.Server, ws Workspace) {
 		Name:        "delete_path",
 		Description: "Delete a file or directory; recursive=true for a non-empty one. The workspace root is refused.",
 		Annotations: destructive(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in deletePathArgs) (*mcp.CallToolResult, deletePathOut, error) {
-		if err := ws.Delete(in.Path, in.Recursive); err != nil {
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in deletePathArgs) (*mcp.CallToolResult, deletePathOut, error) {
+		unlock := lockWrite(ctx)
+		defer unlock()
+		if err := resolveWorkspace(ctx, ws).Delete(in.Path, in.Recursive); err != nil {
 			return nil, deletePathOut{}, err
 		}
 		return textResult(fmt.Sprintf("deleted %s", in.Path)), deletePathOut{Path: in.Path}, nil
