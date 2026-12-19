@@ -149,6 +149,7 @@ func New(cfg Config) (*Server, error) {
 		logger.Info("restored saved workspace settings", "name", name)
 	}
 	ui.SetWorkspaces(wsManager)
+	ui.SetWorkspaceResolver(wsManager)
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return core.MCPServer },

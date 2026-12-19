@@ -6,8 +6,65 @@ import (
 	"net/http"
 	"strings"
 
+	"ngodingmcp/internal/procman"
 	"ngodingmcp/internal/workspace"
 )
+
+// ResolvedWorkspace is the per-request workspace entry resolved from the
+// workspace pool for a Web UI tab or device.
+type ResolvedWorkspace struct {
+	Name      string
+	Workspace *workspace.Workspace
+	Processes *procman.Manager
+}
+
+// WorkspaceResolver resolves a saved workspace name to its pooled runtime
+// entry. Without one, the UI falls back to its default u.ws and u.procs.
+type WorkspaceResolver interface {
+	ResolveWorkspace(name string) (ResolvedWorkspace, error)
+}
+
+type resolvedWorkspaceKey struct{}
+
+// SetWorkspaceResolver attaches a per-request workspace resolver so each
+// browser tab or device can operate on its own workspace independently.
+func (u *UI) SetWorkspaceResolver(r WorkspaceResolver) { u.wsResolver = r }
+
+func requestedWorkspaceName(r *http.Request) string {
+	if name := strings.TrimSpace(r.Header.Get("X-Workspace")); name != "" {
+		return name
+	}
+	return strings.TrimSpace(r.URL.Query().Get("ws"))
+}
+
+func (u *UI) withResolvedWorkspace(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if name := requestedWorkspaceName(r); name != "" && u.wsResolver != nil {
+			res, err := u.wsResolver.ResolveWorkspace(name)
+			if err != nil {
+				writeWorkspaceErr(w, err)
+				return
+			}
+			ctx := context.WithValue(r.Context(), resolvedWorkspaceKey{}, res)
+			r = r.WithContext(ctx)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (u *UI) requestWS(r *http.Request) *workspace.Workspace {
+	if res, ok := r.Context().Value(resolvedWorkspaceKey{}).(ResolvedWorkspace); ok && res.Workspace != nil {
+		return res.Workspace
+	}
+	return u.ws
+}
+
+func (u *UI) requestProcs(r *http.Request) *procman.Manager {
+	if res, ok := r.Context().Value(resolvedWorkspaceKey{}).(ResolvedWorkspace); ok && res.Workspace != nil {
+		return res.Processes
+	}
+	return u.activeProcs()
+}
 
 // Workspaces is what the workspace selector needs from the server. The app
 // package implements it, because switching also touches the command runner
@@ -117,7 +174,7 @@ func (u *UI) addWorkspaceRoutes(mux *http.ServeMux) {
 // runs, so one request never mixes two workspace roots.
 func (u *UI) holdWorkspace(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		release := u.ws.Hold()
+		release := u.requestWS(r).Hold()
 		defer release()
 		next.ServeHTTP(w, r)
 	})
@@ -128,6 +185,33 @@ func (u *UI) handleWorkspaces(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeWorkspaceErr(w, err)
 		return
+	}
+	if name := requestedWorkspaceName(r); name != "" && u.wsResolver != nil {
+		res, err := u.wsResolver.ResolveWorkspace(name)
+		if err != nil {
+			writeWorkspaceErr(w, err)
+			return
+		}
+		list.ActiveName = res.Name
+		list.ActiveRoot = res.Workspace.Root()
+		list.Effective = WorkspaceDefaults{
+			AllowSensitive: res.Workspace.Current().AllowSensitive,
+			MaxFileBytes:   res.Workspace.MaxRead(),
+		}
+		for i := range list.Workspaces {
+			list.Workspaces[i].Active = list.Workspaces[i].Name == res.Name
+		}
+		if res.Processes != nil {
+			running := []string{}
+			for _, p := range res.Processes.List() {
+				if p.Running {
+					running = append(running, p.Name)
+				}
+			}
+			list.RunningProcesses = running
+		} else {
+			list.RunningProcesses = []string{}
+		}
 	}
 	writeJSON(w, http.StatusOK, list)
 }

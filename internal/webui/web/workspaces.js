@@ -1,6 +1,6 @@
 // workspaces.js — Workspace selector, CRUD modal, and workspace switching.
 
-import { $, searchResults, state, api, setStatus, formatBytes, ctx, iconEl } from "./core.js";
+import { $, searchResults, state, api, setStatus, formatBytes, ctx, iconEl, getActiveWorkspace, setActiveWorkspace } from "./core.js";
 import { uiConfirm, uiAlert } from "./dialog.js";
 
 export const wsState = { data: null, busy: false };
@@ -21,7 +21,18 @@ export function renderWorkspaceButton() {
 }
 
 export async function loadWorkspaces() {
-  wsState.data = await api("/workspaces");
+  try {
+    wsState.data = await api("/workspaces");
+  } catch (err) {
+    if (err.status === 404 && getActiveWorkspace()) {
+      const missing = getActiveWorkspace();
+      setActiveWorkspace("");
+      wsState.data = await api("/workspaces");
+      setStatus(`workspace "${missing}" no longer exists — switched to default`);
+    } else {
+      throw err;
+    }
+  }
   renderWorkspaceButton();
   return wsState.data;
 }
@@ -275,36 +286,22 @@ async function switchWorkspace(name) {
   renderWorkspaces();
   setStatus("switching to " + name + "…");
   try {
-    let res;
-    try {
-      res = await api("/workspaces/" + encodeURIComponent(name) + "/activate", { method: "POST", body: { stopProcesses: false } });
-    } catch (err) {
-      const running = err.status === 409 && err.data && err.data.runningProcesses;
-      if (!running) throw err;
-      if (!(await uiConfirm("These background processes are still running: " + running.join(", ") +
-        "\n\nStop them and switch to “" + name + "”?", {
-        danger: true,
-        okLabel: "Stop & switch",
-      }))) {
-        setStatus("switch cancelled");
-        return;
-      }
-      res = await api("/workspaces/" + encodeURIComponent(name) + "/activate", { method: "POST", body: { stopProcesses: true } });
-    }
-    // The old workspace's tabs are gone from view.
+    setActiveWorkspace(name);
+    // Clear the old workspace's view state for this tab only.
     searchResults.classList.add("hidden");
     searchResults.innerHTML = "";
     $("uploadDir").value = "";
     if (ctx.getProcLogsName()) ctx.closeProcLogs();
     ctx.clearTabs();
+    ctx.resetChanges();
     state.expandedDirs.clear();
+    state.lastSeq = 0;
     await loadWorkspaces();
     renderWorkspaces();
+    ctx.connectWorkspaceEvents();
     await ctx.loadTree();
     if (!$("procPanel").classList.contains("hidden")) await ctx.loadProcesses();
-    const stopped = res.stoppedProcesses && res.stoppedProcesses.length
-      ? " (stopped: " + res.stoppedProcesses.join(", ") + ")" : "";
-    setStatus("workspace: " + res.name + stopped);
+    setStatus("workspace: " + name);
     $("workspacesModal").close();
   } catch (err) {
     setStatus(err.message, true);

@@ -45,6 +45,8 @@ type UI struct {
 	logBuf        *logbuf.Buffer
 	// workspaces drives the workspace selector; nil hides it.
 	workspaces Workspaces
+	// wsResolver maps per-tab X-Workspace / ?ws= names to pooled workspaces.
+	wsResolver WorkspaceResolver
 	// restarter schedules a systemd self-restart when set.
 	restarter func() (string, error)
 
@@ -439,9 +441,12 @@ func (u *UI) API() http.Handler {
 	u.addWorkspaceRoutes(top)
 	u.addSettingsRoutes(top)
 	u.addLogsRoutes(top)
-	u.addChangesRoutes(top)
-	top.HandleFunc("GET /events", u.handleEvents)
-	top.Handle("/", u.holdWorkspace(u.filesAPI()))
+	changesMux := http.NewServeMux()
+	u.addChangesRoutes(changesMux)
+	top.Handle("/changes", u.withResolvedWorkspace(changesMux))
+	top.Handle("/changes/", u.withResolvedWorkspace(changesMux))
+	top.Handle("GET /events", u.withResolvedWorkspace(http.HandlerFunc(u.handleEvents)))
+	top.Handle("/", u.withResolvedWorkspace(u.holdWorkspace(u.filesAPI())))
 	return top
 }
 

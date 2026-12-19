@@ -1,7 +1,7 @@
 // tools.js — Content search, workspace stats modal, global search & replace,
 // and file upload modal.
 
-import { $, searchResults, debounce, state, escapeHtml, api, setStatus, formatBytes, ctx, iconEl } from "./core.js";
+import { $, searchResults, debounce, state, escapeHtml, api, setStatus, formatBytes, ctx, iconEl, getActiveWorkspace } from "./core.js";
 import { uiAlert, uiConfirm } from "./dialog.js";
 
 // --- Search ---------------------------------------------------------------
@@ -218,7 +218,9 @@ export async function sendUpload() {
   resDiv.textContent = "Uploading…";
   try {
     const qs = new URLSearchParams({ dir, overwrite: overwrite ? "true" : "false" });
-    const res = await fetch("/api/upload?" + qs, { method: "POST", body: form, credentials: "same-origin" });
+    const activeWs = getActiveWorkspace();
+    const headers = activeWs ? { "X-Workspace": activeWs } : {};
+    const res = await fetch("/api/upload?" + qs, { method: "POST", body: form, credentials: "same-origin", headers });
     if (res.status === 401) {
       location.href = "/login";
       return;

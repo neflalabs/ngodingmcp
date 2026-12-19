@@ -52,6 +52,8 @@ export const ctx = {
   remapExpandedDirs: () => {},
   pruneExpandedDirs: () => {},
   loadWorkspaces: async () => {},
+  connectWorkspaceEvents: () => {},
+  resetChanges: () => {},
   getOpenTabs: () => [],
 };
 
@@ -121,6 +123,48 @@ export function escapeHtml(s) {
   })[c]);
 }
 
+// --- Active Workspace (per-tab) -------------------------------------------
+
+const ACTIVE_WS_KEY = "ngodingmcp.activeWorkspace";
+
+export function getActiveWorkspace() {
+  try {
+    const fromUrl = new URLSearchParams(location.search).get("ws");
+    if (fromUrl && fromUrl.trim()) return fromUrl.trim();
+  } catch (_) {
+    /* ignore */
+  }
+  try {
+    return (localStorage.getItem(ACTIVE_WS_KEY) || "").trim();
+  } catch (_) {
+    return "";
+  }
+}
+
+export function setActiveWorkspace(name) {
+  const clean = (name || "").trim();
+  try {
+    if (clean) {
+      localStorage.setItem(ACTIVE_WS_KEY, clean);
+    } else {
+      localStorage.removeItem(ACTIVE_WS_KEY);
+    }
+  } catch (_) {
+    /* storage blocked */
+  }
+  try {
+    const url = new URL(location.href);
+    if (clean) {
+      url.searchParams.set("ws", clean);
+    } else {
+      url.searchParams.delete("ws");
+    }
+    history.replaceState(null, "", url.pathname + url.search + url.hash);
+  } catch (_) {
+    /* history blocked */
+  }
+}
+
 // --- API ------------------------------------------------------------------
 
 export async function api(path, options = {}) {
@@ -128,9 +172,15 @@ export async function api(path, options = {}) {
   if (opts.body !== undefined && typeof opts.body !== "string") {
     opts.body = JSON.stringify(opts.body);
   }
-  if (opts.body !== undefined) {
-    opts.headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
+  const headers = { ...(opts.headers || {}) };
+  if (opts.body !== undefined && !headers["Content-Type"]) {
+    headers["Content-Type"] = "application/json";
   }
+  const activeWs = getActiveWorkspace();
+  if (activeWs && !headers["X-Workspace"]) {
+    headers["X-Workspace"] = activeWs;
+  }
+  opts.headers = headers;
   const res = await fetch("/api" + path, opts);
   if (res.status === 401) {
     location.href = "/login";

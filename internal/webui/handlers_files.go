@@ -8,7 +8,7 @@ import (
 )
 
 func (u *UI) handleStats(w http.ResponseWriter, r *http.Request) {
-	st, err := u.ws.Stats()
+	st, err := u.requestWS(r).Stats()
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -18,7 +18,7 @@ func (u *UI) handleStats(w http.ResponseWriter, r *http.Request) {
 
 func (u *UI) handleValidate(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Query().Get("path")
-	res, err := u.ws.ValidateSyntax(p)
+	res, err := u.requestWS(r).ValidateSyntax(p)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -41,7 +41,7 @@ func (u *UI) handleSearchReplace(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	res, err := u.ws.SearchReplace(req.Path, req.Pattern, req.Replacement, req.Glob, req.DryRun, req.MaxFiles)
+	res, err := u.requestWS(r).SearchReplace(req.Path, req.Pattern, req.Replacement, req.Glob, req.DryRun, req.MaxFiles)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -64,12 +64,13 @@ func (u *UI) handleInfo(w http.ResponseWriter, r *http.Request) {
 	if t := buildinfo.Get().BuildTime; !t.IsZero() {
 		built = t.Format(time.RFC3339)
 	}
+	ws := u.requestWS(r)
 	writeJSON(w, http.StatusOK, infoResponse{
-		Root:       u.ws.Root(),
+		Root:       ws.Root(),
 		Version:    u.version,
 		Built:      built,
-		MaxRead:    u.ws.MaxRead(),
-		Processes:  u.procs != nil,
+		MaxRead:    ws.MaxRead(),
+		Processes:  u.requestProcs(r) != nil,
 		UploadMax:  u.uploadLimit(),
 		Workspaces: u.workspaces != nil,
 	})
@@ -80,7 +81,7 @@ func (u *UI) handleInfo(w http.ResponseWriter, r *http.Request) {
 func (u *UI) handleTree(w http.ResponseWriter, r *http.Request) {
 	dir := r.URL.Query().Get("path")
 	recursive := r.URL.Query().Get("recursive") == "1"
-	entries, truncated, err := u.ws.ListFiles(dir, recursive)
+	entries, truncated, err := u.requestWS(r).ListFiles(dir, recursive)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -93,7 +94,7 @@ func (u *UI) handleTree(w http.ResponseWriter, r *http.Request) {
 
 func (u *UI) handleGetFile(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Query().Get("path")
-	res, err := u.ws.ReadFile(p, 0, 0)
+	res, err := u.requestWS(r).ReadFile(p, 0, 0)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -112,7 +113,7 @@ func (u *UI) handlePutFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	p, n, err := u.ws.WriteFileFrom("webui", req.Path, req.Content)
+	p, n, err := u.requestWS(r).WriteFileFrom("webui", req.Path, req.Content)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -123,7 +124,7 @@ func (u *UI) handlePutFile(w http.ResponseWriter, r *http.Request) {
 func (u *UI) handleDelete(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Query().Get("path")
 	recursive := r.URL.Query().Get("recursive") == "1"
-	if err := u.ws.DeleteFrom("webui", p, recursive); err != nil {
+	if err := u.requestWS(r).DeleteFrom("webui", p, recursive); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -140,7 +141,7 @@ func (u *UI) handleMkdir(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	p, err := u.ws.MkdirFrom("webui", req.Path)
+	p, err := u.requestWS(r).MkdirFrom("webui", req.Path)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -159,7 +160,7 @@ func (u *UI) handleRename(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	p, err := u.ws.RenameFrom("webui", req.From, req.To)
+	p, err := u.requestWS(r).RenameFrom("webui", req.From, req.To)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -169,7 +170,7 @@ func (u *UI) handleRename(w http.ResponseWriter, r *http.Request) {
 
 func (u *UI) handleSearch(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	matches, err := u.ws.SearchText(q.Get("path"), q.Get("q"), q.Get("glob"), 200)
+	matches, err := u.requestWS(r).SearchText(q.Get("path"), q.Get("q"), q.Get("glob"), 200)
 	if err != nil {
 		writeErr(w, err)
 		return

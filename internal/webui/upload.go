@@ -74,9 +74,10 @@ func (u *UI) handleUpload(w http.ResponseWriter, r *http.Request) {
 	if dir == "" {
 		dir = "."
 	}
-	cleanDir, err := u.ws.CleanPath(dir)
+	ws := u.requestWS(r)
+	cleanDir, err := ws.CleanPath(dir)
 	if err != nil {
-		writeErr(w, u.ws.SafeError(err))
+		writeErr(w, ws.SafeError(err))
 		return
 	}
 
@@ -96,7 +97,7 @@ func (u *UI) handleUpload(w http.ResponseWriter, r *http.Request) {
 	status := http.StatusOK
 	fail := func(res uploadResult, code int, err error) {
 		res.Status = code
-		res.Error = u.ws.SafeError(err).Error()
+		res.Error = ws.SafeError(err).Error()
 		results = append(results, res)
 		if status == http.StatusOK {
 			status = code
@@ -137,7 +138,7 @@ func (u *UI) handleUpload(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		dest := path.Join(cleanDir, name)
-		out, err := u.ws.WriteStream(dest, part, workspace.StreamOptions{MaxBytes: limit, Overwrite: overwrite})
+		out, err := ws.WriteStream(dest, part, workspace.StreamOptions{MaxBytes: limit, Overwrite: overwrite})
 		part.Close()
 		if err != nil {
 			code := errStatus(err)

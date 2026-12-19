@@ -31,7 +31,7 @@ func (u *UI) handleChangesList(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimSpace(q.Get("path"))
 
 	items := []changehistory.Change{}
-	if h := u.ws.ChangeHistory(); h != nil {
+	if h := u.requestWS(r).ChangeHistory(); h != nil {
 		items = h.List(limit, op, path)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"changes": items})
@@ -43,7 +43,7 @@ func (u *UI) handleChangesGet(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, errStr("missing change id"))
 		return
 	}
-	h := u.ws.ChangeHistory()
+	h := u.requestWS(r).ChangeHistory()
 	if h == nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "change not found"})
 		return
@@ -57,7 +57,7 @@ func (u *UI) handleChangesGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (u *UI) handleChangesClear(w http.ResponseWriter, r *http.Request) {
-	if h := u.ws.ChangeHistory(); h != nil {
+	if h := u.requestWS(r).ChangeHistory(); h != nil {
 		if err := h.Clear(); err != nil {
 			writeErr(w, err)
 			return

@@ -148,7 +148,8 @@ input:focus, textarea:focus { border-color: var(--focus-border); }
   background: var(--bg-2);
   border-bottom: 1px solid var(--border);
 }
-.brand { font-weight: 700; letter-spacing: .2px; white-space: nowrap; }
+.brand { display: flex; align-items: center; font-weight: 700; letter-spacing: .2px; white-space: nowrap; }
+.brand-logo { display: block; width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--border); }
 .brand span { color: var(--accent); }
 .root {
   font-family: var(--mono);
@@ -1121,6 +1122,7 @@ button.busy { cursor: progress; }
   border-color: var(--border);
 }
 .ws-switch.hidden { display: none; }
+.ws-icon { width: 14px; height: 14px; color: var(--muted); flex-shrink: 0; }
 .ws-label { font-size: 11px; color: var(--muted); }
 .ws-name {
   font-weight: 600;

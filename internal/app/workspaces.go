@@ -64,6 +64,7 @@ type workspaceManager struct {
 }
 
 var _ webui.Workspaces = (*workspaceManager)(nil)
+var _ webui.WorkspaceResolver = (*workspaceManager)(nil)
 var _ webui.SessionEventSource = (*workspaceManager)(nil)
 var _ mcpserver.WorkspaceSwitcher = (*workspaceManager)(nil)
 var _ mcpserver.SessionResolver = (*workspaceManager)(nil)
@@ -356,6 +357,42 @@ func (m *workspaceManager) listLocked(saved []config.SavedWorkspace) webui.Works
 		out.Workspaces = append(out.Workspaces, item)
 	}
 	return out
+}
+
+// ResolveWorkspace returns the pooled workspace entry for a saved workspace
+// name, creating it on demand so Web UI tabs stay isolated per workspace.
+func (m *workspaceManager) ResolveWorkspace(name string) (webui.ResolvedWorkspace, error) {
+	m.mu.Lock()
+	saved := m.store.Load().Workspaces
+	idx := findWorkspace(saved, name)
+	if idx < 0 {
+		m.mu.Unlock()
+		return webui.ResolvedWorkspace{}, webui.ErrWorkspaceNotFound
+	}
+	entry := saved[idx]
+	m.mu.Unlock()
+
+	root, err := workspace.ResolveRoot(entry.Path)
+	if err != nil {
+		return webui.ResolvedWorkspace{}, fmt.Errorf("%w: %v", webui.ErrWorkspaceInvalid, err)
+	}
+	entry.Path = root
+	if m.pool != nil {
+		e, err := m.pool.getOrCreate(m.settingsFor(entry))
+		if err != nil {
+			return webui.ResolvedWorkspace{}, err
+		}
+		return webui.ResolvedWorkspace{
+			Name:      entry.Name,
+			Workspace: e.ws,
+			Processes: e.procs,
+		}, nil
+	}
+	return webui.ResolvedWorkspace{
+		Name:      entry.Name,
+		Workspace: m.ws,
+		Processes: m.procs,
+	}, nil
 }
 
 // ActiveProcesses returns the process manager for the Web UI's current workspace,

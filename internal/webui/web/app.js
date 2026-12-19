@@ -12,6 +12,7 @@ import {
   setSidebarCollapsed,
   toggleSidebar,
   initSidebar,
+  getActiveWorkspace,
   ctx,
 } from "./core.js";
 import {
@@ -109,6 +110,8 @@ Object.assign(ctx, {
   remapExpandedDirs,
   pruneExpandedDirs,
   loadWorkspaces,
+  connectWorkspaceEvents,
+  resetChanges,
   getOpenTabs: () => openTabs,
 });
 
@@ -256,7 +259,9 @@ function connectWorkspaceEvents() {
     eventSource = null;
   }
   state.sseState = "connecting";
-  const es = new EventSource("/api/events");
+  const activeWs = getActiveWorkspace();
+  const url = activeWs ? "/api/events?ws=" + encodeURIComponent(activeWs) : "/api/events";
+  const es = new EventSource(url);
   eventSource = es;
 
   es.onopen = () => {

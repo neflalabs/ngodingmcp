@@ -30,7 +30,8 @@ func (u *UI) handleEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 
-	events, unsubscribe := u.ws.Subscribe()
+	ws := u.requestWS(r)
+	events, unsubscribe := ws.Subscribe()
 	defer unsubscribe()
 
 	var sessionEvents <-chan struct{}
@@ -45,7 +46,7 @@ func (u *UI) handleEvents(w http.ResponseWriter, r *http.Request) {
 	// Send initial hello with current revision so the client can detect missed
 	// updates on reconnect.
 	initPayload, _ := json.Marshal(map[string]any{
-		"seq": u.ws.Revision(),
+		"seq": ws.Revision(),
 		"op":  "hello",
 	})
 	_, _ = fmt.Fprintf(w, "data: %s\n\n", initPayload)
