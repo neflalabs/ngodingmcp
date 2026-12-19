@@ -39,13 +39,13 @@ const (
 
 // Sentinel errors returned by the manager.
 var (
-	ErrClosed      = errors.New("process manager is shut down")
-	ErrNotFound    = errors.New("process not found")
-	ErrExists      = errors.New("process name already exists")
-	ErrTooMany     = errors.New("too many processes")
-	ErrNotReady    = errors.New("process did not become ready")
-	ErrInvalidDir  = errors.New("invalid working directory")
-	ErrInvalidEnv  = errors.New("environment variable is not allowed")
+	ErrClosed         = errors.New("process manager is shut down")
+	ErrNotFound       = errors.New("process not found")
+	ErrExists         = errors.New("process name already exists")
+	ErrTooMany        = errors.New("too many processes")
+	ErrNotReady       = errors.New("process did not become ready")
+	ErrInvalidDir     = errors.New("invalid working directory")
+	ErrInvalidEnv     = errors.New("environment variable is not allowed")
 	ErrInvalidPort    = errors.New("invalid port")
 	ErrPortBusy       = errors.New("ready port already in use")
 	ErrProcessRunning = errors.New("process is still running")
