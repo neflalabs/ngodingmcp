@@ -450,9 +450,18 @@ window.addEventListener("beforeunload", (ev) => {
   }
 });
 
+function registerServiceWorker() {
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
+    });
+  }
+}
+
 (async function init() {
   updateUI();
   connectWorkspaceEvents();
+  registerServiceWorker();
   try {
     const info = await api("/info");
     $("rootPath").textContent = info.root;

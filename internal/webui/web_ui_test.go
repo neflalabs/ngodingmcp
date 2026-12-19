@@ -241,3 +241,73 @@ func TestStaticAssetsRevalidateWithETag(t *testing.T) {
 		t.Errorf("conditional JS GET status = %d, want 304", recJS2.Code)
 	}
 }
+
+func TestPWAAssets(t *testing.T) {
+	ws, err := workspace.New(t.TempDir(), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ui := New(ws, auth.New("tok", "session"), "test")
+	mux := http.NewServeMux()
+	ui.RegisterPWARoutes(mux)
+
+	cases := []struct {
+		path      string
+		wantCT    string
+		swAllowed bool
+		wantSub   string
+	}{
+		{path: "/manifest.webmanifest", wantCT: "application/manifest+json", wantSub: `"display": "standalone"`},
+		{path: "/sw.js", wantCT: "text/javascript", swAllowed: true, wantSub: "shouldBypass"},
+		{path: "/icon-192.png", wantCT: "image/png", wantSub: "PNG"},
+		{path: "/icon-512.png", wantCT: "image/png", wantSub: "PNG"},
+		{path: "/apple-touch-icon.png", wantCT: "image/png", wantSub: "PNG"},
+	}
+
+	for _, tc := range cases {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		if rec.Code != http.StatusOK {
+			t.Errorf("GET %s = %d, want 200", tc.path, rec.Code)
+			continue
+		}
+		if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, tc.wantCT) {
+			t.Errorf("GET %s Content-Type = %q, want substring %q", tc.path, ct, tc.wantCT)
+		}
+		if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
+			t.Errorf("GET %s Cache-Control = %q, want no-cache", tc.path, cc)
+		}
+		if etag := rec.Header().Get("ETag"); etag == "" {
+			t.Errorf("GET %s ETag is empty", tc.path)
+		}
+		if tc.swAllowed && rec.Header().Get("Service-Worker-Allowed") != "/" {
+			t.Errorf("GET %s Service-Worker-Allowed = %q, want /", tc.path, rec.Header().Get("Service-Worker-Allowed"))
+		}
+		if !strings.Contains(rec.Body.String(), tc.wantSub) {
+			t.Errorf("GET %s body missing %q", tc.path, tc.wantSub)
+		}
+	}
+
+	// HTML pages must reference the manifest, icons, and apple-touch-icon.
+	for _, pageName := range []string{"index", "login"} {
+		rec := httptest.NewRecorder()
+		if pageName == "index" {
+			ui.Index(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+		} else {
+			ui.LoginPage(rec, httptest.NewRequest(http.MethodGet, "/login", nil))
+		}
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d", pageName, rec.Code)
+		}
+		body := rec.Body.String()
+		for _, want := range []string{
+			`rel="manifest" href="/manifest.webmanifest"`,
+			`rel="icon" type="image/svg+xml" href="/static/favicon.svg`,
+			`rel="apple-touch-icon" href="/apple-touch-icon.png"`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s page missing %q", pageName, want)
+			}
+		}
+	}
+}

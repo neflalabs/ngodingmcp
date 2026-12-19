@@ -172,6 +172,7 @@ func New(cfg Config) (*Server, error) {
 	mux.Handle("POST /login", http.HandlerFunc(ui.LoginSubmit))
 	mux.Handle("POST /logout", http.HandlerFunc(ui.Logout))
 	mux.Handle("GET /static/", ui.Static())
+	ui.RegisterPWARoutes(mux)
 	if oauthServer != nil {
 		oauthServer.RegisterRoutes(mux)
 	}
@@ -447,6 +448,11 @@ func skipRequestLog(path string, status int) bool {
 		return false
 	}
 	return strings.HasPrefix(path, "/static/") ||
+		path == "/manifest.webmanifest" ||
+		path == "/sw.js" ||
+		path == "/icon-192.png" ||
+		path == "/icon-512.png" ||
+		path == "/apple-touch-icon.png" ||
 		path == "/api/logs" ||
 		path == "/api/logs/stream"
 }

@@ -166,6 +166,55 @@ func (u *UI) Static() http.Handler {
 	}))
 }
 
+var pwaAssets = map[string]struct {
+	file        string
+	contentType string
+	swAllowed   bool
+}{
+	"/manifest.webmanifest": {file: "manifest.webmanifest", contentType: "application/manifest+json; charset=utf-8"},
+	"/sw.js":                {file: "sw.js", contentType: "text/javascript; charset=utf-8", swAllowed: true},
+	"/icon-192.png":         {file: "icon-192.png", contentType: "image/png"},
+	"/icon-512.png":         {file: "icon-512.png", contentType: "image/png"},
+	"/apple-touch-icon.png": {file: "apple-touch-icon.png", contentType: "image/png"},
+}
+
+// PWAAsset serves root-level PWA files (manifest, service worker, and PNG icons)
+// directly from the embedded web filesystem without requiring login.
+func (u *UI) PWAAsset(w http.ResponseWriter, r *http.Request) {
+	spec, ok := pwaAssets[r.URL.Path]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	sub, err := fs.Sub(webFS, "web")
+	if err != nil {
+		http.Error(w, "embedded assets unavailable", http.StatusInternalServerError)
+		return
+	}
+	data, err := fs.ReadFile(sub, spec.file)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	meta := getStaticMeta()
+	if tag, ok := meta.etags[spec.file]; ok {
+		w.Header().Set("ETag", tag)
+	}
+	w.Header().Set("Content-Type", spec.contentType)
+	w.Header().Set("Cache-Control", "no-cache")
+	if spec.swAllowed {
+		w.Header().Set("Service-Worker-Allowed", "/")
+	}
+	http.ServeContent(w, r, spec.file, time.Time{}, bytes.NewReader(data))
+}
+
+// RegisterPWARoutes mounts the root-level PWA endpoints on mux.
+func (u *UI) RegisterPWARoutes(mux *http.ServeMux) {
+	for route := range pwaAssets {
+		mux.HandleFunc("GET "+route, u.PWAAsset)
+	}
+}
+
 // Index serves the main editor page.
 func (u *UI) Index(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
