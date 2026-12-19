@@ -81,9 +81,16 @@ func (u *UI) SetLogBuffer(b *logbuf.Buffer) { u.logBuf = b }
 // SetRestarter attaches the callback used by POST /api/restart.
 func (u *UI) SetRestarter(fn func() (string, error)) { u.restarter = fn }
 
+type cachedJSAsset struct {
+	body []byte
+	etag string
+}
+
 type staticAssetMeta struct {
-	version string
-	etags   map[string]string
+	sub      fs.FS
+	version  string
+	etags    map[string]string
+	jsAssets map[string]cachedJSAsset
 }
 
 var (
@@ -107,6 +114,7 @@ func getStaticMeta() staticAssetMeta {
 		sort.Strings(names)
 
 		etags := make(map[string]string, len(names))
+		rawJS := make(map[string][]byte)
 		overall := sha256.New()
 		for _, name := range names {
 			data, err := fs.ReadFile(sub, name)
@@ -115,13 +123,28 @@ func getStaticMeta() staticAssetMeta {
 			}
 			sum := sha256.Sum256(data)
 			etags[name] = `"` + hex.EncodeToString(sum[:8]) + `"`
+			if strings.HasSuffix(name, ".js") {
+				rawJS[name] = data
+			}
 			_, _ = overall.Write([]byte(name))
 			_, _ = overall.Write([]byte{0})
 			_, _ = overall.Write(sum[:])
 		}
+		version := hex.EncodeToString(overall.Sum(nil)[:4])
+		jsAssets := make(map[string]cachedJSAsset, len(rawJS))
+		for name, data := range rawJS {
+			body := versionImports(data, version)
+			sum := sha256.Sum256(body)
+			jsAssets[name] = cachedJSAsset{
+				body: body,
+				etag: `"` + hex.EncodeToString(sum[:8]) + `"`,
+			}
+		}
 		staticMeta = staticAssetMeta{
-			version: hex.EncodeToString(overall.Sum(nil)[:4]),
-			etags:   etags,
+			sub:      sub,
+			version:  version,
+			etags:    etags,
+			jsAssets: jsAssets,
 		}
 	})
 	return staticMeta
@@ -139,24 +162,16 @@ func versionImports(src []byte, v string) []byte {
 // Static serves embedded CSS/JS under /static/ with content-hash ETags and
 // revalidation so rebuilt binaries never mix stale styles with fresh HTML.
 func (u *UI) Static() http.Handler {
-	sub, err := fs.Sub(webFS, "web")
-	if err != nil {
-		panic(err)
-	}
 	meta := getStaticMeta()
-	fileServer := http.FileServer(http.FS(sub))
+	fileServer := http.FileServer(http.FS(meta.sub))
 	return http.StripPrefix("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
-		if strings.HasSuffix(name, ".js") {
-			if data, err := fs.ReadFile(sub, name); err == nil {
-				body := versionImports(data, meta.version)
-				sum := sha256.Sum256(body)
-				w.Header().Set("ETag", `"`+hex.EncodeToString(sum[:8])+`"`)
-				w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-				w.Header().Set("Cache-Control", "no-cache")
-				http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body))
-				return
-			}
+		if asset, ok := meta.jsAssets[name]; ok {
+			w.Header().Set("ETag", asset.etag)
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-cache")
+			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(asset.body))
+			return
 		}
 		if tag, ok := meta.etags[name]; ok {
 			w.Header().Set("ETag", tag)
@@ -186,17 +201,12 @@ func (u *UI) PWAAsset(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	sub, err := fs.Sub(webFS, "web")
-	if err != nil {
-		http.Error(w, "embedded assets unavailable", http.StatusInternalServerError)
-		return
-	}
-	data, err := fs.ReadFile(sub, spec.file)
+	meta := getStaticMeta()
+	data, err := fs.ReadFile(meta.sub, spec.file)
 	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	meta := getStaticMeta()
 	if tag, ok := meta.etags[spec.file]; ok {
 		w.Header().Set("ETag", tag)
 	}
