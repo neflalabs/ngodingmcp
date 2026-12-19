@@ -61,7 +61,11 @@ function renderTimeline() {
   const listEl = $("changesTimeline");
   if (!listEl) return;
   if (!changesList.length) {
-    listEl.innerHTML = `<div class="logs-empty">No code changes recorded yet.</div>`;
+    listEl.textContent = "";
+    const empty = document.createElement("div");
+    empty.className = "logs-empty";
+    empty.textContent = "No code changes recorded yet.";
+    listEl.appendChild(empty);
     return;
   }
   const frag = document.createDocumentFragment();
@@ -121,7 +125,7 @@ function renderTimeline() {
     btn.addEventListener("click", () => selectChange(chg.id));
     frag.appendChild(btn);
   }
-  listEl.innerHTML = "";
+  listEl.textContent = "";
   listEl.appendChild(frag);
 }
 
@@ -136,7 +140,11 @@ function renderDiffView(detail) {
     titleEl.textContent = "Select a change";
     if (btnCopy) btnCopy.classList.add("hidden");
     if (btnOpen) btnOpen.classList.add("hidden");
-    diffEl.innerHTML = `<div class="logs-empty">Select a change from the timeline to inspect its diff.</div>`;
+    diffEl.textContent = "";
+    const empty = document.createElement("div");
+    empty.className = "logs-empty";
+    empty.textContent = "Select a change from the timeline to inspect its diff.";
+    diffEl.appendChild(empty);
     return;
   }
 
@@ -157,7 +165,11 @@ function renderDiffView(detail) {
       : detail.op === "mkdir"
         ? `Created directory ${detail.path}.`
         : "No text diff available (binary, empty, or protected file).";
-    diffEl.innerHTML = `<div class="logs-empty">${msg}</div>`;
+    diffEl.textContent = "";
+    const empty = document.createElement("div");
+    empty.className = "logs-empty";
+    empty.textContent = msg;
+    diffEl.appendChild(empty);
     return;
   }
 
@@ -182,7 +194,7 @@ function renderDiffView(detail) {
     row.textContent = line || " ";
     pre.appendChild(row);
   }
-  diffEl.innerHTML = "";
+  diffEl.textContent = "";
   diffEl.appendChild(pre);
 }
 

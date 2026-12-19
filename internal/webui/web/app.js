@@ -62,6 +62,7 @@ import {
 import {
   procLogs,
   loadProcesses,
+  startProcessPolling,
   pollProcLogs,
   closeProcLogs,
   bindProcessListeners,
@@ -475,9 +476,7 @@ function registerServiceWorker() {
     if (info.processesEnabled) {
       $("procPanel").classList.remove("hidden");
       await loadProcesses();
-      setInterval(() => {
-        if (!document.hidden) loadProcesses();
-      }, 3000);
+      startProcessPolling();
       document.addEventListener("visibilitychange", () => {
         if (!document.hidden) {
           loadProcesses();

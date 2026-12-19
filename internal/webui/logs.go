@@ -84,8 +84,16 @@ func (u *UI) handleLogsStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
 
-	var lastSeq uint64
+	var (
+		ch          <-chan logbuf.Entry
+		unsubscribe func()
+		lastSeq     uint64
+	)
 	if u.logBuf != nil {
+		// Subscribe before reading the snapshot and flushing "hello" so entries
+		// appended concurrently between snapshot and subscribe are never dropped.
+		ch, unsubscribe = u.logBuf.Subscribe()
+		defer unsubscribe()
 		if snap := u.logBuf.Snapshot(1); len(snap) > 0 {
 			lastSeq = snap[0].Seq
 		}
@@ -100,8 +108,6 @@ func (u *UI) handleLogsStream(w http.ResponseWriter, r *http.Request) {
 	if u.logBuf == nil {
 		return
 	}
-	ch, unsubscribe := u.logBuf.Subscribe()
-	defer unsubscribe()
 
 	heartbeat := time.NewTicker(25 * time.Second)
 	defer heartbeat.Stop()

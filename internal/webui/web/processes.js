@@ -5,8 +5,33 @@ import { uiConfirm } from "./dialog.js";
 
 // Cap the lines kept in the viewer so a chatty dev server cannot grow the page forever.
 const PROC_LOG_MAX_LINES = 5000;
+const PROC_POLL_ACTIVE_MS = 3000;
+const PROC_POLL_IDLE_MS = 15000;
+const PROC_LOG_POLL_ACTIVE_MS = 1000;
+const PROC_LOG_POLL_ERROR_MS = 3000;
 
 export const procLogs = { name: null, after: 0, pid: null, timer: null, busy: false, lines: 0 };
+
+let procPollEnabled = false;
+let procPollTimer = null;
+let hasRunningProcs = false;
+
+function scheduleProcessPoll() {
+  if (!procPollEnabled) return;
+  clearTimeout(procPollTimer);
+  procPollTimer = setTimeout(() => {
+    if (!document.hidden) {
+      loadProcesses();
+    } else {
+      scheduleProcessPoll();
+    }
+  }, hasRunningProcs ? PROC_POLL_ACTIVE_MS : PROC_POLL_IDLE_MS);
+}
+
+export function startProcessPolling() {
+  procPollEnabled = true;
+  scheduleProcessPoll();
+}
 
 export function procStatus(p) {
   if (p.running && p.stopping) return "stopping";
@@ -119,12 +144,14 @@ export async function loadProcesses() {
     const data = await api("/processes");
     if (seq !== procLoadSeq) return null;
     const procs = data.processes || [];
+    hasRunningProcs = procs.some((p) => p.running);
     if (procs.length === 0) {
       list.innerHTML = "";
       const li = document.createElement("li");
       li.className = "proc-empty";
       li.textContent = "no background processes";
       list.appendChild(li);
+      scheduleProcessPoll();
       return procs;
     }
     // Remove empty/unavailable placeholder if present.
@@ -151,15 +178,18 @@ export async function loadProcesses() {
     for (const [name, el] of existing) {
       if (!seen.has(name)) el.remove();
     }
+    scheduleProcessPoll();
     return procs;
   } catch (err) {
     if (seq !== procLoadSeq) return null;
+    hasRunningProcs = false;
     // The panel is optional; keep the editor usable if the endpoint fails.
     list.innerHTML = "";
     const li = document.createElement("li");
     li.className = "proc-empty";
     li.textContent = "unavailable: " + err.message;
     list.appendChild(li);
+    scheduleProcessPoll();
     return null;
   }
 }
@@ -188,14 +218,14 @@ export function openProcLogs(name) {
   $("procLogsOutput").textContent = "";
   const modal = $("procLogsModal");
   if (!modal.open) modal.showModal();
-  clearInterval(procLogs.timer);
+  clearTimeout(procLogs.timer);
+  procLogs.timer = null;
   pollProcLogs();
-  procLogs.timer = setInterval(pollProcLogs, 1000);
   loadProcesses();
 }
 
 export function closeProcLogs() {
-  clearInterval(procLogs.timer);
+  clearTimeout(procLogs.timer);
   procLogs.timer = null;
   procLogs.name = null;
   const modal = $("procLogsModal");
@@ -232,7 +262,10 @@ function noteProcLog(text) {
 export async function pollProcLogs() {
   const name = procLogs.name;
   if (!name || procLogs.busy || document.hidden) return;
+  clearTimeout(procLogs.timer);
+  procLogs.timer = null;
   procLogs.busy = true;
+  let nextDelay = 0;
   try {
     const q = procLogs.after > 0 ? "?after=" + procLogs.after : "?tail=500";
     const data = await api("/processes/" + encodeURIComponent(name) + "/logs" + q);
@@ -260,10 +293,17 @@ export async function pollProcLogs() {
     $("procLogsMeta").textContent =
       status + " · " + pid + " · " + formatProcDuration(p.durationMs) + " · " + (p.argv || []).join(" ");
     $("btnProcLogsStop").disabled = !p.running || !!p.stopping;
+    if (p.running) nextDelay = PROC_LOG_POLL_ACTIVE_MS;
   } catch (err) {
-    if (procLogs.name === name) $("procLogsMeta").textContent = "error: " + err.message;
+    if (procLogs.name === name) {
+      $("procLogsMeta").textContent = "error: " + err.message;
+      nextDelay = PROC_LOG_POLL_ERROR_MS;
+    }
   } finally {
     procLogs.busy = false;
+    if (procLogs.name === name && nextDelay > 0) {
+      procLogs.timer = setTimeout(pollProcLogs, nextDelay);
+    }
   }
 }
 

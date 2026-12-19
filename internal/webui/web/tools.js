@@ -13,7 +13,7 @@ export async function runSearch() {
   if (!q) {
     searchSeq++;
     searchResults.classList.add("hidden");
-    searchResults.innerHTML = "";
+    searchResults.textContent = "";
     return;
   }
   const seq = ++searchSeq;
@@ -21,7 +21,7 @@ export async function runSearch() {
   try {
     const data = await api(`/search?q=${encodeURIComponent(q)}&glob=${encodeURIComponent(glob)}`);
     if (seq !== searchSeq) return;
-    searchResults.innerHTML = "";
+    searchResults.textContent = "";
     if (!data.matches.length) {
       searchResults.textContent = "no matches";
     } else {
@@ -54,7 +54,7 @@ let statsLoadSeq = 0;
 
 export function openStatsModal() {
   $("statsModal").showModal();
-  $("statsBody").innerHTML = "Fetching workspace stats…";
+  $("statsBody").textContent = "Fetching workspace stats…";
   loadStats();
 }
 
@@ -133,7 +133,7 @@ export async function executeSearchReplace(dryRun) {
   }
 
   resDiv.classList.remove("hidden");
-  resDiv.innerHTML = "Processing…";
+  resDiv.textContent = "Processing…";
 
   try {
     const res = await api("/search-replace", {
@@ -183,7 +183,7 @@ export function addUploadFiles(fileList) {
 
 export function renderUploadList() {
   const list = $("uploadList");
-  list.innerHTML = "";
+  list.textContent = "";
   upload.files.forEach((f, i) => {
     const li = document.createElement("li");
     const name = document.createElement("span");
@@ -224,7 +224,7 @@ export async function sendUpload() {
       return;
     }
     const data = await res.json().catch(() => ({}));
-    resDiv.innerHTML = "";
+    resDiv.textContent = "";
     const files = data.files || [];
     if (files.length === 0) {
       resDiv.textContent = data.error || res.statusText;
@@ -319,7 +319,7 @@ export function bindToolsListeners() {
       scheduleLiveSearch.cancel();
       searchSeq++;
       searchResults.classList.add("hidden");
-      searchResults.innerHTML = "";
+      searchResults.textContent = "";
       return;
     }
     scheduleLiveSearch();
