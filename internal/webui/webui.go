@@ -487,7 +487,7 @@ func (u *UI) filesAPI() http.Handler {
 	mux.HandleFunc("GET /validate", u.handleValidate)
 	mux.HandleFunc("POST /search-replace", u.handleSearchReplace)
 	mux.HandleFunc("POST /upload", u.handleUpload)
-	if u.procs != nil {
+	if u.procs != nil || u.procsResolver != nil || u.wsResolver != nil {
 		mux.HandleFunc("GET /processes", u.handleProcesses)
 		mux.HandleFunc("GET /processes/{name}/logs", u.handleProcessLogs)
 		mux.HandleFunc("POST /processes/{name}/stop", u.handleStopProcess)
