@@ -2,7 +2,11 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -43,12 +47,21 @@ type sessionState struct {
 	lastSeen time.Time
 }
 
+type persistedSession struct {
+	Root     string    `json:"root"`
+	Name     string    `json:"name,omitempty"`
+	Label    string    `json:"label,omitempty"`
+	Explicit bool      `json:"explicit,omitempty"`
+	LastSeen time.Time `json:"lastSeen"`
+}
+
 // sessionRegistry maps Mcp-Session-Id values to each client's active workspace.
 type sessionRegistry struct {
 	mu       sync.RWMutex
 	sessions map[string]*sessionState
 	subs     map[chan struct{}]struct{}
 	now      func() time.Time
+	filePath string
 }
 
 func newSessionRegistry() *sessionRegistry {
@@ -57,6 +70,92 @@ func newSessionRegistry() *sessionRegistry {
 		subs:     make(map[chan struct{}]struct{}),
 		now:      time.Now,
 	}
+}
+
+func (r *sessionRegistry) setStorePath(path string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.filePath = path
+}
+
+func (r *sessionRegistry) load() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.filePath == "" {
+		return nil
+	}
+	data, err := os.ReadFile(r.filePath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	var saved map[string]persistedSession
+	if err := json.Unmarshal(data, &saved); err != nil {
+		return err
+	}
+	for id, s := range saved {
+		if id == "" || s.Root == "" {
+			continue
+		}
+		r.sessions[id] = &sessionState{
+			root:     s.Root,
+			name:     s.Name,
+			label:    s.Label,
+			explicit: s.Explicit,
+			lastSeen: s.LastSeen,
+		}
+	}
+	return nil
+}
+
+// saveLocked atomically writes the current session map to r.filePath.
+// Caller must hold r.mu.
+func (r *sessionRegistry) saveLocked() error {
+	if r.filePath == "" {
+		return nil
+	}
+	out := make(map[string]persistedSession, len(r.sessions))
+	for id, st := range r.sessions {
+		out[id] = persistedSession{
+			Root:     st.root,
+			Name:     st.name,
+			Label:    st.label,
+			Explicit: st.explicit,
+			LastSeen: st.lastSeen,
+		}
+	}
+	data, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(r.filePath), 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(r.filePath), ".sessions-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Chmod(tmpPath, 0o600); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Rename(tmpPath, r.filePath); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
 }
 
 // notifyLocked wakes session subscribers without blocking. Caller must hold
@@ -123,6 +222,7 @@ func (r *sessionRegistry) set(id, root, name, label string, explicit bool) {
 		lastSeen: r.now(),
 	}
 	if changed {
+		_ = r.saveLocked()
 		r.notifyLocked()
 	}
 }
@@ -148,6 +248,7 @@ func (r *sessionRegistry) rebindUnbound(root, name string) {
 		}
 	}
 	if changed {
+		_ = r.saveLocked()
 		r.notifyLocked()
 	}
 }
@@ -173,6 +274,7 @@ func (r *sessionRegistry) delete(id string) {
 		return
 	}
 	delete(r.sessions, id)
+	_ = r.saveLocked()
 	r.notifyLocked()
 }
 
@@ -208,7 +310,21 @@ func (r *sessionRegistry) list() []ActiveSession {
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {
-		return out[i].LastSeen.After(out[j].LastSeen)
+		li := strings.ToLower(out[i].Label)
+		lj := strings.ToLower(out[j].Label)
+		if li != lj {
+			if li == "" {
+				return false
+			}
+			if lj == "" {
+				return true
+			}
+			return li < lj
+		}
+		if out[i].ShortID != out[j].ShortID {
+			return out[i].ShortID < out[j].ShortID
+		}
+		return out[i].ID < out[j].ID
 	})
 	return out
 }
@@ -225,6 +341,7 @@ func (r *sessionRegistry) sweepIdle(ttl time.Duration) int {
 		}
 	}
 	if removed > 0 {
+		_ = r.saveLocked()
 		r.notifyLocked()
 	}
 	return removed

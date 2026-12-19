@@ -171,6 +171,12 @@ func NewCore(cfg Config) (*Core, error) {
 	}
 
 	sessions := newSessionRegistry()
+	if cfgPath, err := config.Path(); err == nil {
+		sessions.setStorePath(filepath.Join(filepath.Dir(cfgPath), "sessions.json"))
+		if err := sessions.load(); err != nil && logger != nil {
+			logger.Warn("load sessions store", "err", err)
+		}
+	}
 	pool := newWorkspacePool(func(settings workspace.Settings) (*poolEntry, error) {
 		pws, err := workspace.New(settings.Root, settings.MaxRead)
 		if err != nil {
