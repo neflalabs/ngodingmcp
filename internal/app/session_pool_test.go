@@ -137,9 +137,15 @@ func TestMultiSessionSwitchIsolationAndProtection(t *testing.T) {
 		pool:     pool,
 	}
 
-	// Empty session ID must be rejected for switch_workspace.
-	if _, err := mgr.SwitchWorkspace(context.Background(), "beta", false); err == nil {
-		t.Fatal("expected SwitchWorkspace without session ID to fail")
+	// Empty session ID falls back to switching the global workspace.
+	if _, err := mgr.SwitchWorkspace(context.Background(), "beta", false); err != nil {
+		t.Fatalf("expected SwitchWorkspace without session ID to fall back globally, got: %v", err)
+	}
+	if mgr.ws.Root() != rootB {
+		t.Fatalf("expected global root %q after fallback switch, got %q", rootB, mgr.ws.Root())
+	}
+	if _, err := mgr.SwitchWorkspace(context.Background(), "alpha", false); err != nil {
+		t.Fatalf("expected SwitchWorkspace restore to alpha to succeed, got: %v", err)
 	}
 
 	ctxA := mcpserver.WithSessionID(context.Background(), "sess-client-a")

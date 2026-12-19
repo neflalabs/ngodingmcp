@@ -66,10 +66,12 @@ var _ mcpserver.SessionResolver = (*workspaceManager)(nil)
 func (m *workspaceManager) ResolveSession(id string) (mcpserver.SessionContext, bool) {
 	root := m.ws.Root()
 	name := ""
+	registered := false
 	if id != "" && m.sessions != nil {
 		if r, n, ok := m.sessions.get(id); ok && r != "" {
 			root = r
 			name = n
+			registered = true
 		}
 	}
 	if name == "" {
@@ -79,6 +81,9 @@ func (m *workspaceManager) ResolveSession(id string) (mcpserver.SessionContext, 
 				break
 			}
 		}
+	}
+	if id != "" && m.sessions != nil && !registered {
+		m.sessions.set(id, root, name)
 	}
 	if m.pool != nil {
 		if e, ok := m.pool.get(root); ok && e.ws != nil {
@@ -147,7 +152,17 @@ func (m *workspaceManager) ListWorkspaces(ctx context.Context) (mcpserver.Worksp
 func (m *workspaceManager) SwitchWorkspace(ctx context.Context, name string, stopProcesses bool) (mcpserver.WorkspaceSwitchResult, error) {
 	sid := mcpserver.SessionIDFromContext(ctx)
 	if sid == "" {
-		return mcpserver.WorkspaceSwitchResult{}, errors.New("cannot switch workspace without an active MCP session id")
+		res, err := m.Switch(ctx, name, stopProcesses)
+		if err != nil {
+			if errors.Is(err, webui.ErrWorkspaceNotFound) {
+				return mcpserver.WorkspaceSwitchResult{}, fmt.Errorf("workspace %q not found; call list_workspaces", name)
+			}
+			return mcpserver.WorkspaceSwitchResult{}, err
+		}
+		return mcpserver.WorkspaceSwitchResult{
+			Name:             res.Name,
+			StoppedProcesses: res.StoppedProcesses,
+		}, nil
 	}
 
 	m.mu.Lock()
@@ -474,9 +489,13 @@ func (m *workspaceManager) Switch(ctx context.Context, name string, stopProcesse
 	// Remember the active workspace for the next start. A failure here does
 	// not undo the switch.
 	if err := m.store.Update(func(c *config.Config) { c.Root = root }); err != nil {
-		m.logger.Warn("remember active workspace", "err", err)
+		if m.logger != nil {
+			m.logger.Warn("remember active workspace", "err", err)
+		}
 	}
-	m.logger.Info("workspace switched", "name", entry.Name, "stopped_processes", len(stopped))
+	if m.logger != nil {
+		m.logger.Info("workspace switched", "name", entry.Name, "stopped_processes", len(stopped))
+	}
 	if stopped == nil {
 		stopped = []string{}
 	}

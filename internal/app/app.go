@@ -137,9 +137,8 @@ func New(cfg Config) (*Server, error) {
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return core.MCPServer },
-		// Stateless: every tool call is plain request/response, so no session
-		// state is kept. A restart then never invalidates a client's
-		// Mcp-Session-Id, and chats keep working without re-initializing.
+		// Stateful: issues Mcp-Session-Id per client so switch_workspace and
+		// Active Sessions track each client's workspace independently.
 		&mcp.StreamableHTTPOptions{Logger: logger, Stateless: true},
 	)
 
