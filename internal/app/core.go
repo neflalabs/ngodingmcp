@@ -8,6 +8,8 @@ package app
 import (
 	"context"
 	"log/slog"
+	"path/filepath"
+	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	mayamcpapi "github.com/neflalabs/mayamcp/api"
@@ -38,14 +40,58 @@ type Core struct {
 	Disabled   []mcpserver.Module
 }
 
-func attachChangeHistory(ws *workspace.Workspace, logger *slog.Logger) {
-	if histPath, err := changehistory.DefaultHistoryPath(ws.Root()); err == nil {
-		if chBuf, err := changehistory.New(changehistory.Options{Path: histPath}); err == nil {
-			ws.SetChangeHistory(chBuf)
-		} else if logger != nil {
+type changeHistoryCache struct {
+	mu      sync.Mutex
+	buffers map[string]*changehistory.Buffer
+}
+
+func newChangeHistoryCache() *changeHistoryCache {
+	return &changeHistoryCache{buffers: make(map[string]*changehistory.Buffer)}
+}
+
+func canonicalRoot(root string) string {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		abs = root
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return filepath.Clean(real)
+	}
+	return filepath.Clean(abs)
+}
+
+func attachChangeHistory(cache *changeHistoryCache, ws *workspace.Workspace, logger *slog.Logger) {
+	key := canonicalRoot(ws.Root())
+	if cache != nil {
+		cache.mu.Lock()
+		if existing, ok := cache.buffers[key]; ok {
+			cache.mu.Unlock()
+			ws.SetChangeHistory(existing)
+			return
+		}
+		cache.mu.Unlock()
+	}
+	histPath, err := changehistory.DefaultHistoryPath(key)
+	if err != nil {
+		return
+	}
+	chBuf, err := changehistory.New(changehistory.Options{Path: histPath})
+	if err != nil {
+		if logger != nil {
 			logger.Warn("change history disabled: load failed", "err", err)
 		}
+		return
 	}
+	if cache != nil {
+		cache.mu.Lock()
+		if existing, ok := cache.buffers[key]; ok {
+			chBuf = existing
+		} else {
+			cache.buffers[key] = chBuf
+		}
+		cache.mu.Unlock()
+	}
+	ws.SetChangeHistory(chBuf)
 }
 
 // withDefaults resolves the empty fields shared by New and NewCore.
@@ -84,8 +130,9 @@ func NewCore(cfg Config) (*Core, error) {
 	if err != nil {
 		return nil, err
 	}
+	historyCache := newChangeHistoryCache()
 	ws.SetAllowSensitive(cfg.AllowSensitive)
-	attachChangeHistory(ws, logger)
+	attachChangeHistory(historyCache, ws, logger)
 	if cfg.AllowSensitive {
 		logger.Warn("sensitive-file protection is disabled (--allow-sensitive)")
 	}
@@ -130,7 +177,7 @@ func NewCore(cfg Config) (*Core, error) {
 			return nil, err
 		}
 		pws.SetAllowSensitive(settings.AllowSensitive)
-		attachChangeHistory(pws, logger)
+		attachChangeHistory(historyCache, pws, logger)
 		var prun *runner.Runner
 		var pprocs *procman.Manager
 		if cfg.AllowRun {
@@ -153,11 +200,37 @@ func NewCore(cfg Config) (*Core, error) {
 				return nil, err
 			}
 		}
+		pwsRoot := canonicalRoot(pws.Root())
+		events, unsubscribe := pws.Subscribe()
+		stopCh := make(chan struct{})
+		var stopOnce sync.Once
+		stopForward := func() {
+			stopOnce.Do(func() {
+				close(stopCh)
+				unsubscribe()
+			})
+		}
+		go func() {
+			for {
+				select {
+				case <-stopCh:
+					return
+				case ev, ok := <-events:
+					if !ok {
+						return
+					}
+					if canonicalRoot(ws.Root()) == pwsRoot {
+						ws.Notify(ev.Op, ev.Path, ev.From)
+					}
+				}
+			}
+		}()
 		return &poolEntry{
-			root:   pws.Root(),
-			ws:     pws,
-			runner: prun,
-			procs:  pprocs,
+			root:        pws.Root(),
+			ws:          pws,
+			runner:      prun,
+			procs:       pprocs,
+			stopForward: stopForward,
 		}, nil
 	})
 	// Do not seed the pool with ws/runner/procs: those pointers belong to
@@ -172,8 +245,9 @@ func NewCore(cfg Config) (*Core, error) {
 		procs:    procMgr,
 		defaults: webui.WorkspaceDefaults{AllowSensitive: cfg.AllowSensitive, MaxFileBytes: ws.MaxRead()},
 		logger:   logger,
-		sessions: sessions,
-		pool:     pool,
+		sessions:     sessions,
+		pool:         pool,
+		historyCache: historyCache,
 	}
 
 	toolOpts := mcpserver.Options{

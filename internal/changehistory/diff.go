@@ -19,12 +19,22 @@ func IsBinary(data []byte) bool {
 	return bytes.IndexByte(data, 0) >= 0
 }
 
-// ComputeDiff generates a compact unified diff (3 lines of context) along with
-// added/removed line counts and whether the diff was truncated.
-func ComputeDiff(oldPath, newPath string, oldData, newData []byte) (diffText string, added, removed int, truncated bool) {
+// DiffResult holds the unified diff output and metadata for a file change.
+type DiffResult struct {
+	Diff      string
+	Added     int
+	Removed   int
+	Truncated bool
+	Binary    bool
+}
+
+// ComputeDiffWithMeta generates a compact unified diff (3 lines of context) along
+// with line counts, truncation state, and binary file detection.
+func ComputeDiffWithMeta(oldPath, newPath string, oldData, newData []byte) DiffResult {
 	if IsBinary(oldData) || IsBinary(newData) {
-		return "", 0, 0, false
+		return DiffResult{Binary: true}
 	}
+	var truncated bool
 	if len(oldData) > MaxSnapshotBytes {
 		oldData = oldData[:MaxSnapshotBytes]
 		truncated = true
@@ -47,7 +57,7 @@ func ComputeDiff(oldPath, newPath string, oldData, newData []byte) (diffText str
 			}
 		}
 		if same {
-			return "", 0, 0, truncated
+			return DiffResult{Truncated: truncated}
 		}
 	}
 
@@ -71,6 +81,7 @@ func ComputeDiff(oldPath, newPath string, oldData, newData []byte) (diffText str
 	}
 
 	var ops []editOp
+	var added, removed int
 	// Leading context before changed block.
 	ctxStart := prefix - diffContext
 	if ctxStart < 0 {
@@ -219,12 +230,29 @@ func ComputeDiff(oldPath, newPath string, oldData, newData []byte) (diffText str
 			if b.Len() >= MaxDiffBytes {
 				truncated = true
 				b.WriteString("... (diff truncated)\n")
-				return b.String(), added, removed, truncated
+				return DiffResult{
+					Diff:      b.String(),
+					Added:     added,
+					Removed:   removed,
+					Truncated: truncated,
+				}
 			}
 		}
 	}
 
-	return b.String(), added, removed, truncated
+	return DiffResult{
+		Diff:      b.String(),
+		Added:     added,
+		Removed:   removed,
+		Truncated: truncated,
+	}
+}
+
+// ComputeDiff generates a compact unified diff (3 lines of context) along with
+// added/removed line counts and whether the diff was truncated.
+func ComputeDiff(oldPath, newPath string, oldData, newData []byte) (diffText string, added, removed int, truncated bool) {
+	res := ComputeDiffWithMeta(oldPath, newPath, oldData, newData)
+	return res.Diff, res.Added, res.Removed, res.Truncated
 }
 
 func splitLines(s string) []string {

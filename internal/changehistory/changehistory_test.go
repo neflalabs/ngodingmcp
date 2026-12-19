@@ -48,10 +48,20 @@ func TestComputeDiffBinaryAndTruncation(t *testing.T) {
 		t.Fatalf("expected empty diff for binary, got diff=%q added=%d removed=%d trunc=%v", diff, added, removed, trunc)
 	}
 
+	meta := ComputeDiffWithMeta("img.bin", "img.bin", []byte{1, 0, 2}, []byte{1, 0, 3})
+	if !meta.Binary || meta.Diff != "" || meta.Added != 0 || meta.Removed != 0 || meta.Truncated {
+		t.Fatalf("expected Binary=true metadata, got %+v", meta)
+	}
+
+	metaNewBin := ComputeDiffWithMeta("a.txt", "a.txt", []byte("text\n"), []byte{0})
+	if !metaNewBin.Binary {
+		t.Fatalf("expected Binary=true when new snapshot is binary, got %+v", metaNewBin)
+	}
+
 	big := []byte(strings.Repeat("a\n", MaxSnapshotBytes))
-	_, _, _, trunc = ComputeDiff("big.txt", "big.txt", nil, big)
-	if !trunc {
-		t.Fatal("expected truncation for oversized snapshot")
+	metaBig := ComputeDiffWithMeta("big.txt", "big.txt", nil, big)
+	if !metaBig.Truncated || metaBig.Binary {
+		t.Fatalf("expected truncation without binary flag for oversized snapshot, got %+v", metaBig)
 	}
 }
 

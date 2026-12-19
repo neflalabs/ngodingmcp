@@ -236,8 +236,9 @@ type poolEntry struct {
 	ws       *workspace.Workspace
 	runner   *runner.Runner
 	procs    *procman.Manager
-	writeMu  sync.Mutex // serializes file mutations, download_file, and git writes
-	lastUsed time.Time
+	writeMu     sync.Mutex // serializes file mutations, download_file, and git writes
+	stopForward func()
+	lastUsed    time.Time
 }
 
 func (e *poolEntry) runningProcesses() []string {
@@ -326,6 +327,10 @@ func (p *workspacePool) sweepIdle(ttl time.Duration, hasSession func(root string
 		if e.lastUsed.After(cutoff) {
 			continue
 		}
+		if e.stopForward != nil {
+			e.stopForward()
+			e.stopForward = nil
+		}
 		delete(p.entries, root)
 		evicted++
 	}
@@ -340,6 +345,10 @@ func (p *workspacePool) shutdown(ctx context.Context) {
 	}
 	p.mu.Unlock()
 	for _, e := range entries {
+		if e.stopForward != nil {
+			e.stopForward()
+			e.stopForward = nil
+		}
 		if e.procs != nil {
 			_ = e.procs.Shutdown(ctx)
 		}

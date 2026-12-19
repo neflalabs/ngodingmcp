@@ -112,6 +112,12 @@ function renderTimeline() {
       rem.textContent = `-${chg.removed}`;
       stats.appendChild(rem);
     }
+    if (chg.binary) {
+      const bin = document.createElement("span");
+      bin.className = "change-trunc";
+      bin.textContent = "binary";
+      stats.appendChild(bin);
+    }
     if (chg.truncated) {
       const tr = document.createElement("span");
       tr.className = "change-trunc";
@@ -164,7 +170,9 @@ function renderDiffView(detail) {
       ? `Renamed from ${detail.oldPath || "?"} to ${detail.path}.`
       : detail.op === "mkdir"
         ? `Created directory ${detail.path}.`
-        : "No text diff available (binary, empty, or protected file).";
+        : detail.binary
+          ? "Binary file changed — text diff is not available."
+          : "No text diff available (empty or protected file).";
     diffEl.textContent = "";
     const empty = document.createElement("div");
     empty.className = "logs-empty";

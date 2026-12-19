@@ -40,8 +40,9 @@ type UI struct {
 	ws      *workspace.Workspace
 	auth    *auth.Authenticator
 	version string
-	procs   *procman.Manager
-	logBuf  *logbuf.Buffer
+	procs         *procman.Manager
+	procsResolver func() *procman.Manager
+	logBuf        *logbuf.Buffer
 	// workspaces drives the workspace selector; nil hides it.
 	workspaces Workspaces
 	// restarter schedules a systemd self-restart when set.
@@ -74,6 +75,20 @@ func New(ws *workspace.Workspace, a *auth.Authenticator, version string) *UI {
 // SetProcesses attaches the background process manager. When set, the UI gains
 // a process panel and its REST endpoints.
 func (u *UI) SetProcesses(p *procman.Manager) { u.procs = p }
+
+// SetProcessesResolver sets a callback that dynamically resolves the active
+// process manager for the Web UI's current workspace (e.g. from a multi-client
+// workspace pool). When it returns nil, the UI falls back to u.procs.
+func (u *UI) SetProcessesResolver(fn func() *procman.Manager) { u.procsResolver = fn }
+
+func (u *UI) activeProcs() *procman.Manager {
+	if u.procsResolver != nil {
+		if p := u.procsResolver(); p != nil {
+			return p
+		}
+	}
+	return u.procs
+}
 
 // SetLogBuffer attaches the in-memory log buffer used by GET /api/logs and
 // GET /api/logs/stream.

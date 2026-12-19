@@ -136,6 +136,7 @@ func New(cfg Config) (*Server, error) {
 	ui.SetUploads(cfg.UploadMaxBytes, logger)
 
 	ui.SetProcesses(core.Processes)
+	ui.SetProcessesResolver(core.Workspaces.ActiveProcesses)
 	ui.SetLogBuffer(core.LogBuffer)
 	ui.SetRestarter(core.Restarter.Schedule)
 	wsManager := core.Workspaces

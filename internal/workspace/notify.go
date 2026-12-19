@@ -49,6 +49,12 @@ func (h *changeHub) notify(op, relPath, from string) {
 	}
 }
 
+// Notify broadcasts a workspace mutation event to all subscribers.
+// Used to bridge events from pooled per-session workspaces to the active UI workspace.
+func (w *Workspace) Notify(op, relPath, from string) {
+	w.hub.notify(op, relPath, from)
+}
+
 // Revision returns a monotonically increasing counter bumped on every
 // workspace mutation.
 func (w *Workspace) Revision() uint64 {

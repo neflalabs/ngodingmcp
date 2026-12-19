@@ -55,8 +55,9 @@ type workspaceManager struct {
 	procs    *procman.Manager // nil when run_command is off
 	defaults webui.WorkspaceDefaults
 	logger   *slog.Logger
-	sessions *sessionRegistry
-	pool     *workspacePool
+	sessions     *sessionRegistry
+	pool         *workspacePool
+	historyCache *changeHistoryCache
 	// labelForSession maps a per-client session ID ("tok-<hex>") to its
 	// configured token label for the UI and session_info tool. Nil is safe.
 	labelForSession func(string) string
@@ -357,6 +358,22 @@ func (m *workspaceManager) listLocked(saved []config.SavedWorkspace) webui.Works
 	return out
 }
 
+// ActiveProcesses returns the process manager for the Web UI's current workspace,
+// preferring the pooled per-root entry (where MCP sessions start background
+// processes) when present.
+func (m *workspaceManager) ActiveProcesses() *procman.Manager {
+	if m.pool != nil {
+		root := m.ws.Root()
+		if e, ok := m.pool.get(canonicalRoot(root)); ok && e.procs != nil {
+			return e.procs
+		}
+		if e, ok := m.pool.get(root); ok && e.procs != nil {
+			return e.procs
+		}
+	}
+	return m.procs
+}
+
 func (m *workspaceManager) runningProcesses() []string {
 	names := []string{}
 	if m.procs == nil {
@@ -425,6 +442,7 @@ func (m *workspaceManager) restoreSaved(saved []config.SavedWorkspace) (string, 
 			m.logger.Warn("restore saved workspace settings", "name", s.Name, "err", err)
 			return s.Name, false
 		}
+		attachChangeHistory(m.historyCache, m.ws, m.logger)
 		return s.Name, true
 	}
 	return "", false
@@ -504,13 +522,16 @@ func (m *workspaceManager) Save(original string, in webui.WorkspaceInput) (webui
 		if err := m.ws.Switch(ctx, m.settingsFor(entry), nil); err != nil {
 			return webui.WorkspaceList{}, fmt.Errorf("saved, but the new settings are not active yet: %w", err)
 		}
+		attachChangeHistory(m.historyCache, m.ws, m.logger)
 	}
 	if m.pool != nil {
 		if e, ok := m.pool.get(entry.Path); ok && e.ws != nil && e.ws != m.ws {
 			settings := m.settingsFor(entry)
 			ctx, cancel := context.WithTimeout(context.Background(), switchWait)
 			defer cancel()
-			_ = e.ws.Switch(ctx, settings, nil)
+			if err := e.ws.Switch(ctx, settings, nil); err == nil {
+				attachChangeHistory(m.historyCache, e.ws, m.logger)
+			}
 		}
 	}
 	return m.listLocked(saved), nil
@@ -594,6 +615,7 @@ func (m *workspaceManager) Switch(ctx context.Context, name string, stopProcesse
 		}
 		return webui.SwitchResult{}, err
 	}
+	attachChangeHistory(m.historyCache, m.ws, m.logger)
 
 	if m.sessions != nil {
 		m.sessions.rebindUnbound(root, entry.Name)

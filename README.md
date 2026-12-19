@@ -9,7 +9,6 @@ AI client ──HTTP/JSON-RPC──┐
                            ├──► ngodingmcp ──► workspace/ (file di disk)
 Browser (Web UI) ──────────┘
 ```
-
 ## Fitur
 
 - **45 tool inti** yang selalu aktif: baca/tulis/list/pindah/hapus file, baca

@@ -7,7 +7,12 @@ import (
 )
 
 func (u *UI) handleProcesses(w http.ResponseWriter, r *http.Request) {
-	procs := u.procs.List()
+	p := u.activeProcs()
+	if p == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"processes": []procman.Info{}})
+		return
+	}
+	procs := p.List()
 	if procs == nil {
 		procs = []procman.Info{}
 	}
@@ -42,7 +47,7 @@ func (u *UI) handleStopProcess(w http.ResponseWriter, r *http.Request) {
 	}
 	grace := req.graceDuration()
 	wait := req.Wait != nil && *req.Wait
-	info, err := u.procs.Stop(name, grace, wait)
+	info, err := u.activeProcs().Stop(name, grace, wait)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -68,7 +73,7 @@ func (u *UI) handleProcessLogs(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "after must be a non-negative integer"})
 		return
 	}
-	info, logs, err := u.procs.Logs(name, tail, int64(after))
+	info, logs, err := u.activeProcs().Logs(name, tail, int64(after))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -85,7 +90,7 @@ func (u *UI) handleRestartProcess(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	info, err := u.procs.Restart(r.PathValue("name"), req.graceDuration())
+	info, err := u.activeProcs().Restart(r.PathValue("name"), req.graceDuration())
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -100,7 +105,7 @@ func (u *UI) handleStopAllProcesses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	grace := req.graceDuration()
-	procs := u.procs.StopAll(r.Context(), grace)
+	procs := u.activeProcs().StopAll(r.Context(), grace)
 	if procs == nil {
 		procs = []procman.Info{}
 	}
@@ -113,7 +118,7 @@ func (u *UI) handleRemoveProcess(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing process name"})
 		return
 	}
-	if err := u.procs.RemoveExited(name); err != nil {
+	if err := u.activeProcs().RemoveExited(name); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -121,6 +126,6 @@ func (u *UI) handleRemoveProcess(w http.ResponseWriter, r *http.Request) {
 }
 
 func (u *UI) handleClearExitedProcesses(w http.ResponseWriter, r *http.Request) {
-	removed := u.procs.ClearExited()
+	removed := u.activeProcs().ClearExited()
 	writeJSON(w, http.StatusOK, map[string]int{"removed": removed})
 }

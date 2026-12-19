@@ -38,6 +38,7 @@ type Change struct {
 	Added     int       `json:"added"`
 	Removed   int       `json:"removed"`
 	Diff      string    `json:"diff,omitempty"`
+	Binary    bool      `json:"binary,omitempty"`
 	Truncated bool      `json:"truncated,omitempty"`
 }
 
