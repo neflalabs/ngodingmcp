@@ -473,7 +473,7 @@ func TestMCPUnauthorizedChallenge(t *testing.T) {
 
 	// OAuth JWT: passes.
 	issuer := "http://127.0.0.1:8080"
-	access, err := issueAccessToken(s.key, s.kid, issuer, "mcp", "http://127.0.0.1:8080/mcp")
+	access, err := issueAccessToken(s.key, s.kid, issuer, "mcp", "http://127.0.0.1:8080/mcp", "")
 	if err != nil {
 		t.Fatalf("issue token: %v", err)
 	}
@@ -992,5 +992,260 @@ func TestFullFlowWithEndpointResource(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("/mcp with endpoint-aud token: %d", rec.Code)
+	}
+}
+
+func TestConsentAcceptsClientTokenAndBindsSession(t *testing.T) {
+	const clientToken = "client-token-gemini-0123456789abcdef"
+	cfg := testConfig(t)
+	cfg.Auth.SetClientTokens([]auth.ClientToken{{Label: "Gemini", Token: clientToken}})
+	s, err := New(cfg)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	wantSession, _, ok := cfg.Auth.MatchToken(clientToken)
+	if !ok || wantSession == "" {
+		t.Fatalf("client token did not resolve to a session")
+	}
+
+	client := registerClient(t, s, "http://127.0.0.1:3000/callback")
+	oidcClientID, _ := client["client_id"].(string)
+	verifier, challenge := pkcePair(t)
+
+	// The consent token form must accept per-client tokens, not just the
+	// main token used to sign into the Web UI.
+	form := url.Values{}
+	form.Set("client_id", oidcClientID)
+	form.Set("redirect_uri", "http://127.0.0.1:3000/callback")
+	form.Set("response_type", "code")
+	form.Set("code_challenge", challenge)
+	form.Set("code_challenge_method", "S256")
+	form.Set("scope", "mcp")
+	form.Set("resource", "http://127.0.0.1:8080/mcp")
+	form.Set("token", clientToken)
+	form.Set("decision", "approve")
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/oauth/authorize", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	s.handleAuthorizeSubmit(rec, req)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "Invalid token") {
+		t.Fatalf("approve with client token: status %d body:\n%s", rec.Code, rec.Body.String())
+	}
+	code := redirectTarget(t, rec.Body.String()).Query().Get("code")
+	if code == "" {
+		t.Fatalf("no code issued")
+	}
+
+	tokenForm := url.Values{}
+	tokenForm.Set("grant_type", "authorization_code")
+	tokenForm.Set("client_id", oidcClientID)
+	tokenForm.Set("code", code)
+	tokenForm.Set("redirect_uri", "http://127.0.0.1:3000/callback")
+	tokenForm.Set("code_verifier", verifier)
+	tokenForm.Set("resource", "http://127.0.0.1:8080/mcp")
+	req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/oauth/token", strings.NewReader(tokenForm.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec = httptest.NewRecorder()
+	s.handleToken(rec, req)
+	m := decodeJSON(t, rec.Result())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("token exchange: %d: %v", rec.Code, m)
+	}
+	access, _ := m["access_token"].(string)
+	claims, err := verifyAccessToken(access, &s.key.PublicKey, "http://127.0.0.1:8080")
+	if err != nil {
+		t.Fatalf("verify access token: %v", err)
+	}
+	if claims.SessionID != wantSession {
+		t.Fatalf("access token sid = %q, want %q", claims.SessionID, wantSession)
+	}
+
+	// The /mcp middleware exposes that session to the app layer.
+	var gotSession string
+	h := s.MCP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotSession = SessionIDFromContext(r.Context())
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/mcp", nil)
+	req.Header.Set("Authorization", "Bearer "+access)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("/mcp with client-token JWT: status %d", rec.Code)
+	}
+	if gotSession != wantSession {
+		t.Fatalf("context session = %q, want %q", gotSession, wantSession)
+	}
+
+	// Refreshing must preserve the session binding.
+	refresh, _ := m["refresh_token"].(string)
+	refreshForm := url.Values{}
+	refreshForm.Set("grant_type", "refresh_token")
+	refreshForm.Set("client_id", oidcClientID)
+	refreshForm.Set("refresh_token", refresh)
+	refreshForm.Set("resource", "http://127.0.0.1:8080/mcp")
+	req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/oauth/token", strings.NewReader(refreshForm.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec = httptest.NewRecorder()
+	s.handleToken(rec, req)
+	m2 := decodeJSON(t, rec.Result())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("refresh: %d: %v", rec.Code, m2)
+	}
+	access2, _ := m2["access_token"].(string)
+	claims2, err := verifyAccessToken(access2, &s.key.PublicKey, "http://127.0.0.1:8080")
+	if err != nil {
+		t.Fatalf("verify refreshed token: %v", err)
+	}
+	if claims2.SessionID != wantSession {
+		t.Fatalf("refreshed access token sid = %q, want %q", claims2.SessionID, wantSession)
+	}
+
+	// A signed-in Web UI browser may also choose a client token on the
+	// consent form instead of approving with the shared session.
+	sessionID, err := cfg.Auth.Sessions().Create()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := &http.Cookie{Name: "ngodingmcp_session", Value: sessionID}
+	q := url.Values{}
+	q.Set("client_id", oidcClientID)
+	q.Set("redirect_uri", "http://127.0.0.1:3000/callback")
+	q.Set("response_type", "code")
+	q.Set("code_challenge", challenge)
+	q.Set("code_challenge_method", "S256")
+	q.Set("state", "s2")
+	q.Set("scope", "mcp")
+	q.Set("resource", "http://127.0.0.1:8080/mcp")
+	req = httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/oauth/authorize?"+q.Encode(), nil)
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	s.handleAuthorize(rec, req)
+	csrf := csrfFromConsent(t, rec.Body.String())
+
+	form = url.Values{}
+	form.Set("client_id", oidcClientID)
+	form.Set("redirect_uri", "http://127.0.0.1:3000/callback")
+	form.Set("code_challenge", challenge)
+	form.Set("state", "s2")
+	form.Set("scope", "mcp")
+	form.Set("resource", "http://127.0.0.1:8080/mcp")
+	form.Set("csrf_token", csrf)
+	form.Set("token", clientToken)
+	form.Set("decision", "approve")
+	req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/oauth/authorize", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	s.handleAuthorizeSubmit(rec, req)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "Invalid token") {
+		t.Fatalf("session consent with client token: status %d body:\n%s", rec.Code, rec.Body.String())
+	}
+	tokenForm.Set("code", redirectTarget(t, rec.Body.String()).Query().Get("code"))
+	req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/oauth/token", strings.NewReader(tokenForm.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec = httptest.NewRecorder()
+	s.handleToken(rec, req)
+	m3 := decodeJSON(t, rec.Result())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("session client-token exchange: %d: %v", rec.Code, m3)
+	}
+	access3, _ := m3["access_token"].(string)
+	claims3, err := verifyAccessToken(access3, &s.key.PublicKey, "http://127.0.0.1:8080")
+	if err != nil {
+		t.Fatalf("verify session client token: %v", err)
+	}
+	if claims3.SessionID != wantSession {
+		t.Fatalf("session-consent sid = %q, want %q", claims3.SessionID, wantSession)
+	}
+
+	// Revoking the client token invalidates tokens bound to its session.
+	cfg.Auth.SetClientTokens(nil)
+	for name, access := range map[string]string{"token-form": access2, "session-form": access3} {
+		req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/mcp", nil)
+		req.Header.Set("Authorization", "Bearer "+access)
+		rec = httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("/mcp after client token revoked (%s): status %d, want 401", name, rec.Code)
+		}
+	}
+}
+
+func TestConsentRequiresTokenWhenClientTokensConfigured(t *testing.T) {
+	const clientToken = "client-token-forced-0123456789abcdef"
+	cfg := testConfig(t)
+	cfg.Auth.SetClientTokens([]auth.ClientToken{{Label: "Gemini", Token: clientToken}})
+	s, err := New(cfg)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	client := registerClient(t, s, "http://127.0.0.1:3000/callback")
+	clientID, _ := client["client_id"].(string)
+	_, challenge := pkcePair(t)
+
+	q := url.Values{}
+	q.Set("client_id", clientID)
+	q.Set("redirect_uri", "http://127.0.0.1:3000/callback")
+	q.Set("response_type", "code")
+	q.Set("code_challenge", challenge)
+	q.Set("code_challenge_method", "S256")
+	q.Set("state", "s")
+	q.Set("scope", "mcp")
+	q.Set("resource", "http://127.0.0.1:8080/mcp")
+
+	sessionID, err := cfg.Auth.Sessions().Create()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := &http.Cookie{Name: "ngodingmcp_session", Value: sessionID}
+
+	// Logged-in browser: page must still demand an explicit token.
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/oauth/authorize?"+q.Encode(), nil)
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	s.handleAuthorize(rec, req)
+	body := rec.Body.String()
+	if !strings.Contains(body, "Enter a server or client token") || strings.Contains(body, "Leave the token blank") {
+		t.Fatalf("consent page does not require a token when client tokens exist:\n%s", body)
+	}
+	csrf := csrfFromConsent(t, body)
+
+	form := url.Values{}
+	form.Set("client_id", clientID)
+	form.Set("redirect_uri", "http://127.0.0.1:3000/callback")
+	form.Set("code_challenge", challenge)
+	form.Set("state", "s")
+	form.Set("scope", "mcp")
+	form.Set("resource", "http://127.0.0.1:8080/mcp")
+	form.Set("csrf_token", csrf)
+	form.Set("decision", "approve")
+	// Blank token with a valid session + CSRF must not approve.
+	req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/oauth/authorize", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	s.handleAuthorizeSubmit(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Invalid token") {
+		t.Fatalf("blank token approved despite client tokens: status %d body:\n%s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), `http-equiv="refresh"`) {
+		t.Fatalf("blank token unexpectedly issued an authorization code")
+	}
+
+	// Filling a valid token on the re-rendered page works.
+	freshCSRF := csrfFromConsent(t, rec.Body.String())
+	form.Set("csrf_token", freshCSRF)
+	form.Set("token", clientToken)
+	req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/oauth/authorize", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	s.handleAuthorizeSubmit(rec, req)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "Invalid token") {
+		t.Fatalf("valid token rejected: status %d body:\n%s", rec.Code, rec.Body.String())
+	}
+	if code := redirectTarget(t, rec.Body.String()).Query().Get("code"); code == "" {
+		t.Fatalf("no code issued after valid token")
 	}
 }

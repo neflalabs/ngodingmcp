@@ -38,6 +38,9 @@ type accessTokenClaims struct {
 	ID        string `json:"jti"`
 	IssuedAt  int64  `json:"iat"`
 	ExpiresAt int64  `json:"exp"`
+	// SessionID binds tokens approved with a per-client token to that
+	// client's "tok-<hex>" workspace session.
+	SessionID string `json:"sid,omitempty"`
 }
 
 // parseSigningKey loads or creates the ES256 keypair from the persisted
@@ -123,8 +126,9 @@ func jwkWithUse(priv *ecdsa.PrivateKey, kid string) map[string]string {
 
 // issueAccessToken signs an ES256 access JWT for the resource identified by
 // issuer (which is also the expected audience). The scope claim records what
-// was granted to the client.
-func issueAccessToken(priv *ecdsa.PrivateKey, kid, issuer, scope, resource string) (string, error) {
+// was granted to the client. sessionID, when non-empty, binds the token to a
+// per-client workspace session.
+func issueAccessToken(priv *ecdsa.PrivateKey, kid, issuer, scope, resource, sessionID string) (string, error) {
 	now := time.Now()
 	jti, err := randomID(16)
 	if err != nil {
@@ -138,6 +142,7 @@ func issueAccessToken(priv *ecdsa.PrivateKey, kid, issuer, scope, resource strin
 		ID:        jti,
 		IssuedAt:  now.Unix(),
 		ExpiresAt: now.Add(accessTokenTTL).Unix(),
+		SessionID: sessionID,
 	}
 
 	header := map[string]string{"typ": "at+jwt", "alg": "ES256", "kid": kid}

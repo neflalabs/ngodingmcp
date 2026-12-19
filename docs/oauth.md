@@ -16,7 +16,12 @@ Token statis (`Authorization: Bearer` / `X-API-Key`) tetap diterima.
 4. Client **mendaftarkan diri** lewat Dynamic Client Registration (RFC 7591) di `POST /oauth/register`,
    atau memakai `client_id` yang sudah terdaftar.
 5. Client membuka `GET /oauth/authorize` dengan PKCE (`S256`) → browser menampilkan **halaman consent**
-   NgodingMCP. Untuk login, masukkan token server (atau gunakan cookie sesi Web UI yang sudah ada).
+   NgodingMCP. Untuk login, masukkan token server atau token per-client (`clientTokens`). Token
+   per-client mengikat OAuth token yang diterbitkan ke session workspace client tersebut (claim
+   `sid`); token utama memakai session shared default. Jika **belum ada** token per-client, browser
+   yang sudah login Web UI boleh klik Approve langsung (memakai cookie sesi + CSRF). Jika
+   `clientTokens` berisi satu atau lebih token, field token **wajib diisi** meskipun browser sedang
+   login Web UI, supaya connector tidak diam-diam jatuh ke session shared.
 6. Setelah approve, browser menerima halaman perantara kecil yang meneruskan ke `redirect_uri` lewat
    meta refresh dan tautan **Continue**. Halaman ini menghindari pembatalan redirect oleh kebijakan
    `form-action`/pemblokir konten setelah submit form; URL tujuannya berisi `code` dan `iss` (RFC 9207).
@@ -62,7 +67,8 @@ Berisi signing key ES256, daftar client terdaftar (DCR), dan refresh token. Mode
 file `0600`, ditulis atomik (file sementara lalu rename).
 
 - Refresh token disimpan **hanya sebagai hash SHA-256** (`refreshTokens`), bersama client, scope,
-  family, dan waktu kedaluwarsanya. Token mentahnya tidak pernah ditulis ke disk, jadi isi file ini
+  family, session binding (`session_id`, bila di-approve dengan token per-client), dan waktu
+  kedaluwarsanya. Token mentahnya tidak pernah ditulis ke disk, jadi isi file ini
   tidak bisa dipakai untuk refresh. Restart service **tidak** memaksa client authorize ulang.
 - Token yang sudah dirotasi juga disimpan sebagai hash (`consumedRefreshTokens`), supaya token lama
   yang dipakai ulang setelah restart tetap mencabut seluruh keluarganya. Penanda ini berlaku selama

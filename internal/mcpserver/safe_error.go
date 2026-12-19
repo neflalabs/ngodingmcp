@@ -41,11 +41,11 @@ func holdWorkspaceMiddleware(ws Workspace) mcp.Middleware {
 			if method != "tools/call" {
 				return next(ctx, method, req)
 			}
-			// switch_workspace and list_workspaces only touch the session
-			// registry and saved config; holding the workspace lock here can
-			// deadlock during switches.
+			// switch_workspace, list_workspaces and session_info only touch
+			// the session registry and saved config; holding the workspace
+			// lock here can deadlock during switches.
 			if r, ok := req.(*mcp.CallToolRequest); ok && r.Params != nil &&
-				(r.Params.Name == switchWorkspaceToolName || r.Params.Name == "list_workspaces") {
+				(r.Params.Name == switchWorkspaceToolName || r.Params.Name == "list_workspaces" || r.Params.Name == sessionInfoToolName) {
 				return next(ctx, method, req)
 			}
 			activeWS := resolveWorkspace(ctx, ws)

@@ -1368,6 +1368,18 @@
       "idempotentHint": false,
       "readOnlyHint": true
     },
+    "description": "Identify this MCP session: short session ID, token label (if any), and active workspace name. Host paths are not exposed.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "name": "session_info"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
     "description": "Alias of list_skills: list user skills from ~/.config/ngodingmcp/skills.",
     "inputSchema": {
       "additionalProperties": false,

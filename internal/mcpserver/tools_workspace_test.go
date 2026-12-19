@@ -18,6 +18,8 @@ type fakeWorkspaceSwitcher struct {
 	targets map[string]string // name -> root
 	active  string
 	running []string
+	session string
+	label   string
 }
 
 func (f *fakeWorkspaceSwitcher) ListWorkspaces(context.Context) (mcpserver.WorkspaceListResult, error) {
@@ -55,6 +57,14 @@ func (f *fakeWorkspaceSwitcher) SwitchWorkspace(ctx context.Context, name string
 	}, nil
 }
 
+func (f *fakeWorkspaceSwitcher) SessionInfo(context.Context) (mcpserver.SessionInfoResult, error) {
+	return mcpserver.SessionInfoResult{
+		SessionID: f.session,
+		Label:     f.label,
+		Workspace: f.active,
+	}, nil
+}
+
 func TestWorkspaceTools(t *testing.T) {
 	alpha := t.TempDir()
 	beta := t.TempDir()
@@ -67,6 +77,8 @@ func TestWorkspaceTools(t *testing.T) {
 		targets: map[string]string{"alpha": alpha, "beta": beta},
 		active:  "alpha",
 		running: []string{"dev"},
+		session: "tok-0ead0123456789ab",
+		label:   "Gemini allfine",
 	}
 
 	srv := mcpserver.NewWithOptions(ws, "test", mcpserver.Options{Workspaces: switcher})
@@ -96,6 +108,23 @@ func TestWorkspaceTools(t *testing.T) {
 	for _, secret := range []string{alpha, beta} {
 		if strings.Contains(listText, secret) {
 			t.Errorf("list_workspaces leaked host path %q in:\n%s", secret, listText)
+		}
+	}
+
+	// 1b. session_info reports short ID, token label and workspace without paths.
+	infoRes, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "session_info"})
+	if err != nil {
+		t.Fatalf("session_info: %v", err)
+	}
+	infoText := resultText(infoRes)
+	for _, want := range []string{"session: tok-0ead (Gemini allfine)", "workspace: alpha"} {
+		if !strings.Contains(infoText, want) {
+			t.Errorf("session_info missing %q in:\n%s", want, infoText)
+		}
+	}
+	for _, secret := range []string{alpha, beta} {
+		if strings.Contains(infoText, secret) {
+			t.Errorf("session_info leaked host path %q in:\n%s", secret, infoText)
 		}
 	}
 

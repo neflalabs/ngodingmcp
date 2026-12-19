@@ -82,7 +82,7 @@ Lokasi: `~/.config/ngodingmcp/config.json`.
   di-edit dari Web UI — tombol **⚙ Settings** di topbar — dengan isi yang sama: kolom
   `addr` (`host:port`), `token` (kosong = generate acak saat start), checkbox
   `runEnabled`, `allowSensitive` (berlaku langsung, tanpa restart), `allowDownload`,
-  `publicUrl`, `trustedProxies`, `oauth`.
+  `publicUrl`, `trustedProxies`, `oauth`, dan daftar `clientTokens`.
 - Validasi server menolak `addr` tidak valid (`host:port`, port 1–65535) dan token
   yang memuat karakter berbahaya (`;`, `,`, `"`, `\`) atau karakter kontrol, atau
   lebih pendek dari 32 karakter (token kustom baru; kosong tetap berarti generate
@@ -93,6 +93,24 @@ Lokasi: `~/.config/ngodingmcp/config.json`.
   saat start untuk semua setting, termasuk `allowSensitive`. Pola non-interaktif tetap
   tersedia: `ngodingmcp serve --public-url ... --trusted-proxy ... --oauth=false`,
   atau file env service.
+- Field `clientTokens`: array `{"label": "...", "token": "..."}` untuk token
+  per-client. Token ini diterima di `/mcp` lewat `Authorization: Bearer` /
+  `X-API-Key` dan di form consent OAuth (untuk connector seperti Gemini yang
+  memakai alur OAuth), tetapi tidak bisa dipakai login Web UI. Tambah/hapus
+  lewat **⚙ Settings** di Web UI (token baru minimal 32 karakter, bisa
+  di-generate). Setiap token punya binding workspace sendiri yang
+  diidentifikasi dari hash token (`tok-<hex>`), jadi client A dan client B bisa
+  memakai workspace berbeda (atau workspace yang sama) secara bersamaan; token
+  yang sama tetap mengingat workspace-nya saat client reconnect selama server
+  masih berjalan. Label token ditampilkan di panel **Active Sessions** dan
+  dikembalikan oleh tool `session_info` (token mentah tidak pernah dikirim balik
+  ke client/UI). OAuth access/refresh token yang di-approve dengan token
+  per-client membawa session tersebut (claim `sid`), sehingga tetap terisolasi
+  saat client memakai OAuth. Begitu ada token per-client, consent OAuth wajib
+  diisi token (tidak bisa approve kosong lewat cookie Web UI). Perubahan daftar
+  token dari Web UI berlaku pada request `/mcp` dan `/oauth/authorize` berikutnya
+  tanpa restart; token yang dicabut langsung ditolak, termasuk OAuth token yang
+  terikat ke session token tersebut.
 - Field `disableTools`: array nama modul tool inti yang tidak didaftarkan
   (`inspect`, `git_write`, `git_remote`), misalnya `["git_remote"]`. Nama yang
   tidak dikenal membuat start gagal dengan daftar nama yang valid. Belum ada di

@@ -655,6 +655,66 @@ input:focus, textarea:focus { border-color: var(--focus-border); }
   padding: 0 10px;
   flex-shrink: 0;
 }
+.client-tokens-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.client-token-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.client-token-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+.client-token-label {
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.client-token-mask {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+.client-token-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.client-token-actions button {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+.client-token-add {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.client-token-add-actions {
+  display: flex;
+  gap: 6px;
+}
+.client-token-add-actions button {
+  padding: 5px 10px;
+  font-size: 12px;
+}
 .checkbox-row {
   display: flex;
   align-items: center;
@@ -1132,6 +1192,7 @@ button.busy { cursor: progress; }
 .ws-session-item { font-size: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .ws-session-item code { font-size: 11px; }
 .ws-session-time { opacity: 0.7; }
+.ws-session-label { opacity: 0.85; }
 .ws-form { border-top: 1px solid var(--border); padding-top: 12px; }
 .ws-form h4 { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
 .ws-form-row { display: flex; gap: 10px; }

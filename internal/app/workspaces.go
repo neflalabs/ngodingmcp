@@ -57,21 +57,44 @@ type workspaceManager struct {
 	logger   *slog.Logger
 	sessions *sessionRegistry
 	pool     *workspacePool
+	// labelForSession maps a per-client session ID ("tok-<hex>") to its
+	// configured token label for the UI and session_info tool. Nil is safe.
+	labelForSession func(string) string
 }
 
 var _ webui.Workspaces = (*workspaceManager)(nil)
+var _ webui.SessionEventSource = (*workspaceManager)(nil)
 var _ mcpserver.WorkspaceSwitcher = (*workspaceManager)(nil)
 var _ mcpserver.SessionResolver = (*workspaceManager)(nil)
+
+// SubscribeSessions exposes session-registry changes to the Web UI event
+// stream so the Active Sessions panel updates when MCP clients connect,
+// switch workspace, or disappear.
+func (m *workspaceManager) SubscribeSessions() (<-chan struct{}, func()) {
+	if m.sessions == nil {
+		return nil, func() {}
+	}
+	return m.sessions.subscribe()
+}
 
 func (m *workspaceManager) ResolveSession(id string) (mcpserver.SessionContext, bool) {
 	root := m.ws.Root()
 	name := ""
+	label := ""
+	storedLabel := ""
 	registered := false
 	if id != "" && m.sessions != nil {
-		if r, n, ok := m.sessions.get(id); ok && r != "" {
+		if r, n, l, ok := m.sessions.get(id); ok && r != "" {
 			root = r
 			name = n
+			label = l
+			storedLabel = l
 			registered = true
+		}
+	}
+	if id != "" && m.labelForSession != nil {
+		if l := m.labelForSession(id); l != "" {
+			label = l
 		}
 	}
 	if name == "" {
@@ -82,11 +105,20 @@ func (m *workspaceManager) ResolveSession(id string) (mcpserver.SessionContext, 
 			}
 		}
 	}
-	if id != "" && m.sessions != nil && !registered {
-		m.sessions.set(id, root, name)
+	if id != "" && m.sessions != nil && (!registered || label != storedLabel) {
+		m.sessions.set(id, root, name, label)
 	}
 	if m.pool != nil {
-		if e, ok := m.pool.get(root); ok && e.ws != nil {
+		e, ok := m.pool.get(root)
+		if !ok {
+			settings := m.settingsForRoot(root)
+			if created, err := m.pool.getOrCreate(settings); err == nil {
+				e, ok = created, true
+			} else if m.logger != nil {
+				m.logger.Warn("create session workspace entry", "root", root, "err", err)
+			}
+		}
+		if ok && e.ws != nil {
 			return mcpserver.SessionContext{
 				ID:        id,
 				Name:      name,
@@ -106,9 +138,26 @@ func (m *workspaceManager) ResolveSession(id string) (mcpserver.SessionContext, 
 	}, true
 }
 
+// settingsForRoot resolves the runtime settings for a workspace root, using
+// the saved workspace overrides when present and the global defaults otherwise.
+func (m *workspaceManager) settingsForRoot(root string) workspace.Settings {
+	for _, s := range m.store.Load().Workspaces {
+		if s.Path == root {
+			out := m.settingsFor(s)
+			out.Root = root
+			return out
+		}
+	}
+	return workspace.Settings{
+		Root:           root,
+		MaxRead:        m.defaults.MaxFileBytes,
+		AllowSensitive: m.defaults.AllowSensitive,
+	}
+}
+
 func (m *workspaceManager) activeRootForSession(ctx context.Context) string {
 	if sid := mcpserver.SessionIDFromContext(ctx); sid != "" && m.sessions != nil {
-		if root, _, ok := m.sessions.get(sid); ok && root != "" {
+		if root, _, _, ok := m.sessions.get(sid); ok && root != "" {
 			return root
 		}
 	}
@@ -192,7 +241,16 @@ func (m *workspaceManager) SwitchWorkspace(ctx context.Context, name string, sto
 		}
 	}
 	if m.sessions != nil {
-		m.sessions.set(sid, root, entry.Name)
+		label := ""
+		if _, _, existingLabel, ok := m.sessions.get(sid); ok {
+			label = existingLabel
+		}
+		if m.labelForSession != nil {
+			if l := m.labelForSession(sid); l != "" {
+				label = l
+			}
+		}
+		m.sessions.set(sid, root, entry.Name, label)
 	}
 	if m.logger != nil {
 		m.logger.Info("session workspace switched", "session", mcpserver.ShortSessionID(sid), "workspace", entry.Name)
@@ -201,6 +259,46 @@ func (m *workspaceManager) SwitchWorkspace(ctx context.Context, name string, sto
 		Name:             entry.Name,
 		StoppedProcesses: []string{},
 	}, nil
+}
+
+// SessionInfo reports the caller's path-free identity: its stable session ID,
+// the configured client-token label (when the session came from a client
+// token), and the name of its active saved workspace.
+func (m *workspaceManager) SessionInfo(ctx context.Context) (mcpserver.SessionInfoResult, error) {
+	m.mu.Lock()
+	saved := m.store.Load().Workspaces
+	m.mu.Unlock()
+	return m.sessionInfoLocked(ctx, saved), nil
+}
+
+func (m *workspaceManager) sessionInfoLocked(ctx context.Context, saved []config.SavedWorkspace) mcpserver.SessionInfoResult {
+	sid := mcpserver.SessionIDFromContext(ctx)
+	activeRoot := m.activeRootForSession(ctx)
+	label := ""
+	if sid != "" {
+		if m.sessions != nil {
+			if _, _, l, ok := m.sessions.get(sid); ok {
+				label = l
+			}
+		}
+		if m.labelForSession != nil {
+			if l := m.labelForSession(sid); l != "" {
+				label = l
+			}
+		}
+	}
+	name := ""
+	for _, s := range saved {
+		if s.Path == activeRoot {
+			name = s.Name
+			break
+		}
+	}
+	return mcpserver.SessionInfoResult{
+		SessionID: sid,
+		Label:     label,
+		Workspace: name,
+	}
 }
 
 func (m *workspaceManager) List() (webui.WorkspaceList, error) {
@@ -225,6 +323,7 @@ func (m *workspaceManager) listLocked(saved []config.SavedWorkspace) webui.Works
 				ShortID:  sess.ShortID,
 				Name:     sess.Name,
 				Root:     sess.Root,
+				Label:    sess.Label,
 				LastSeen: sess.LastSeen.Format(time.RFC3339),
 			})
 		}

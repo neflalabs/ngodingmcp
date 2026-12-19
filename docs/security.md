@@ -26,6 +26,18 @@
 - Token kustom baru yang di-set lewat Web UI minimal 32 karakter. Token lama
   yang sudah tersimpan boleh tetap dipakai selama tidak diubah (grandfather);
   ganti ke token ≥32 karakter disarankan.
+- `clientTokens` di `config.json` (dikelola dari **⚙ Settings**) berisi token
+  tambahan per-client yang diterima di `/mcp` (Bearer atau X-API-Key) dan di
+  form consent OAuth, tetapi **tidak** untuk login Web UI. Token per-client
+  dipetakan ke session ID stabil dari hash token (`tok-<hex>`), sehingga
+  workspace tiap client terisolasi: client A bisa di workspace 1 sementara
+  client B di workspace 2, atau keduanya di workspace 1 dengan lock tulis
+  per-workspace. OAuth token yang di-approve dengan token per-client menyimpan
+  session tersebut di klaim `sid` (access) dan refresh token, jadi isolasinya
+  bertahan saat refresh. Jika ada token per-client, consent OAuth mewajibkan
+  pengisian token (approve kosong dengan cookie Web UI ditolak). Mencabut token
+  dari Settings langsung menolak request `/mcp` berikutnya, termasuk request
+  dengan OAuth JWT yang terikat ke token tersebut.
 - `/mcp` juga mendukung OAuth 2.1 sesuai MCP spec: resource server + authorization
   server embedded. Access token ES256 terikat audience ke server ini (RFC 8707),
   PKCE S256 wajib untuk code exchange, refresh token rotasi setiap dipakai.
@@ -151,5 +163,14 @@ Detail: [run-and-processes.md](run-and-processes.md), [tools.md](tools.md#downlo
 
 ## Pindah workspace
 
-Pindah workspace hanya bisa dari Web UI (bukan tool MCP), jadi AI tidak bisa
-memindahkan root sendiri. Lihat [web-ui.md](web-ui.md#workspace-selector).
+Pindah workspace tersedia dari Web UI dan dari tool MCP `list_workspaces` /
+`switch_workspace`. Tool MCP hanya menerima nama workspace yang sudah tersimpan
+di config (bukan path bebas) dan hanya mengubah binding session MCP tersebut:
+session MCP lain serta workspace Web UI tidak ikut pindah. Web UI menampilkan
+session aktif di workspace selector, lengkap dengan label token per-client
+(tanpa token mentah). Tool `session_info` juga hanya mengembalikan session ID
+pendek, label, dan nama workspace, tanpa path host. Proses latar yang berjalan
+di workspace lama dibiarkan hidup di pool entry-nya masing-masing (parameter
+`stop_processes` di MCP dipertahankan sebagai no-op kompatibilitas). Lihat
+[web-ui.md](web-ui.md#workspace-selector) dan
+[configuration.md](configuration.md#configjson).

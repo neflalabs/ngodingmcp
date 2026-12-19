@@ -1,10 +1,30 @@
 package oauth
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 )
+
+type sessionIDKey struct{}
+
+// SessionIDFromContext returns the per-client workspace session bound to a
+// verified OAuth access token, or "" when the token used the main credential.
+func SessionIDFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	id, _ := ctx.Value(sessionIDKey{}).(string)
+	return id
+}
+
+func withSessionID(ctx context.Context, id string) context.Context {
+	if id == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, sessionIDKey{}, id)
+}
 
 // MCP protects the MCP endpoint. Static machine credentials (Bearer /
 // X-API-Key) are accepted exactly as before; otherwise a verifiable ES256
@@ -13,8 +33,12 @@ import (
 // resource_metadata challenge so MCP clients can discover and use OAuth.
 func (s *Server) MCP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch s.acceptMCP(r) {
+		outcome, sessionID := s.acceptMCP(r)
+		switch outcome {
 		case mcpAccepted:
+			if sessionID != "" {
+				r = r.WithContext(withSessionID(r.Context(), sessionID))
+			}
 			next.ServeHTTP(w, r)
 		case mcpRejectedInvalid:
 			s.unauthorized(w, r, "invalid_token", "access token is invalid or expired")
@@ -32,27 +56,33 @@ const (
 	mcpRejectedInvalid
 )
 
-func (s *Server) acceptMCP(r *http.Request) mcpOutcome {
+func (s *Server) acceptMCP(r *http.Request) (mcpOutcome, string) {
 	// Machine credentials only: the UI session cookie is not accepted,
 	// so a leaked browser cookie cannot be replayed against /mcp.
 	if s.auth != nil && s.auth.CheckHeader(r) {
-		return mcpAccepted
+		return mcpAccepted, ""
 	}
 	h := r.Header.Get("Authorization")
 	if h == "" {
-		return mcpUnauthenticated
+		return mcpUnauthenticated, ""
 	}
 	if len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
 		token := strings.TrimSpace(h[7:])
 		if token == "" {
-			return mcpRejectedInvalid
+			return mcpRejectedInvalid, ""
 		}
-		if _, err := verifyAccessToken(token, &s.key.PublicKey, s.Issuer(r)); err != nil {
-			return mcpRejectedInvalid
+		claims, err := verifyAccessToken(token, &s.key.PublicKey, s.Issuer(r))
+		if err != nil {
+			return mcpRejectedInvalid, ""
 		}
-		return mcpAccepted
+		// A token approved with a per-client credential stops working when
+		// that credential is removed from config.
+		if claims.SessionID != "" && (s.auth == nil || !s.auth.HasClientSession(claims.SessionID)) {
+			return mcpRejectedInvalid, ""
+		}
+		return mcpAccepted, claims.SessionID
 	}
-	return mcpUnauthenticated
+	return mcpUnauthenticated, ""
 }
 
 // unauthorized writes the 401 JSON body with the RFC 9728 / RFC 6750 challenge

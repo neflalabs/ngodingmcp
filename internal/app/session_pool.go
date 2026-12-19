@@ -13,9 +13,9 @@ import (
 )
 
 const (
-	defaultSessionTTL   = 2 * time.Hour
-	defaultPoolTTL      = 30 * time.Minute
-	defaultSweepEvery   = 5 * time.Minute
+	defaultSessionTTL = 2 * time.Hour
+	defaultPoolTTL    = 30 * time.Minute
+	defaultSweepEvery = 5 * time.Minute
 )
 
 // ActiveSession is a read-only snapshot of an active MCP client session.
@@ -24,12 +24,14 @@ type ActiveSession struct {
 	ShortID  string
 	Root     string
 	Name     string
+	Label    string
 	LastSeen time.Time
 }
 
 type sessionState struct {
 	root     string
 	name     string
+	label    string
 	lastSeen time.Time
 }
 
@@ -37,40 +39,77 @@ type sessionState struct {
 type sessionRegistry struct {
 	mu       sync.RWMutex
 	sessions map[string]*sessionState
+	subs     map[chan struct{}]struct{}
 	now      func() time.Time
 }
 
 func newSessionRegistry() *sessionRegistry {
 	return &sessionRegistry{
 		sessions: make(map[string]*sessionState),
+		subs:     make(map[chan struct{}]struct{}),
 		now:      time.Now,
 	}
 }
 
-func (r *sessionRegistry) get(id string) (root, name string, ok bool) {
+// notifyLocked wakes session subscribers without blocking. Caller must hold
+// r.mu for writing.
+func (r *sessionRegistry) notifyLocked() {
+	for ch := range r.subs {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// subscribe returns a coalescing notification channel that fires when a
+// session is added, switched, removed, or swept. Call the release function
+// when done.
+func (r *sessionRegistry) subscribe() (<-chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	r.mu.Lock()
+	if r.subs == nil {
+		r.subs = make(map[chan struct{}]struct{})
+	}
+	r.subs[ch] = struct{}{}
+	r.mu.Unlock()
+	return ch, func() {
+		r.mu.Lock()
+		delete(r.subs, ch)
+		r.mu.Unlock()
+	}
+}
+
+func (r *sessionRegistry) get(id string) (root, name, label string, ok bool) {
 	if id == "" {
-		return "", "", false
+		return "", "", "", false
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	st, exists := r.sessions[id]
 	if !exists {
-		return "", "", false
+		return "", "", "", false
 	}
 	st.lastSeen = r.now()
-	return st.root, st.name, true
+	return st.root, st.name, st.label, true
 }
 
-func (r *sessionRegistry) set(id, root, name string) {
+func (r *sessionRegistry) set(id, root, name, label string) {
 	if id == "" {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	prev, exists := r.sessions[id]
+	changed := !exists || prev.root != root || prev.name != name || prev.label != label
 	r.sessions[id] = &sessionState{
 		root:     root,
 		name:     name,
+		label:    label,
 		lastSeen: r.now(),
+	}
+	if changed {
+		r.notifyLocked()
 	}
 }
 
@@ -91,7 +130,11 @@ func (r *sessionRegistry) delete(id string) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if _, exists := r.sessions[id]; !exists {
+		return
+	}
 	delete(r.sessions, id)
+	r.notifyLocked()
 }
 
 func (r *sessionRegistry) hasRoot(root string) bool {
@@ -121,6 +164,7 @@ func (r *sessionRegistry) list() []ActiveSession {
 			ShortID:  mcpserver.ShortSessionID(id),
 			Root:     st.root,
 			Name:     st.name,
+			Label:    st.label,
 			LastSeen: st.lastSeen,
 		})
 	}
@@ -140,6 +184,9 @@ func (r *sessionRegistry) sweepIdle(ttl time.Duration) int {
 			delete(r.sessions, id)
 			removed++
 		}
+	}
+	if removed > 0 {
+		r.notifyLocked()
 	}
 	return removed
 }

@@ -26,6 +26,81 @@ export async function loadWorkspaces() {
   return wsState.data;
 }
 
+function renderActiveSessions(d) {
+  const sessWrap = $("wsSessionsWrap");
+  const sessList = $("wsSessionsList");
+  if (!sessWrap || !sessList) return;
+  const sessions = Array.isArray(d.activeSessions) ? d.activeSessions : [];
+  sessList.innerHTML = "";
+  if (sessions.length === 0) {
+    sessWrap.classList.add("hidden");
+    return;
+  }
+  for (const s of sessions) {
+    const li = document.createElement("li");
+    li.className = "ws-session-item";
+    const idEl = document.createElement("code");
+    idEl.textContent = s.shortId || "—";
+    const target = document.createElement("span");
+    target.textContent = s.name || s.root || "(default)";
+    target.title = s.root || "";
+    const timeEl = document.createElement("span");
+    timeEl.className = "ws-session-time";
+    const dt = s.lastSeen ? new Date(s.lastSeen) : null;
+    timeEl.textContent = dt && !isNaN(dt.getTime()) ? dt.toLocaleTimeString() : (s.lastSeen || "");
+    li.append(idEl, " · ", target, " · ", timeEl);
+    if (s.label) {
+      const labelEl = document.createElement("span");
+      labelEl.className = "ws-session-label";
+      labelEl.textContent = " (" + s.label + ")";
+      li.append(labelEl);
+    }
+    sessList.appendChild(li);
+  }
+  sessWrap.classList.remove("hidden");
+}
+
+// Refresh only the Active Sessions list (used by SSE/polling while the modal
+// is open) so live updates do not rebuild the workspace form/list mid-edit.
+export async function refreshActiveSessions() {
+  if (!$("workspacesModal").open || wsState.busy) return;
+  try {
+    const d = await api("/workspaces");
+    if (!wsState.data) {
+      wsState.data = d;
+      renderWorkspaceButton();
+    } else {
+      wsState.data.activeSessions = d.activeSessions;
+      wsState.data.runningProcesses = d.runningProcesses;
+    }
+    renderActiveSessions(d);
+  } catch (_) {
+    // Next SSE event or poll tick will retry.
+  }
+}
+
+let sessionPollTimer = null;
+
+function stopSessionPolling() {
+  if (sessionPollTimer !== null) {
+    clearInterval(sessionPollTimer);
+    sessionPollTimer = null;
+  }
+}
+
+function startSessionPolling() {
+  stopSessionPolling();
+  // SSE `sessions` events arrive immediately; this poll keeps last-seen
+  // timestamps fresh and covers a dropped stream.
+  sessionPollTimer = setInterval(() => {
+    if (!$("workspacesModal").open) {
+      stopSessionPolling();
+      return;
+    }
+    refreshActiveSessions();
+  }, 4000);
+}
+
 export function renderWorkspaces() {
   const d = wsState.data;
   if (!d) return;
@@ -104,32 +179,7 @@ export function renderWorkspaces() {
     warn.classList.add("hidden");
   }
 
-  const sessWrap = $("wsSessionsWrap");
-  const sessList = $("wsSessionsList");
-  if (sessWrap && sessList) {
-    sessList.innerHTML = "";
-    const sessions = Array.isArray(d.activeSessions) ? d.activeSessions : [];
-    if (sessions.length > 0) {
-      for (const s of sessions) {
-        const li = document.createElement("li");
-        li.className = "ws-session-item";
-        const idEl = document.createElement("code");
-        idEl.textContent = s.shortId || "—";
-        const target = document.createElement("span");
-        target.textContent = s.name || s.root || "(default)";
-        target.title = s.root || "";
-        const timeEl = document.createElement("span");
-        timeEl.className = "ws-session-time";
-        const dt = s.lastSeen ? new Date(s.lastSeen) : null;
-        timeEl.textContent = dt && !isNaN(dt.getTime()) ? dt.toLocaleTimeString() : (s.lastSeen || "");
-        li.append(idEl, " · ", target, " · ", timeEl);
-        sessList.appendChild(li);
-      }
-      sessWrap.classList.remove("hidden");
-    } else {
-      sessWrap.classList.add("hidden");
-    }
-  }
+  renderActiveSessions(d);
 
   $("wsDefaults").textContent = "Defaults: " + wsSensitiveLabel(d.defaults.allowSensitive) +
     ", max " + formatBytes(d.defaults.maxFileBytes) + " per file. Empty settings inherit these.";
@@ -160,6 +210,7 @@ function editWorkspace(w) {
 export async function openWorkspacesModal() {
   resetWorkspaceForm();
   $("workspacesModal").showModal();
+  startSessionPolling();
   try {
     await loadWorkspaces();
     renderWorkspaces();
@@ -267,6 +318,7 @@ async function switchWorkspace(name) {
 export function bindWorkspaceListeners() {
   $("btnWorkspaces").addEventListener("click", openWorkspacesModal);
   $("btnCloseWorkspaces").addEventListener("click", () => $("workspacesModal").close());
+  $("workspacesModal").addEventListener("close", stopSessionPolling);
   $("wsForm").addEventListener("submit", saveWorkspace);
   $("btnWsCancelEdit").addEventListener("click", resetWorkspaceForm);
   $("btnWsUseCurrent").addEventListener("click", () => {

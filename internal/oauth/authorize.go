@@ -165,7 +165,11 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := baseConsent(in)
-	data.NeedsToken = !s.hasSession(r)
+	// Once per-client tokens exist, an explicit token is required even when
+	// the browser is signed in to the Web UI: leaving the field blank would
+	// silently bind the connector to the shared session instead of the
+	// client token the administrator intended to use.
+	data.NeedsToken = !s.hasSession(r) || (s.auth != nil && s.auth.HasClientTokens())
 	if s.hasSession(r) {
 		// Bind a single-use CSRF token to the session for the consent
 		// form. Without a session the shared token in the form is the
@@ -180,9 +184,10 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 	s.renderConsent(w, data, nil)
 }
 
-// handleAuthorizeSubmit approves or denies an authorization request. Approval
-// requires either a valid session cookie plus its CSRF token, or the shared
-// token in the form.
+// handleAuthorizeSubmit approves or denies an authorization request. Without
+// per-client tokens, approval requires either a valid session cookie plus its
+// CSRF token, or the token in the form. Once per-client tokens are configured,
+// an explicit token entry is required even for a signed-in session.
 func (s *Server) handleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.sweepExpiredLocked(time.Now())
@@ -241,6 +246,7 @@ func (s *Server) handleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 				s.mu.Unlock()
 				data.CSRFToken = freshCSRF
 			}
+			data.NeedsToken = s.auth != nil && s.auth.HasClientTokens()
 			data.ErrorMsg = "Session expired, please try again."
 			s.renderConsent(w, data, nil)
 			return
@@ -258,19 +264,44 @@ func (s *Server) handleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Approval requires authentication. A form rendered without a session
-	// (the token form) is authenticated by the shared token even when the
-	// browser now sends a session cookie: the cross-site GET that rendered
-	// it may not have carried the SameSite cookie, so that page had no CSRF
-	// token to send back.
-	if csrfToken == "" {
-		token := strings.TrimSpace(r.PostForm.Get("token"))
-		if s.auth == nil || !s.auth.Validate(token) {
+	// (the token form) is authenticated by the shared or a client token even
+	// when the browser now sends a session cookie: the cross-site GET that
+	// rendered it may not have carried the SameSite cookie, so that page had
+	// no CSRF token to send back. When per-client tokens exist, the token
+	// field is mandatory so approval never silently falls back to the shared
+	// Web UI session.
+	sessionID := ""
+	token := strings.TrimSpace(r.PostForm.Get("token"))
+	needsToken := csrfToken == "" || token != "" || (s.auth != nil && s.auth.HasClientTokens())
+	if needsToken {
+		if s.auth == nil {
 			data := baseConsent(in)
 			data.NeedsToken = true
 			data.ErrorMsg = "Invalid token. Try again."
 			s.renderConsent(w, data, nil)
 			return
 		}
+		clientSession, _, ok := s.auth.MatchToken(token)
+		if !ok {
+			data := baseConsent(in)
+			data.NeedsToken = csrfToken == "" || s.auth.HasClientTokens()
+			if csrfToken != "" {
+				// The CSRF token was consumed above; issue a fresh one so
+				// the user can retry on the re-rendered page.
+				if freshCSRF, err := randomID(16); err == nil {
+					s.mu.Lock()
+					s.csrfTokens[freshCSRF] = csrfEntry{session: s.sessionKey(r), exp: time.Now().Add(10 * time.Minute)}
+					s.mu.Unlock()
+					data.CSRFToken = freshCSRF
+				}
+			}
+			data.ErrorMsg = "Invalid token. Try again."
+			s.renderConsent(w, data, nil)
+			return
+		}
+		// A per-client token binds the OAuth grant to that client's
+		// workspace session; the main token keeps the shared default.
+		sessionID = clientSession
 	}
 
 	code, err := randomID(32)
@@ -285,6 +316,7 @@ func (s *Server) handleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		redirectURI:   in.redirectURI,
 		codeChallenge: in.codeChallenge,
 		scope:         in.scope,
+		sessionID:     sessionID,
 		issuedAt:      now,
 		expiresAt:     now.Add(authCodeTTL),
 	}

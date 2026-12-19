@@ -75,7 +75,7 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 // grant identifies the grant family the refresh token belongs to; the empty
 // string starts a new family (authorization_code grant). resource is bound
 // as the access token audience (RFC 8707).
-func (s *Server) issueTokenPairFor(issuer, clientID, scope, grant, resource string) (*tokenResponse, error) {
+func (s *Server) issueTokenPairFor(issuer, clientID, scope, grant, resource, sessionID string) (*tokenResponse, error) {
 	if grant == "" {
 		var err error
 		grant, err = randomID(16)
@@ -83,7 +83,7 @@ func (s *Server) issueTokenPairFor(issuer, clientID, scope, grant, resource stri
 			return nil, err
 		}
 	}
-	access, err := issueAccessToken(s.key, s.kid, issuer, scope, resource)
+	access, err := issueAccessToken(s.key, s.kid, issuer, scope, resource, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +93,7 @@ func (s *Server) issueTokenPairFor(issuer, clientID, scope, grant, resource stri
 	}
 	now := time.Now()
 	s.mu.Lock()
-	s.storeRefreshTokenLocked(clientID, scope, grant, rawRefresh, now)
+	s.storeRefreshTokenLocked(clientID, scope, grant, rawRefresh, sessionID, now)
 	s.mu.Unlock()
 
 	return &tokenResponse{
@@ -108,12 +108,13 @@ func (s *Server) issueTokenPairFor(issuer, clientID, scope, grant, resource stri
 // storeRefreshTokenLocked records a newly issued refresh token and marks the
 // client used. Caller must hold s.mu. Keeping the whole rotate under one lock
 // stops a replay from being detected before its successor is stored.
-func (s *Server) storeRefreshTokenLocked(clientID, scope, grant, rawRefresh string, now time.Time) {
+func (s *Server) storeRefreshTokenLocked(clientID, scope, grant, rawRefresh, sessionID string, now time.Time) {
 	s.sweepExpiredLocked(now)
 	s.refresh[string(hashSecret(rawRefresh))] = &refreshToken{
 		clientID:  clientID,
 		scope:     scope,
 		grant:     grant,
+		sessionID: sessionID,
 		expiresAt: now.Add(refreshTokenTTL),
 	}
 	if c, ok := s.clients[clientID]; ok {
@@ -183,7 +184,7 @@ func (s *Server) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	resp, err := s.issueTokenPairFor(issuer, clientID, ac.scope, "", resource)
+	resp, err := s.issueTokenPairFor(issuer, clientID, ac.scope, "", resource, ac.sessionID)
 	if err != nil {
 		writeTokenError(w, http.StatusInternalServerError, "server_error", "could not issue token")
 		return
@@ -262,7 +263,7 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 			"refresh token was not issued to this client")
 		return
 	}
-	access, err := issueAccessToken(s.key, s.kid, issuer, rt.scope, resource)
+	access, err := issueAccessToken(s.key, s.kid, issuer, rt.scope, resource, rt.sessionID)
 	if err != nil {
 		s.mu.Unlock()
 		writeTokenError(w, http.StatusInternalServerError, "server_error", "could not issue token")
@@ -275,7 +276,7 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	scope := rt.scope
-	s.storeRefreshTokenLocked(clientID, scope, rt.grant, nextRefresh, now)
+	s.storeRefreshTokenLocked(clientID, scope, rt.grant, nextRefresh, rt.sessionID, now)
 	s.mu.Unlock()
 
 	if s.testRotateGap != nil {

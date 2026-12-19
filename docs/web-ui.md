@@ -34,10 +34,12 @@ UI-nya bawaan (embedded di binary, tanpa dependency frontend):
   bawaan browser; tombol **Cancel**, Escape, atau klik backdrop membatalkan;
 - workspace selector;
 - **⚙ Settings** — same settings as the TUI's persisted panel, saved to
-  `config.json`: listen address, auth token, `run_command` & processes,
-  sensitive files (applied live), `download_file`, plus the OAuth Public URL,
-  trusted proxies and OAuth toggle. Applies after the server restarts, except
-  the sensitive-files toggle. See [oauth.md](oauth.md) for the OAuth fields;
+  `config.json`: listen address, auth token, per-client tokens (`clientTokens`),
+  `run_command` & processes, sensitive files (applied live), `download_file`,
+  plus the OAuth Public URL, trusted proxies and OAuth toggle. Applies after
+  the server restarts, except the sensitive-files toggle and client tokens
+  (the latter applies on the next `/mcp` request). See [oauth.md](oauth.md) for
+  the OAuth fields;
 - sidebar yang bisa di-collapse (tombol ☰ atau `Ctrl+B`; statusnya diingat browser);
 - responsif penuh: di layar ≤720px sidebar jadi overlay dengan backdrop, tombol-tombol
   topbar menyusut jadi ikon (ada breakpoint ekstra di ≤480px), tabel stats bisa
@@ -91,12 +93,51 @@ Yang terjadi saat pindah workspace:
 - Background process milik workspace lama tidak dibiarkan jalan diam-diam: kalau
   ada, Web UI minta konfirmasi dulu, lalu semuanya di-stop dan log-nya dibuang.
 - Perubahan editor yang belum di-save memunculkan konfirmasi.
-- `run_command` dan process tools ikut pindah ke root baru. Sandbox path dan guard
-  file sensitif berlaku untuk workspace yang aktif.
-- MCP client tidak perlu reconnect: daftar tool tidak berubah, hanya root-nya.
+- `run_command` dan process tools Web UI ikut pindah ke root baru. Sandbox path
+  dan guard file sensitif berlaku untuk workspace yang aktif.
+- Pindah workspace di Web UI hanya mengubah workspace Web UI dan default untuk
+  session MCP baru; session MCP yang sudah terikat ke workspace lain **tidak
+  ikut pindah** dan proses latarnya tetap hidup di pool entry masing-masing.
 - Pindah workspace bisa dilakukan dari Web UI maupun melalui tool MCP
-  (`list_workspaces`, `switch_workspace`), jadi AI dapat berpindah antar
-  workspace tersimpan saat diminta.
+  (`list_workspaces`, `switch_workspace`). Tool `switch_workspace` hanya
+  mengubah binding session MCP pemanggilnya; daftar **Active Sessions** di
+  panel workspace selector diperbarui real-time lewat event SSE
+  `{"op":"sessions"}` saat client terdaftar, pindah workspace, keluar, atau
+  di-sweep karena idle. Setiap baris menampilkan session ID pendek, nama
+  workspace, waktu terakhir terlihat, dan label token per-client dalam tanda
+  kurung, misalnya `tok-0ead · MayaMCP · 5:37:19 PM (Gemini allfine)`.
+  Selama modal workspace terbuka, daftar juga di-refresh berkala supaya kolom
+  `last seen` tetap segar.
+
+### Multi-client dengan token berbeda
+
+Tambahkan satu token per client di **⚙ Settings → Client tokens** (label unik +
+token ≥32 karakter, atau klik Generate). Token hanya berlaku untuk `/mcp`, tidak
+untuk login Web UI. Setiap token memiliki session ID stabil, sehingga:
+
+- client A dan client B bisa memilih workspace berbeda lewat `switch_workspace`
+  (misalnya A di workspace 1, B di workspace 2) dan bekerja paralel tanpa saling
+  mengubah root;
+- keduanya juga boleh memilih workspace yang sama; operasi tulis di workspace itu
+  diserialisasi per-workspace;
+- token yang sama tetap mengingat pilihan workspace-nya saat client reconnect
+  selama server masih berjalan; setelah restart server, session kembali ke
+  workspace default;
+- token utama (shared) tetap tersedia dan berperilaku sebagai workspace global
+  default, tetapi untuk dua connector yang berjalan bersamaan disarankan memakai
+  token per-client;
+- connector yang memakai OAuth (misalnya Gemini) mengambil token saat halaman
+  consent: masukkan token per-client milik connector tersebut di field token.
+  Jika belum ada token per-client (hanya token utama/Web UI), browser yang sudah
+  login Web UI bisa langsung klik Approve tanpa mengisi token. Jika sudah ada
+  satu atau lebih token per-client, field token **wajib diisi** (token utama atau
+  token per-client) meskipun browser sedang login Web UI; approve tanpa token
+  ditolak. Setelah approve, OAuth access dan refresh token membawa binding
+  session sesuai token yang dimasukkan;
+- client bisa memanggil tool `session_info` untuk mengetahui identitasnya
+  sendiri (session ID pendek, label token, workspace aktif), sehingga saat
+  ditanya "kamu session apa?" ia bisa menyebut misalnya `tok-0ead (Gemini
+  allfine)` di workspace `MayaMCP`.
 
 Folder workspace yang aktif tidak bisa diganti lewat *edit* (pindah dulu ke
 workspace lain); setelan lain langsung berlaku. Hapus dari daftar tidak menyentuh
@@ -113,7 +154,7 @@ discovery dan flow OAuth (`/.well-known/...`, `/oauth/...`) terbuka.
 | Endpoint | Fungsi |
 |---|---|
 | `GET /api/info` | info server, termasuk `version` dan `built` |
-| `GET /api/events` | SSE: frame `hello` berisi `seq` revisions saat koneksi, lalu event perubahan workspace (`seq`, `op`, `path`, `from`) secara berurutan; heartbeat `: ping` tiap 25 detik |
+| `GET /api/events` | SSE: frame `hello` berisi `seq` revisions saat koneksi, event perubahan workspace (`seq`, `op`, `path`, `from`) secara berurutan, dan event `{"op":"sessions"}` saat daftar session MCP aktif berubah; heartbeat `: ping` tiap 25 detik |
 | `GET /api/tree` | file tree (`?recursive=1`: maks 2000 entri, direktori berat diskip, respons `truncated: true` bila terpotong) |
 | `GET /api/file`, `PUT /api/file`, `DELETE /api/file` | baca, simpan, hapus file |
 | `POST /api/mkdir`, `POST /api/rename` | buat folder, rename/pindah |

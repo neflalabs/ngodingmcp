@@ -13,10 +13,11 @@ import (
 
 // Config holds the fields remembered between TUI runs.
 type Config struct {
-	Root  string    `json:"root"`
-	Addr  string    `json:"addr"`
-	Token string    `json:"token"`
-	Run   RunConfig `json:"run,omitempty"`
+	Root         string        `json:"root"`
+	Addr         string        `json:"addr"`
+	Token        string        `json:"token"`
+	ClientTokens []ClientToken `json:"clientTokens,omitempty"`
+	Run          RunConfig     `json:"run,omitempty"`
 	// AllowSensitive turns off the sensitive-file guard (.env, private keys,
 	// .git internals). False (guarded) when missing from older config files.
 	AllowSensitive bool `json:"allowSensitive,omitempty"`
@@ -39,6 +40,13 @@ type Config struct {
 	// DisableTools names core tool modules left out of tools/list (inspect,
 	// git_write, git_remote). Empty means every module is on.
 	DisableTools []string `json:"disableTools,omitempty"`
+}
+
+// ClientToken is an extra per-client token for /mcp access. The main Token
+// remains the sole credential for Web UI login.
+type ClientToken struct {
+	Label string `json:"label"`
+	Token string `json:"token"`
 }
 
 // RunConfig is the persisted run_command switch. The allowed commands are

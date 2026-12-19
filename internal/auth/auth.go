@@ -5,16 +5,34 @@ package auth
 import (
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 )
 
-// Authenticator validates a shared secret.
+// ClientToken represents an extra per-client token accepted on machine
+// endpoints (/mcp) only, never for Web UI login.
+type ClientToken struct {
+	Label string
+	Token string
+}
+
+// Authenticator validates a shared secret for both UI and machine endpoints,
+// plus optional per-client machine tokens for /mcp.
 type Authenticator struct {
 	token      string
 	cookieName string
 	sessions   *SessionStore
+	mu         sync.RWMutex
+	clients    []clientTokenEntry
+}
+
+type clientTokenEntry struct {
+	label string
+	token string
+	id    string
 }
 
 // New returns an Authenticator for token. cookieName is used by the web UI.
@@ -47,22 +65,119 @@ func (a *Authenticator) EndSession(r *http.Request) {
 	}
 }
 
+// SetClientTokens replaces the list of extra per-client tokens accepted on
+// machine endpoints (/mcp). These tokens are never accepted for Web UI login.
+func (a *Authenticator) SetClientTokens(tokens []ClientToken) {
+	entries := make([]clientTokenEntry, 0, len(tokens))
+	for _, ct := range tokens {
+		tok := strings.TrimSpace(ct.Token)
+		if tok == "" {
+			continue
+		}
+		sum := sha256.Sum256([]byte(tok))
+		entries = append(entries, clientTokenEntry{
+			label: strings.TrimSpace(ct.Label),
+			token: tok,
+			id:    "tok-" + hex.EncodeToString(sum[:8]),
+		})
+	}
+	a.mu.Lock()
+	a.clients = entries
+	a.mu.Unlock()
+}
+
+// MatchToken checks a static credential against the main token and configured
+// per-client tokens. It returns:
+//   - clientID: "tok-<hex>" for a configured client token, or "" for the main token
+//   - label: the configured client label when matched
+//   - ok: true when the credential is valid
+func (a *Authenticator) MatchToken(token string) (clientID, label string, ok bool) {
+	if token == "" {
+		return "", "", false
+	}
+	if a.equal(token) {
+		return "", "", true
+	}
+	th := sha256.Sum256([]byte(token))
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	for _, ct := range a.clients {
+		ch := sha256.Sum256([]byte(ct.token))
+		if subtle.ConstantTimeCompare(th[:], ch[:]) == 1 {
+			return ct.id, ct.label, true
+		}
+	}
+	return "", "", false
+}
+
+// HasClientTokens reports whether any per-client tokens are configured.
+// When true, OAuth consent approval requires an explicit token entry so the
+// administrator picks which client/session is being granted instead of
+// silently falling back to the shared Web UI session.
+func (a *Authenticator) HasClientTokens() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return len(a.clients) > 0
+}
+
+// HasClientSession reports whether sessionID ("tok-<hex>") still belongs to a
+// configured per-client token. OAuth access tokens bound to a revoked client
+// token are rejected once the token disappears from config.
+func (a *Authenticator) HasClientSession(sessionID string) bool {
+	if sessionID == "" {
+		return true
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	for _, ct := range a.clients {
+		if ct.id == sessionID {
+			return true
+		}
+	}
+	return false
+}
+
+// ClientLabelForSession returns the configured label for a per-client token
+// session ID ("tok-<hex>"), or "" when the session is not a configured client
+// token. It lets the UI and MCP tools display a human-readable token identity
+// next to the opaque short session ID.
+func (a *Authenticator) ClientLabelForSession(sessionID string) string {
+	if sessionID == "" {
+		return ""
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	for _, ct := range a.clients {
+		if ct.id == sessionID {
+			return ct.label
+		}
+	}
+	return ""
+}
+
+// MatchClientHeader checks Authorization: Bearer or X-API-Key against the
+// main token and configured client tokens. See MatchToken for the return
+// values. The UI session cookie is deliberately NOT accepted here.
+func (a *Authenticator) MatchClientHeader(r *http.Request) (clientID, label string, ok bool) {
+	var got string
+	if h := r.Header.Get("Authorization"); h != "" {
+		if len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
+			got = strings.TrimSpace(h[7:])
+		}
+	}
+	if got == "" {
+		got = r.Header.Get("X-API-Key")
+	}
+	return a.MatchToken(got)
+}
+
 // CheckHeader reports whether the request carries a valid machine
 // credential (Authorization: Bearer or X-API-Key). The UI session cookie is
 // deliberately NOT accepted here, so a leaked cookie cannot be replayed
 // against /mcp.
 func (a *Authenticator) CheckHeader(r *http.Request) bool {
-	if h := r.Header.Get("Authorization"); h != "" {
-		if len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
-			if a.equal(strings.TrimSpace(h[7:])) {
-				return true
-			}
-		}
-	}
-	if k := r.Header.Get("X-API-Key"); a.equal(k) {
-		return true
-	}
-	return false
+	_, _, ok := a.MatchClientHeader(r)
+	return ok
 }
 
 // Check reports whether the request carries a valid credential.

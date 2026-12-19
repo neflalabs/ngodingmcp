@@ -9,7 +9,10 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const switchWorkspaceToolName = "switch_workspace"
+const (
+	switchWorkspaceToolName = "switch_workspace"
+	sessionInfoToolName     = "session_info"
+)
 
 // WorkspaceSummary describes one saved workspace without exposing host paths.
 type WorkspaceSummary struct {
@@ -31,17 +34,26 @@ type WorkspaceSwitchResult struct {
 	StoppedProcesses []string
 }
 
+// SessionInfoResult is the path-free identity of the calling MCP session.
+type SessionInfoResult struct {
+	SessionID string
+	Label     string
+	Workspace string
+}
+
 // WorkspaceSwitcher lists and switches saved workspaces. Implementations must
 // only accept names already saved in config and must never expose host paths.
 type WorkspaceSwitcher interface {
 	ListWorkspaces(ctx context.Context) (WorkspaceListResult, error)
 	SwitchWorkspace(ctx context.Context, name string, stopProcesses bool) (WorkspaceSwitchResult, error)
+	SessionInfo(ctx context.Context) (SessionInfoResult, error)
 }
 
-// addWorkspaceTools registers list_workspaces and switch_workspace.
+// addWorkspaceTools registers list_workspaces, switch_workspace and session_info.
 func addWorkspaceTools(s *mcp.Server, switcher WorkspaceSwitcher) {
 	addListWorkspaces(s, switcher)
 	addSwitchWorkspace(s, switcher)
+	addSessionInfo(s, switcher)
 }
 
 type listWorkspacesArgs struct{}
@@ -114,6 +126,38 @@ func addSwitchWorkspace(s *mcp.Server, switcher WorkspaceSwitcher) {
 		fmt.Fprintf(&b, "switched active workspace to %q\n", res.Name)
 		if len(res.StoppedProcesses) > 0 {
 			fmt.Fprintf(&b, "stopped processes: %s\n", strings.Join(res.StoppedProcesses, ", "))
+		}
+		return textResult(b.String()), nil, nil
+	})
+}
+
+func addSessionInfo(s *mcp.Server, switcher WorkspaceSwitcher) {
+	addTextTool(s, &mcp.Tool{
+		Name:        sessionInfoToolName,
+		Description: "Identify this MCP session: short session ID, token label (if any), and active workspace name. Host paths are not exposed.",
+		Annotations: readOnly(),
+	}, func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+		if sid := SessionIDFromRequest(req); sid != "" {
+			ctx = WithSessionID(ctx, sid)
+		}
+		res, err := switcher.SessionInfo(ctx)
+		if err != nil {
+			return nil, nil, errors.New("cannot identify current session")
+		}
+		var b strings.Builder
+		if res.SessionID == "" {
+			b.WriteString("session: shared/default")
+		} else {
+			fmt.Fprintf(&b, "session: %s", ShortSessionID(res.SessionID))
+			if res.Label != "" {
+				fmt.Fprintf(&b, " (%s)", res.Label)
+			}
+		}
+		b.WriteString("\n")
+		if res.Workspace == "" {
+			b.WriteString("workspace: (unsaved folder)\n")
+		} else {
+			fmt.Fprintf(&b, "workspace: %s\n", res.Workspace)
 		}
 		return textResult(b.String()), nil, nil
 	})

@@ -12,12 +12,12 @@ Browser (Web UI) ──────────┘
 
 ## Fitur
 
-- **44 tool inti** yang selalu aktif: baca/tulis/list/pindah/hapus file, baca
+- **45 tool inti** yang selalu aktif: baca/tulis/list/pindah/hapus file, baca
   per simbol (`outline`, `read_symbol`, `read_files`), edit presisi, search &
   replace, statistik workspace, `validate_syntax`, `count_tokens`, git lokal &
   remote, skills (`list_skills`, `read_skill`, beserta alias `skills_list`/
   `skills_read`), serta manajemen workspace (`list_workspaces`,
-  `switch_workspace`).
+  `switch_workspace`, `session_info`).
 - **Edit atomik + diff**: `edit_file` menjalankan beberapa edit sekaligus (semua
   berhasil atau tidak ada yang ditulis) dan mengembalikan unified diff.
 - **Panduan proyek & skills untuk AI**: resource `ngodingmcp://agents` menyajikan
@@ -43,8 +43,8 @@ Browser (Web UI) ──────────┘
 - **Sandbox**: semua path dikunci di root workspace; file sensitif (`.env`,
   private key, `.git`) diblokir secara default.
 
-Jumlah tool: 44 secara default, 51 dengan `--allow-run` (+ `run_command` dan 6
-tool proses), 45 dengan `--allow-download` (+ `download_file`), atau 52 kalau
+Jumlah tool: 45 secara default, 52 dengan `--allow-run` (+ `run_command` dan 6
+tool proses), 46 dengan `--allow-download` (+ `download_file`), atau 53 kalau
 keduanya aktif. Modul `inspect`, `git_write`, dan `git_remote` bisa dimatikan
 dengan `--disable-tools`, `NGODINGMCP_DISABLE_TOOLS`, atau `disableTools` di
 `config.json` (profil minimal: 26 tool) supaya daftar tool yang dikirim ke

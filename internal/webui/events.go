@@ -7,9 +7,17 @@ import (
 	"time"
 )
 
+// SessionEventSource is implemented by a Workspaces backend that can notify
+// the UI when active MCP session state changes (connect, switch, delete,
+// sweep). The event carries no payload; clients re-read /api/workspaces.
+type SessionEventSource interface {
+	SubscribeSessions() (<-chan struct{}, func())
+}
+
 // handleEvents streams workspace change notifications over Server-Sent Events
 // (SSE) so the browser UI reacts immediately when files are created, modified,
-// renamed, or deleted by MCP tool calls or other sessions.
+// renamed, or deleted by MCP tool calls or other sessions. Session registry
+// changes are pushed on the same stream as {"op":"sessions"}.
 func (u *UI) handleEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -24,6 +32,15 @@ func (u *UI) handleEvents(w http.ResponseWriter, r *http.Request) {
 
 	events, unsubscribe := u.ws.Subscribe()
 	defer unsubscribe()
+
+	var sessionEvents <-chan struct{}
+	if src, ok := u.workspaces.(SessionEventSource); ok {
+		ch, unsubscribeSessions := src.SubscribeSessions()
+		sessionEvents = ch
+		if unsubscribeSessions != nil {
+			defer unsubscribeSessions()
+		}
+	}
 
 	// Send initial hello with current revision so the client can detect missed
 	// updates on reconnect.
@@ -47,6 +64,9 @@ func (u *UI) handleEvents(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			_, _ = fmt.Fprintf(w, "data: %s\n\n", payload)
+			flusher.Flush()
+		case <-sessionEvents:
+			_, _ = fmt.Fprint(w, "data: {\"op\":\"sessions\"}\n\n")
 			flusher.Flush()
 		case <-heartbeat.C:
 			_, _ = fmt.Fprint(w, ": ping\n\n")

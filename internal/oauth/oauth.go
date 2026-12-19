@@ -83,12 +83,14 @@ type Server struct {
 	testRotateGap func()
 }
 
-// challengeForToken holds the PKCE inputs for a pending authorize request.
+// authCode holds the PKCE inputs for a pending authorize request plus the
+// workspace session chosen at consent (empty for the shared/main token).
 type authCode struct {
 	clientID      string
 	redirectURI   string
 	codeChallenge string
 	scope         string
+	sessionID     string
 	issuedAt      time.Time
 	expiresAt     time.Time
 }
@@ -97,6 +99,7 @@ type refreshToken struct {
 	clientID  string
 	scope     string
 	grant     string // family shared by the original and all rotated tokens
+	sessionID string // per-client workspace session, empty for the main token
 	expiresAt time.Time
 }
 

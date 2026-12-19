@@ -55,6 +55,7 @@ type ActiveSessionItem struct {
 	ShortID  string `json:"shortId"`
 	Name     string `json:"name"`
 	Root     string `json:"root"`
+	Label    string `json:"label,omitempty"`
 	LastSeen string `json:"lastSeen"`
 }
 

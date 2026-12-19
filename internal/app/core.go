@@ -124,8 +124,7 @@ func NewCore(cfg Config) (*Core, error) {
 	}
 
 	sessions := newSessionRegistry()
-	var pool *workspacePool
-	pool = newWorkspacePool(func(settings workspace.Settings) (*poolEntry, error) {
+	pool := newWorkspacePool(func(settings workspace.Settings) (*poolEntry, error) {
 		pws, err := workspace.New(settings.Root, settings.MaxRead)
 		if err != nil {
 			return nil, err
@@ -161,12 +160,10 @@ func NewCore(cfg Config) (*Core, error) {
 			procs:  pprocs,
 		}, nil
 	})
-	pool.seed(&poolEntry{
-		root:   ws.Root(),
-		ws:     ws,
-		runner: cmdRunner,
-		procs:  procMgr,
-	})
+	// Do not seed the pool with ws/runner/procs: those pointers belong to
+	// the Web UI's active workspace and are mutated when the user switches
+	// workspace there. Each MCP session gets its own pool entry instead, so a
+	// Web UI switch cannot move an active MCP client to another root.
 
 	wsManager := &workspaceManager{
 		store:    packageConfigStore{},

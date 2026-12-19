@@ -280,7 +280,23 @@
           <input id="settingsToken" type="password" placeholder="empty = generate a random token on start" autocomplete="off" spellcheck="false">
           <button type="button" id="btnToggleSettingsToken" class="ghost icon-btn" title="Show token" aria-label="Show token" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
         </div>
-        <div class="upload-hint">Shown as bullets. Empty means: new random token on next start. Applies after restart — existing sessions keep the old token.</div>
+        <div class="upload-hint">Main token used for Web UI login and default <code>/mcp</code> access. Empty means: new random token on next start. Applies after restart.</div>
+      </div>
+      <div class="form-group">
+        <label>Client tokens (<code>/mcp</code> only)</label>
+        <ul id="settingsClientTokensList" class="client-tokens-list"></ul>
+        <div class="client-token-add">
+          <input id="settingsNewClientLabel" placeholder="Label (e.g. Gemini-Web)" maxlength="64" autocomplete="off" spellcheck="false">
+          <div class="password-input-row">
+            <input id="settingsNewClientToken" type="password" placeholder="min 32 chars (or click Generate)" autocomplete="off" spellcheck="false">
+            <button type="button" id="btnToggleNewClientToken" class="ghost icon-btn" title="Show token" aria-label="Show token" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
+          </div>
+          <div class="client-token-add-actions">
+            <button type="button" id="btnGenClientToken" class="ghost">Generate</button>
+            <button type="button" id="btnAddClientToken" class="ghost">Add token</button>
+          </div>
+        </div>
+        <div class="upload-hint">Extra tokens for separate MCP clients so they do not compete for the same workspace. Login to this Web UI always uses the main Auth token above.</div>
       </div>
       <div class="form-group">
         <label class="checkbox-row" for="settingsRun"><input type="checkbox" id="settingsRun"> Enable <code>run_command</code> &amp; background processes</label>

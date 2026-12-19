@@ -21,6 +21,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"ngodingmcp/internal/auth"
+	"ngodingmcp/internal/config"
+	"ngodingmcp/internal/mcpserver"
 	"ngodingmcp/internal/oauth"
 	"ngodingmcp/internal/procman"
 	"ngodingmcp/internal/webui"
@@ -77,21 +79,21 @@ type Config struct {
 
 // Server is a configured but not necessarily started HTTP server.
 type Server struct {
-	ws        *workspace.Workspace
-	token     string
-	generated bool
-	version   string
-	cfg       Config
+	ws          *workspace.Workspace
+	token       string
+	generated   bool
+	version     string
+	cfg         Config
 	procs       *procman.Manager
 	pool        *workspacePool
 	sessions    *sessionRegistry
 	sweepCancel context.CancelFunc
 	download    bool
-	tools     int
-	http      *http.Server
-	listener  net.Listener
-	logger    *slog.Logger
-	serveErr  chan error
+	tools       int
+	http        *http.Server
+	listener    net.Listener
+	logger      *slog.Logger
+	serveErr    chan error
 }
 
 // New prepares a Server. The workspace root is created if missing, and a random
@@ -121,6 +123,15 @@ func New(cfg Config) (*Server, error) {
 			logger.Warn("persistent sessions disabled: load failed", "err", err)
 		}
 	}
+	syncClientTokens := func() {
+		persisted := config.Load()
+		tokens := make([]auth.ClientToken, 0, len(persisted.ClientTokens))
+		for _, ct := range persisted.ClientTokens {
+			tokens = append(tokens, auth.ClientToken{Label: ct.Label, Token: ct.Token})
+		}
+		authn.SetClientTokens(tokens)
+	}
+	syncClientTokens()
 	ui := webui.New(ws, authn, cfg.Version)
 	ui.SetUploads(cfg.UploadMaxBytes, logger)
 
@@ -128,6 +139,9 @@ func New(cfg Config) (*Server, error) {
 	ui.SetLogBuffer(core.LogBuffer)
 	ui.SetRestarter(core.Restarter.Schedule)
 	wsManager := core.Workspaces
+	// Resolve token labels lazily so labels edited in Settings apply without
+	// restart (syncClientTokens updates authn on each /mcp request).
+	wsManager.labelForSession = authn.ClientLabelForSession
 	// The start root is usually the workspace last opened in the Web UI
 	// (config.Config.Root); bring back its per-workspace settings too.
 	if name, changed := wsManager.restoreSaved(wsManager.store.Load().Workspaces); changed {
@@ -170,15 +184,39 @@ func New(cfg Config) (*Server, error) {
 	if oauthServer != nil {
 		oauthServer.RegisterRoutes(mux)
 	}
-	mcpDeleteHook := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mcpClientScope := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		clientID, label, ok := authn.MatchClientHeader(r)
+		ctx := r.Context()
+		if ok && clientID != "" {
+			ctx = mcpserver.WithSessionID(ctx, clientID)
+			if label != "" && logger != nil {
+				logger.Debug("mcp client token scoped", "client", label, "session", mcpserver.ShortSessionID(clientID))
+			}
+		} else if sid := oauth.SessionIDFromContext(ctx); sid != "" {
+			// OAuth access tokens approved with a per-client token carry
+			// that client's stable workspace session in their claims.
+			ctx = mcpserver.WithSessionID(ctx, sid)
+		}
 		if r.Method == http.MethodDelete && wsManager.sessions != nil {
 			if sid := strings.TrimSpace(r.Header.Get("Mcp-Session-Id")); sid != "" {
 				wsManager.sessions.delete(sid)
 			}
 		}
-		mcpHandler.ServeHTTP(w, r)
+		mcpHandler.ServeHTTP(w, r.WithContext(ctx))
 	})
-	mux.Handle("/mcp", mcpAuth(mcpDeleteHook))
+	mux.Handle("/mcp", mcpAuth(mcpClientScope))
+	// Read client tokens from config on auth-sensitive requests so tokens
+	// added or revoked from the Web UI take effect without a restart,
+	// including whether OAuth consent must require an explicit token.
+	syncAuthTokens := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/mcp", "/oauth/authorize", "/oauth/token":
+				syncClientTokens()
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 	mux.Handle("/api/", authn.API(http.StripPrefix("/api", ui.API())))
 	mux.Handle("GET /{$}", authn.Page(http.HandlerFunc(ui.Index)))
 
@@ -200,7 +238,7 @@ func New(cfg Config) (*Server, error) {
 			// CrossOriginProtection rejects state-changing cross-origin browser
 			// requests (Go 1.26, no trusted origins); curl and MCP clients
 			// without Origin/Sec-Fetch-Site headers are unaffected.
-			Handler:           http.NewCrossOriginProtection().Handler(securityHeaders(oauth.GuardHost(logRequests(logger, mux)))),
+			Handler:           http.NewCrossOriginProtection().Handler(securityHeaders(oauth.GuardHost(logRequests(logger, syncAuthTokens(mux))))),
 			ReadHeaderTimeout: 10 * time.Second,
 			IdleTimeout:       120 * time.Second,
 		},

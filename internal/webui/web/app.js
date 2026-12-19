@@ -69,6 +69,8 @@ import {
 } from "./processes.js";
 import {
   loadWorkspaces,
+  renderWorkspaces,
+  refreshActiveSessions,
   bindWorkspaceListeners,
 } from "./workspaces.js";
 import { bindLogsListeners, closeLogsStream } from "./logs.js";
@@ -123,6 +125,12 @@ function handleWorkspaceEvent(ev) {
       if (state.currentPath) checkActiveFileAfterEvent("modified", state.currentPath);
     }
     state.lastSeq = Math.max(state.lastSeq, ev.seq || state.lastSeq);
+    // Refetch session state after a reconnect in case events were missed.
+    refreshActiveSessions();
+    return;
+  }
+  if (ev.op === "sessions") {
+    refreshActiveSessions();
     return;
   }
   if (typeof ev.seq === "number") {
@@ -145,7 +153,11 @@ function handleWorkspaceEvent(ev) {
     state.expandedDirs.clear();
     clearTabs();
     resetChanges();
-    loadWorkspaces().catch(() => {});
+    loadWorkspaces()
+      .then(() => {
+        if ($("workspacesModal").open) renderWorkspaces();
+      })
+      .catch(() => {});
     scheduleTreeRefresh();
     if (!$("procPanel").classList.contains("hidden")) loadProcesses();
     setStatus("workspace switched externally");
@@ -268,9 +280,78 @@ function connectWorkspaceEvents() {
 
 // --- Settings Modal -------------------------------------------------------
 
-function setSettingsTokenVisible(visible) {
-  const input = $("settingsToken");
-  const btn = $("btnToggleSettingsToken");
+let settingsClientTokens = [];
+
+function maskClientToken(tok) {
+  if (!tok) return "";
+  if (tok.length <= 12) return "••••••••";
+  return tok.slice(0, 6) + "…" + tok.slice(-4);
+}
+
+function generateClientTokenValue() {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function renderClientTokens() {
+  const list = $("settingsClientTokensList");
+  if (!list) return;
+  list.innerHTML = "";
+  settingsClientTokens.forEach((ct, idx) => {
+    const li = document.createElement("li");
+    li.className = "client-token-item";
+
+    const meta = document.createElement("div");
+    meta.className = "client-token-meta";
+    const lbl = document.createElement("span");
+    lbl.className = "client-token-label";
+    lbl.textContent = ct.label;
+    const mask = document.createElement("span");
+    mask.className = "client-token-mask";
+    mask.textContent = maskClientToken(ct.token);
+    meta.appendChild(lbl);
+    meta.appendChild(mask);
+
+    const actions = document.createElement("div");
+    actions.className = "client-token-actions";
+
+    const btnCopy = document.createElement("button");
+    btnCopy.type = "button";
+    btnCopy.className = "ghost";
+    btnCopy.textContent = "copy";
+    btnCopy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(ct.token);
+        btnCopy.textContent = "copied";
+        setTimeout(() => { btnCopy.textContent = "copy"; }, 1200);
+      } catch {
+        setStatus("copy failed", true);
+      }
+    });
+
+    const btnDel = document.createElement("button");
+    btnDel.type = "button";
+    btnDel.className = "ghost danger";
+    btnDel.textContent = "×";
+    btnDel.title = "Remove token";
+    btnDel.setAttribute("aria-label", "Remove token " + ct.label);
+    btnDel.addEventListener("click", () => {
+      settingsClientTokens.splice(idx, 1);
+      renderClientTokens();
+    });
+
+    actions.appendChild(btnCopy);
+    actions.appendChild(btnDel);
+    li.appendChild(meta);
+    li.appendChild(actions);
+    list.appendChild(li);
+  });
+}
+
+function setTokenInputVisible(inputId, btnId, visible) {
+  const input = $(inputId);
+  const btn = $(btnId);
   if (!input || !btn) return;
   input.type = visible ? "text" : "password";
   btn.setAttribute("aria-pressed", String(visible));
@@ -281,12 +362,23 @@ function setSettingsTokenVisible(visible) {
   if (use) use.setAttribute("href", visible ? "#i-eyeOff" : "#i-eye");
 }
 
+function setSettingsTokenVisible(visible) {
+  setTokenInputVisible("settingsToken", "btnToggleSettingsToken", visible);
+}
+
 async function openSettingsModal() {
   try {
     const s = await api("/settings");
     $("settingsAddr").value = s.addr || "";
     $("settingsToken").value = s.token || "";
     setSettingsTokenVisible(false);
+    settingsClientTokens = Array.isArray(s.clientTokens)
+      ? s.clientTokens.map((ct) => ({ label: ct.label || "", token: ct.token || "" }))
+      : [];
+    renderClientTokens();
+    if ($("settingsNewClientLabel")) $("settingsNewClientLabel").value = "";
+    if ($("settingsNewClientToken")) $("settingsNewClientToken").value = "";
+    setTokenInputVisible("settingsNewClientToken", "btnToggleNewClientToken", false);
     $("settingsRun").checked = !!s.runEnabled;
     $("settingsSensitive").checked = !!s.allowSensitive;
     $("settingsDownload").checked = !!s.allowDownload;
@@ -322,7 +414,7 @@ async function saveSettings() {
   try {
     await api("/settings", {
       method: "PUT",
-      body: { publicUrl, oauth, trustedProxies, addr, token, runEnabled, allowSensitive, allowDownload, disableTools },
+      body: { publicUrl, oauth, trustedProxies, addr, token, clientTokens: settingsClientTokens, runEnabled, allowSensitive, allowDownload, disableTools },
     });
     $("settingsModal").close();
     setStatus("settings saved — most changes apply after restart", false);
@@ -423,6 +515,44 @@ $("btnSettings").addEventListener("click", openSettingsModal);
 $("btnToggleSettingsToken").addEventListener("click", () => {
   setSettingsTokenVisible($("settingsToken").type === "password");
 });
+if ($("btnToggleNewClientToken")) {
+  $("btnToggleNewClientToken").addEventListener("click", () => {
+    setTokenInputVisible("settingsNewClientToken", "btnToggleNewClientToken", $("settingsNewClientToken").type === "password");
+  });
+}
+if ($("btnGenClientToken")) {
+  $("btnGenClientToken").addEventListener("click", () => {
+    $("settingsNewClientToken").value = generateClientTokenValue();
+    setTokenInputVisible("settingsNewClientToken", "btnToggleNewClientToken", true);
+  });
+}
+if ($("btnAddClientToken")) {
+  $("btnAddClientToken").addEventListener("click", async () => {
+    const label = $("settingsNewClientLabel").value.trim();
+    const token = $("settingsNewClientToken").value.trim();
+    if (!label) {
+      await uiAlert("Please enter a label for the client token.", { title: "Client tokens" });
+      return;
+    }
+    if (token.length < 32) {
+      await uiAlert("Client token must be at least 32 characters (or click Generate).", { title: "Client tokens" });
+      return;
+    }
+    if (settingsClientTokens.some((ct) => ct.label.toLowerCase() === label.toLowerCase())) {
+      await uiAlert("A client token with that label already exists.", { title: "Client tokens" });
+      return;
+    }
+    if (settingsClientTokens.some((ct) => ct.token === token)) {
+      await uiAlert("That token value is already added.", { title: "Client tokens" });
+      return;
+    }
+    settingsClientTokens.push({ label, token });
+    renderClientTokens();
+    $("settingsNewClientLabel").value = "";
+    $("settingsNewClientToken").value = "";
+    setTokenInputVisible("settingsNewClientToken", "btnToggleNewClientToken", false);
+  });
+}
 $("btnCloseSettings").addEventListener("click", () => $("settingsModal").close());
 $("btnRestartServer").addEventListener("click", restartServer);
 $("btnCancelSettings").addEventListener("click", () => $("settingsModal").close());

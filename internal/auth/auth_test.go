@@ -46,7 +46,6 @@ func TestCheckCredentials(t *testing.T) {
 
 func TestCheckPrefixTrap(t *testing.T) {
 	a := testAuth()
-	// A shorter prefix of the token must not authenticate.
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/mcp", nil)
 	req.Header.Set("Authorization", "Bearer test-token")
 	if a.Check(req) {
@@ -80,7 +79,6 @@ func TestAPIMiddleware(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 
-	// Unauthenticated: 401 + JSON body + Bearer challenge.
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/mcp", nil)
 	a.API(inner).ServeHTTP(rec, req)
@@ -95,7 +93,6 @@ func TestAPIMiddleware(t *testing.T) {
 		t.Fatalf("Content-Type = %q", ct)
 	}
 
-	// Authenticated: passes through.
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/mcp", nil)
 	req.Header.Set("Authorization", "Bearer test-token-123")
@@ -128,5 +125,63 @@ func TestPageMiddlewareRedirectsToLogin(t *testing.T) {
 	a.Page(inner).ServeHTTP(rec, req)
 	if rec.Result().StatusCode != http.StatusNoContent {
 		t.Fatalf("status = %d, want 204", rec.Result().StatusCode)
+	}
+}
+
+func TestMultiClientTokensMatchAndIsolateUI(t *testing.T) {
+	a := testAuth()
+	a.SetClientTokens([]ClientToken{
+		{Label: "client-one", Token: "client-token-one-123456"},
+		{Label: "client-two", Token: "client-token-two-123456"},
+	})
+
+	req1 := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/mcp", nil)
+	req1.Header.Set("Authorization", "Bearer client-token-one-123456")
+	id1, label1, ok := a.MatchClientHeader(req1)
+	if !ok || id1 == "" || label1 != "client-one" {
+		t.Fatalf("client-one match = (%q, %q, %v), want non-empty id and label client-one", id1, label1, ok)
+	}
+
+	req2 := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/mcp", nil)
+	req2.Header.Set("X-API-Key", "client-token-two-123456")
+	id2, label2, ok := a.MatchClientHeader(req2)
+	if !ok || id2 == "" || label2 != "client-two" {
+		t.Fatalf("client-two match = (%q, %q, %v), want non-empty id and label client-two", id2, label2, ok)
+	}
+	if id1 == id2 {
+		t.Fatalf("expected distinct client IDs, both %q", id1)
+	}
+
+	reqMain := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/mcp", nil)
+	reqMain.Header.Set("Authorization", "Bearer test-token-123")
+	idMain, _, ok := a.MatchClientHeader(reqMain)
+	if !ok || idMain != "" {
+		t.Fatalf("main token match = (%q, %v), want empty id and ok=true", idMain, ok)
+	}
+
+	if a.Validate("client-token-one-123456") {
+		t.Fatal("client token must not be accepted by Validate (Web UI login)")
+	}
+	if got := a.ClientLabelForSession(id1); got != "client-one" {
+		t.Fatalf("ClientLabelForSession(id1) = %q, want client-one", got)
+	}
+	if got := a.ClientLabelForSession(id2); got != "client-two" {
+		t.Fatalf("ClientLabelForSession(id2) = %q, want client-two", got)
+	}
+	if got := a.ClientLabelForSession("tok-unknown"); got != "" {
+		t.Fatalf("ClientLabelForSession(unknown) = %q, want empty", got)
+	}
+
+	a.SetClientTokens([]ClientToken{
+		{Label: "client-two", Token: "client-token-two-123456"},
+	})
+	if a.CheckHeader(req1) {
+		t.Fatal("revoked client-one token still authenticated")
+	}
+	if !a.CheckHeader(req2) {
+		t.Fatal("remaining client-two token failed authentication")
+	}
+	if got := a.ClientLabelForSession(id1); got != "" {
+		t.Fatalf("revoked client token still has label %q", got)
 	}
 }

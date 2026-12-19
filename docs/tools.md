@@ -7,10 +7,10 @@ tidak bisa keluar dari root.
 
 | Mode | Jumlah | Isi |
 |---|---|---|
-| Default | 44 | tool inti (file, edit, search, inspect, git, skills, workspaces) |
-| `--allow-run` | 51 | 44 inti + `run_command` + 6 tool proses |
-| `--allow-download` | 45 | 44 inti + `download_file` |
-| `--allow-run --allow-download` | 52 | semuanya |
+| Default | 45 | tool inti (file, edit, search, inspect, git, skills, workspaces) |
+| `--allow-run` | 52 | 45 inti + `run_command` + 6 tool proses |
+| `--allow-download` | 46 | 45 inti + `download_file` |
+| `--allow-run --allow-download` | 53 | semuanya |
 
 Daftar tool aktif bisa dicek di TUI (baris `tools: N active`). Kontrak semua tool
 (nama, deskripsi, anotasi, schema) dikunci di
@@ -28,9 +28,9 @@ tetap makan token. Tiga modul tool inti bisa dimatikan dengan `--disable-tools`,
 | `git_write` | `git_init`, `git_add`, `git_unstage`, `git_commit`, `git_create_branch`, `git_switch_branch` |
 | `git_remote` | `git_remote`, `git_fetch`, `git_pull`, `git_push`, `git_merge`, `git_github_*` |
 
-Tool file, edit, search, skills (`list_skills`, `read_skill`, `skills_list`, `skills_read`), workspaces (`list_workspaces`, `switch_workspace`), dan git read-only (`git_status`, `git_diff`, `git_log`)
+Tool file, edit, search, skills (`list_skills`, `read_skill`, `skills_list`, `skills_read`), workspaces (`list_workspaces`, `switch_workspace`, `session_info`), dan git read-only (`git_status`, `git_diff`, `git_log`)
 selalu aktif. Contoh profil paling kecil:
-`--disable-tools inspect,git_write,git_remote` (26 tool).
+`--disable-tools inspect,git_write,git_remote` (27 tool).
 
 ### Resource `AGENTS.md` dan Skills
 
@@ -76,7 +76,7 @@ yang diteruskan ke model, jadi isi yang sama tidak dikirim dua kali:
 | Git write | `git_init`, `git_add`, `git_unstage`, `git_commit`, `git_create_branch`, `git_switch_branch` |
 | Git remote | `git_remote`, `git_fetch`, `git_pull`, `git_push`, `git_merge`, `git_github_create_repo`, `git_github_runs`, `git_github_run_view`, `git_github_run_rerun` |
 | Skills | `list_skills`, `read_skill`, `skills_list`, `skills_read` |
-| Workspaces | `list_workspaces`, `switch_workspace` |
+| Workspaces | `list_workspaces`, `switch_workspace`, `session_info` |
 
 Perilaku umum:
 
@@ -319,5 +319,6 @@ dari MCP client tidak diketahui sebelumnya.
 
 Aktif otomatis saat `mcpserver.Options.Workspaces` diisi (termasuk di server utama):
 
-- `list_workspaces` (read-only): menampilkan nama workspace yang tersimpan di config/Web UI, status (`active`, `missing`), dan daftar background process yang sedang berjalan. Path absolut host tidak pernah diekspos.
-- `switch_workspace`: memindahkan workspace aktif ke nama workspace tersimpan lain (`name`). Hanya menerima nama yang sudah terdaftar (bukan path bebas). Jika masih ada background process berjalan, switch ditolak kecuali `stop_processes: true`.
+- `list_workspaces` (read-only): menampilkan nama workspace yang tersimpan di config/Web UI, status (`active` untuk session ini, `missing`), dan daftar background process yang sedang berjalan di workspace session ini. Path absolut host tidak pernah diekspos.
+- `switch_workspace`: memindahkan workspace aktif **session MCP pemanggil** ke nama workspace tersimpan lain (`name`). Hanya menerima nama yang sudah terdaftar (bukan path bebas); session MCP lain dan workspace Web UI tidak ikut berubah. Proses latar di workspace lama tetap hidup, dan `stop_processes` dipertahankan hanya untuk kompatibilitas schema (no-op).
+- `session_info` (read-only): mengidentifikasi session MCP pemanggil — session ID pendek (`tok-<hex>`), label token per-client bila ada (mis. `Gemini allfine`), dan nama workspace aktif. Path absolut host tidak pernah diekspos. Cocok dipakai saat pengguna bertanya "kamu session apa?".

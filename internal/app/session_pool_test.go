@@ -28,8 +28,40 @@ func TestSessionRegistryAndSweep(t *testing.T) {
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	reg.now = func() time.Time { return now }
 
-	reg.set("sess-aaaa-1111", "/repo/a", "alpha")
-	reg.set("sess-bbbb-2222", "/repo/b", "beta")
+	notify, unsub := reg.subscribe()
+	defer unsub()
+	waitEvent := func(what string) {
+		t.Helper()
+		select {
+		case <-notify:
+		default:
+			t.Fatalf("expected session notification after %s", what)
+		}
+	}
+	noEvent := func(what string) {
+		t.Helper()
+		select {
+		case <-notify:
+			t.Fatalf("unexpected session notification after %s", what)
+		default:
+		}
+	}
+
+	reg.set("sess-aaaa-1111", "/repo/a", "alpha", "")
+	waitEvent("new session")
+	noEvent("unchanged session set")
+	reg.set("sess-bbbb-2222", "/repo/b", "beta", "")
+	waitEvent("second session")
+
+	// Re-setting the same root/name must not wake UI subscribers.
+	reg.set("sess-bbbb-2222", "/repo/b", "beta", "")
+	noEvent("no-op update")
+
+	// Moving a session to another workspace must notify.
+	reg.set("sess-bbbb-2222", "/repo/c", "gamma", "")
+	waitEvent("session workspace switch")
+	reg.set("sess-bbbb-2222", "/repo/b", "beta", "")
+	waitEvent("session workspace switch back")
 
 	if !reg.hasRoot("/repo/a") {
 		t.Fatal("expected hasRoot(/repo/a) = true")
@@ -53,6 +85,10 @@ func TestSessionRegistryAndSweep(t *testing.T) {
 	if !reg.hasRoot("/repo/b") {
 		t.Fatal("expected /repo/b session to remain active")
 	}
+	waitEvent("idle sweep")
+
+	reg.delete("sess-bbbb-2222")
+	waitEvent("session delete")
 }
 
 func TestWorkspacePoolEvictionRespectsSessionsAndDefault(t *testing.T) {

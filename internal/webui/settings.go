@@ -18,28 +18,30 @@ import (
 // variables override the file at start.
 
 type settingsRequest struct {
-	PublicURL      *string   `json:"publicUrl"`
-	OAuth          *bool     `json:"oauth"`
-	TrustedProxies *[]string `json:"trustedProxies"`
-	Addr           *string   `json:"addr"`
-	Token          *string   `json:"token"`
-	RunEnabled     *bool     `json:"runEnabled"`
-	AllowSensitive *bool     `json:"allowSensitive"`
-	AllowDownload  *bool     `json:"allowDownload"`
-	DisableTools   *[]string `json:"disableTools"`
+	PublicURL      *string               `json:"publicUrl"`
+	OAuth          *bool                 `json:"oauth"`
+	TrustedProxies *[]string             `json:"trustedProxies"`
+	Addr           *string               `json:"addr"`
+	Token          *string               `json:"token"`
+	ClientTokens   *[]config.ClientToken `json:"clientTokens"`
+	RunEnabled     *bool                 `json:"runEnabled"`
+	AllowSensitive *bool                 `json:"allowSensitive"`
+	AllowDownload  *bool                 `json:"allowDownload"`
+	DisableTools   *[]string             `json:"disableTools"`
 }
 
 type settingsResponse struct {
-	PublicURL       string   `json:"publicUrl"`
-	OAuth           bool     `json:"oauth"`
-	TrustedProxies  []string `json:"trustedProxies"`
-	Addr            string   `json:"addr"`
-	Token           string   `json:"token"`
-	RunEnabled      bool     `json:"runEnabled"`
-	AllowSensitive  bool     `json:"allowSensitive"`
-	AllowDownload   bool     `json:"allowDownload"`
-	DisableTools    []string `json:"disableTools"`
-	RestartRequired bool     `json:"restartRequired"`
+	PublicURL       string               `json:"publicUrl"`
+	OAuth           bool                 `json:"oauth"`
+	TrustedProxies  []string             `json:"trustedProxies"`
+	Addr            string               `json:"addr"`
+	Token           string               `json:"token"`
+	ClientTokens    []config.ClientToken `json:"clientTokens"`
+	RunEnabled      bool                 `json:"runEnabled"`
+	AllowSensitive  bool                 `json:"allowSensitive"`
+	AllowDownload   bool                 `json:"allowDownload"`
+	DisableTools    []string             `json:"disableTools"`
+	RestartRequired bool                 `json:"restartRequired"`
 }
 
 func (u *UI) settingsResponse(c config.Config) settingsResponse {
@@ -55,12 +57,17 @@ func (u *UI) settingsResponse(c config.Config) settingsResponse {
 	if disabled == nil {
 		disabled = []string{}
 	}
+	clientTokens := c.ClientTokens
+	if clientTokens == nil {
+		clientTokens = []config.ClientToken{}
+	}
 	return settingsResponse{
 		PublicURL:       c.PublicURL,
 		OAuth:           oauthEnabled,
 		TrustedProxies:  proxies,
 		Addr:            c.Addr,
 		Token:           c.Token,
+		ClientTokens:    clientTokens,
 		RunEnabled:      c.Run.Enabled,
 		AllowSensitive:  c.AllowSensitive,
 		AllowDownload:   c.AllowDownload,
@@ -130,6 +137,43 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		in.Token = &v
 	}
+	if in.ClientTokens != nil {
+		norm := make([]config.ClientToken, 0, len(*in.ClientTokens))
+		seenLabels := make(map[string]bool, len(*in.ClientTokens))
+		seenTokens := make(map[string]bool, len(*in.ClientTokens))
+		for _, ct := range *in.ClientTokens {
+			label := strings.TrimSpace(ct.Label)
+			tok := strings.TrimSpace(ct.Token)
+			if label == "" {
+				writeErr(w, errStr("client token label must not be empty"))
+				return
+			}
+			if len(label) > 64 {
+				writeErr(w, errStr("client token label must be at most 64 characters"))
+				return
+			}
+			if tok == "" {
+				writeErr(w, errStr("client token must not be empty"))
+				return
+			}
+			if err := validateToken(tok); err != nil {
+				writeErr(w, err)
+				return
+			}
+			if seenLabels[strings.ToLower(label)] {
+				writeErr(w, errStr("duplicate client token label: "+label))
+				return
+			}
+			if seenTokens[tok] {
+				writeErr(w, errStr("duplicate client token value for label: "+label))
+				return
+			}
+			seenLabels[strings.ToLower(label)] = true
+			seenTokens[tok] = true
+			norm = append(norm, config.ClientToken{Label: label, Token: tok})
+		}
+		in.ClientTokens = &norm
+	}
 	if in.DisableTools != nil {
 		var flat []string
 		for _, entry := range *in.DisableTools {
@@ -169,6 +213,9 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Token != nil {
 			c.Token = *in.Token
+		}
+		if in.ClientTokens != nil {
+			c.ClientTokens = *in.ClientTokens
 		}
 		if in.RunEnabled != nil {
 			c.Run.Enabled = *in.RunEnabled

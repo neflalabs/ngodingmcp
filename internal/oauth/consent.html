@@ -21,14 +21,14 @@
       <dt>Scope</dt><dd>{{.Scope}}</dd>
     </dl>
 
-    <p class="consent-note">Only approve if you trust this app. Approving grants it full access to the tools on this server.</p>
+    <p class="consent-note">Only approve if you trust this app. Approving grants it full access to the tools on this server.{{if .NeedsToken}} Enter a server or client token to approve this connection.{{else}} Leave the token blank to use the shared Web UI session, or enter a client token to bind this connection to that client.{{end}}</p>
 
     {{if .NeedsToken}}
-    <input type="password" name="token" id="token" placeholder="Server token" autocomplete="current-password" autofocus>
-    <p class="error{{if .ErrorMsg}} visible{{end}}" id="error">{{.ErrorMsg}}</p>
+    <input type="password" name="token" id="token" placeholder="Server or client token" autocomplete="current-password" autofocus>
     {{else}}
-    <p class="error{{if .ErrorMsg}} visible{{end}}" id="error">{{.ErrorMsg}}</p>
+    <input type="password" name="token" id="token" placeholder="Client token (optional)" autocomplete="current-password">
     {{end}}
+    <p class="error{{if .ErrorMsg}} visible{{end}}" id="error">{{.ErrorMsg}}</p>
 
     <input type="hidden" name="client_id" value="{{.ClientID}}">
     <input type="hidden" name="redirect_uri" value="{{.RedirectURI}}">

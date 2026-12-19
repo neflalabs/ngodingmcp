@@ -128,6 +128,9 @@ func SessionMiddleware(resolver SessionResolver) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			sid := SessionIDFromRequest(req)
+			if sid == "" {
+				sid = SessionIDFromContext(ctx)
+			}
 			if sid != "" {
 				ctx = WithSessionID(ctx, sid)
 			}
