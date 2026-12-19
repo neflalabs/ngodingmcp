@@ -28,10 +28,18 @@ type ActiveSession struct {
 	LastSeen time.Time
 }
 
+type sessionRecord struct {
+	Root     string
+	Name     string
+	Label    string
+	Explicit bool
+}
+
 type sessionState struct {
 	root     string
 	name     string
 	label    string
+	explicit bool
 	lastSeen time.Time
 }
 
@@ -80,33 +88,64 @@ func (r *sessionRegistry) subscribe() (<-chan struct{}, func()) {
 	}
 }
 
-func (r *sessionRegistry) get(id string) (root, name, label string, ok bool) {
+func (r *sessionRegistry) get(id string) (sessionRecord, bool) {
 	if id == "" {
-		return "", "", "", false
+		return sessionRecord{}, false
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	st, exists := r.sessions[id]
 	if !exists {
-		return "", "", "", false
+		return sessionRecord{}, false
 	}
 	st.lastSeen = r.now()
-	return st.root, st.name, st.label, true
+	return sessionRecord{
+		Root:     st.root,
+		Name:     st.name,
+		Label:    st.label,
+		Explicit: st.explicit,
+	}, true
 }
 
-func (r *sessionRegistry) set(id, root, name, label string) {
+func (r *sessionRegistry) set(id, root, name, label string, explicit bool) {
 	if id == "" {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	prev, exists := r.sessions[id]
-	changed := !exists || prev.root != root || prev.name != name || prev.label != label
+	changed := !exists || prev.root != root || prev.name != name || prev.label != label || prev.explicit != explicit
 	r.sessions[id] = &sessionState{
 		root:     root,
 		name:     name,
 		label:    label,
+		explicit: explicit,
 		lastSeen: r.now(),
+	}
+	if changed {
+		r.notifyLocked()
+	}
+}
+
+// rebindUnbound moves every session that has never explicitly switched
+// workspace to the current Web UI active workspace. Explicitly bound sessions
+// keep their own workspace.
+func (r *sessionRegistry) rebindUnbound(root, name string) {
+	if root == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	changed := false
+	for _, st := range r.sessions {
+		if st.explicit {
+			continue
+		}
+		if st.root != root || st.name != name {
+			st.root = root
+			st.name = name
+			changed = true
+		}
 	}
 	if changed {
 		r.notifyLocked()

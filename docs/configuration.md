@@ -102,7 +102,9 @@ Lokasi: `~/.config/ngodingmcp/config.json`.
   diidentifikasi dari hash token (`tok-<hex>`), jadi client A dan client B bisa
   memakai workspace berbeda (atau workspace yang sama) secara bersamaan; token
   yang sama tetap mengingat workspace-nya saat client reconnect selama server
-  masih berjalan. Label token ditampilkan di panel **Active Sessions** dan
+  masih berjalan; sebelum client memanggil `switch_workspace`, fallback-nya
+  mengikuti workspace aktif Web UI secara dinamis. Label token ditampilkan di
+  panel **Active Sessions** dan
   dikembalikan oleh tool `session_info` (token mentah tidak pernah dikirim balik
   ke client/UI). OAuth access/refresh token yang di-approve dengan token
   per-client membawa session tersebut (claim `sid`), sehingga tetap terisolasi

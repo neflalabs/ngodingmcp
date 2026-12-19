@@ -95,9 +95,11 @@ Yang terjadi saat pindah workspace:
 - Perubahan editor yang belum di-save memunculkan konfirmasi.
 - `run_command` dan process tools Web UI ikut pindah ke root baru. Sandbox path
   dan guard file sensitif berlaku untuk workspace yang aktif.
-- Pindah workspace di Web UI hanya mengubah workspace Web UI dan default untuk
-  session MCP baru; session MCP yang sudah terikat ke workspace lain **tidak
-  ikut pindah** dan proses latarnya tetap hidup di pool entry masing-masing.
+- Pindah workspace di Web UI mengubah workspace Web UI dan diikuti oleh session
+  MCP yang **belum pernah** memanggil `switch_workspace` (fallback default-nya
+  dinamis mengikuti workspace aktif Web UI). Session MCP yang sudah eksplisit
+  memilih workspace lewat `switch_workspace` **tidak ikut pindah**, dan proses
+  latarnya tetap hidup di pool entry masing-masing.
 - Pindah workspace bisa dilakukan dari Web UI maupun melalui tool MCP
   (`list_workspaces`, `switch_workspace`). Tool `switch_workspace` hanya
   mengubah binding session MCP pemanggilnya; daftar **Active Sessions** di
@@ -121,8 +123,9 @@ untuk login Web UI. Setiap token memiliki session ID stabil, sehingga:
 - keduanya juga boleh memilih workspace yang sama; operasi tulis di workspace itu
   diserialisasi per-workspace;
 - token yang sama tetap mengingat pilihan workspace-nya saat client reconnect
-  selama server masih berjalan; setelah restart server, session kembali ke
-  workspace default;
+  selama server masih berjalan; selama belum pernah memanggil `switch_workspace`,
+  session mengikuti workspace aktif Web UI (termasuk setelah pindah workspace di
+  Web UI); setelah restart server, session kembali ke workspace aktif tersebut;
 - token utama (shared) tetap tersedia dan berperilaku sebagai workspace global
   default, tetapi untuk dua connector yang berjalan bersamaan disarankan memakai
   token per-client;

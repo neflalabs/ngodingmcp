@@ -258,8 +258,9 @@ func testMultiClientIsolation(t *testing.T, oauthDisabled bool) {
 		t.Errorf("client B session_info = %q", infoB)
 	}
 
-	// Switching the Web UI workspace must not move an MCP client that is bound
-	// to another workspace (especially the default one).
+	// Switching the Web UI workspace must not move an MCP client that is
+	// explicitly bound to another workspace.
+	callToolText(t, clientA, "switch_workspace", map[string]any{"name": "alpha"})
 	activateWorkspaceHTTP(t, base, "beta")
 	gotAlpha := callToolText(t, clientA, "read_file", map[string]any{"path": "alpha.txt"})
 	if !strings.Contains(gotAlpha, "marker-alpha") {

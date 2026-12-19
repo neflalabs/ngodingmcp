@@ -81,15 +81,22 @@ func (m *workspaceManager) ResolveSession(id string) (mcpserver.SessionContext, 
 	root := m.ws.Root()
 	name := ""
 	label := ""
-	storedLabel := ""
+	explicit := false
 	registered := false
+	storedRoot, storedName, storedLabel := "", "", ""
 	if id != "" && m.sessions != nil {
-		if r, n, l, ok := m.sessions.get(id); ok && r != "" {
-			root = r
-			name = n
-			label = l
-			storedLabel = l
+		if st, ok := m.sessions.get(id); ok {
 			registered = true
+			storedRoot, storedName, storedLabel = st.Root, st.Name, st.Label
+			label = st.Label
+			explicit = st.Explicit
+			// Explicitly switched sessions keep their own workspace. Sessions
+			// that never called switch_workspace follow the Web UI active
+			// workspace dynamically.
+			if explicit && st.Root != "" {
+				root = st.Root
+				name = st.Name
+			}
 		}
 	}
 	if id != "" && m.labelForSession != nil {
@@ -105,8 +112,11 @@ func (m *workspaceManager) ResolveSession(id string) (mcpserver.SessionContext, 
 			}
 		}
 	}
-	if id != "" && m.sessions != nil && (!registered || label != storedLabel) {
-		m.sessions.set(id, root, name, label)
+	if id != "" && m.sessions != nil {
+		changed := !registered || label != storedLabel || (!explicit && (root != storedRoot || name != storedName))
+		if changed {
+			m.sessions.set(id, root, name, label, explicit)
+		}
 	}
 	if m.pool != nil {
 		e, ok := m.pool.get(root)
@@ -157,8 +167,8 @@ func (m *workspaceManager) settingsForRoot(root string) workspace.Settings {
 
 func (m *workspaceManager) activeRootForSession(ctx context.Context) string {
 	if sid := mcpserver.SessionIDFromContext(ctx); sid != "" && m.sessions != nil {
-		if root, _, _, ok := m.sessions.get(sid); ok && root != "" {
-			return root
+		if st, ok := m.sessions.get(sid); ok && st.Explicit && st.Root != "" {
+			return st.Root
 		}
 	}
 	return m.ws.Root()
@@ -242,15 +252,15 @@ func (m *workspaceManager) SwitchWorkspace(ctx context.Context, name string, sto
 	}
 	if m.sessions != nil {
 		label := ""
-		if _, _, existingLabel, ok := m.sessions.get(sid); ok {
-			label = existingLabel
+		if st, ok := m.sessions.get(sid); ok {
+			label = st.Label
 		}
 		if m.labelForSession != nil {
 			if l := m.labelForSession(sid); l != "" {
 				label = l
 			}
 		}
-		m.sessions.set(sid, root, entry.Name, label)
+		m.sessions.set(sid, root, entry.Name, label, true)
 	}
 	if m.logger != nil {
 		m.logger.Info("session workspace switched", "session", mcpserver.ShortSessionID(sid), "workspace", entry.Name)
@@ -277,8 +287,8 @@ func (m *workspaceManager) sessionInfoLocked(ctx context.Context, saved []config
 	label := ""
 	if sid != "" {
 		if m.sessions != nil {
-			if _, _, l, ok := m.sessions.get(sid); ok {
-				label = l
+			if st, ok := m.sessions.get(sid); ok {
+				label = st.Label
 			}
 		}
 		if m.labelForSession != nil {
@@ -583,6 +593,10 @@ func (m *workspaceManager) Switch(ctx context.Context, name string, stopProcesse
 			return webui.SwitchResult{}, fmt.Errorf("%w; try again when it is finished", err)
 		}
 		return webui.SwitchResult{}, err
+	}
+
+	if m.sessions != nil {
+		m.sessions.rebindUnbound(root, entry.Name)
 	}
 
 	// Remember the active workspace for the next start. A failure here does

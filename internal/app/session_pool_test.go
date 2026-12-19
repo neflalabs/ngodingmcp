@@ -47,20 +47,20 @@ func TestSessionRegistryAndSweep(t *testing.T) {
 		}
 	}
 
-	reg.set("sess-aaaa-1111", "/repo/a", "alpha", "")
+	reg.set("sess-aaaa-1111", "/repo/a", "alpha", "", false)
 	waitEvent("new session")
 	noEvent("unchanged session set")
-	reg.set("sess-bbbb-2222", "/repo/b", "beta", "")
+	reg.set("sess-bbbb-2222", "/repo/b", "beta", "", false)
 	waitEvent("second session")
 
 	// Re-setting the same root/name must not wake UI subscribers.
-	reg.set("sess-bbbb-2222", "/repo/b", "beta", "")
+	reg.set("sess-bbbb-2222", "/repo/b", "beta", "", false)
 	noEvent("no-op update")
 
 	// Moving a session to another workspace must notify.
-	reg.set("sess-bbbb-2222", "/repo/c", "gamma", "")
+	reg.set("sess-bbbb-2222", "/repo/c", "gamma", "", false)
 	waitEvent("session workspace switch")
-	reg.set("sess-bbbb-2222", "/repo/b", "beta", "")
+	reg.set("sess-bbbb-2222", "/repo/b", "beta", "", false)
 	waitEvent("session workspace switch back")
 
 	if !reg.hasRoot("/repo/a") {
@@ -187,8 +187,36 @@ func TestMultiSessionSwitchIsolationAndProtection(t *testing.T) {
 	ctxA := mcpserver.WithSessionID(context.Background(), "sess-client-a")
 	ctxB := mcpserver.WithSessionID(context.Background(), "sess-client-b")
 
+	// Register client A without an explicit switch; it must follow the Web UI
+	// active workspace whenever the Web UI switches.
+	if _, ok := mgr.ResolveSession("sess-client-a"); !ok {
+		t.Fatal("ResolveSession(client A) failed")
+	}
 	if _, err := mgr.SwitchWorkspace(ctxB, "beta", false); err != nil {
 		t.Fatalf("client B switch failed: %v", err)
+	}
+	if _, err := mgr.Switch(context.Background(), "beta", false); err != nil {
+		t.Fatalf("Web UI switch failed: %v", err)
+	}
+	listFollow, err := mgr.ListWorkspaces(ctxA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listFollow.ActiveName != "beta" {
+		t.Fatalf("unbound client A should follow Web UI to beta, got %q", listFollow.ActiveName)
+	}
+	if _, err := mgr.Switch(context.Background(), "alpha", false); err != nil {
+		t.Fatalf("Web UI switch back failed: %v", err)
+	}
+	// Explicitly switching client A to alpha binds it to alpha.
+	if _, err := mgr.SwitchWorkspace(ctxA, "alpha", false); err != nil {
+		t.Fatalf("client A switch failed: %v", err)
+	}
+	if _, err := mgr.Switch(context.Background(), "beta", false); err != nil {
+		t.Fatalf("Web UI switch failed: %v", err)
+	}
+	if _, err := mgr.Switch(context.Background(), "alpha", false); err != nil {
+		t.Fatalf("Web UI switch restore failed: %v", err)
 	}
 
 	// Global default root must NOT change.

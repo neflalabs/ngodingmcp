@@ -75,7 +75,7 @@ import {
 } from "./workspaces.js";
 import { bindLogsListeners, closeLogsStream } from "./logs.js";
 import { bindChanges, notifyWorkspaceChangeEvent, resetChanges } from "./changes.js";
-import { bindUIDialog, uiAlert, uiConfirm } from "./dialog.js";
+import { bindUIDialog, uiAlert, uiConfirm, uiPrompt } from "./dialog.js";
 
 // Wire cross-module callbacks once before any listener or init code runs.
 Object.assign(ctx, {
@@ -316,6 +316,36 @@ function renderClientTokens() {
     const actions = document.createElement("div");
     actions.className = "client-token-actions";
 
+    const btnEdit = document.createElement("button");
+    btnEdit.type = "button";
+    btnEdit.className = "ghost";
+    btnEdit.textContent = "edit";
+    btnEdit.title = "Edit label";
+    btnEdit.setAttribute("aria-label", "Edit label " + ct.label);
+    btnEdit.addEventListener("click", async () => {
+      const next = await uiPrompt("Edit the label for this client token:", ct.label, {
+        title: "Client tokens",
+        okLabel: "Save",
+        placeholder: "Label (e.g. Gemini-Web)",
+      });
+      if (next === null) return;
+      const label = next.trim();
+      if (!label) {
+        await uiAlert("Please enter a label for the client token.", { title: "Client tokens" });
+        return;
+      }
+      if (label.length > 64) {
+        await uiAlert("Label must be at most 64 characters.", { title: "Client tokens" });
+        return;
+      }
+      if (settingsClientTokens.some((other, i) => i !== idx && other.label.toLowerCase() === label.toLowerCase())) {
+        await uiAlert("A client token with that label already exists.", { title: "Client tokens" });
+        return;
+      }
+      settingsClientTokens[idx].label = label;
+      renderClientTokens();
+    });
+
     const btnCopy = document.createElement("button");
     btnCopy.type = "button";
     btnCopy.className = "ghost";
@@ -341,6 +371,7 @@ function renderClientTokens() {
       renderClientTokens();
     });
 
+    actions.appendChild(btnEdit);
     actions.appendChild(btnCopy);
     actions.appendChild(btnDel);
     li.appendChild(meta);

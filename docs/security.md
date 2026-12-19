@@ -166,7 +166,9 @@ Detail: [run-and-processes.md](run-and-processes.md), [tools.md](tools.md#downlo
 Pindah workspace tersedia dari Web UI dan dari tool MCP `list_workspaces` /
 `switch_workspace`. Tool MCP hanya menerima nama workspace yang sudah tersimpan
 di config (bukan path bebas) dan hanya mengubah binding session MCP tersebut:
-session MCP lain serta workspace Web UI tidak ikut pindah. Web UI menampilkan
+session MCP lain serta workspace Web UI tidak ikut pindah. Sesi yang belum
+pernah memanggil `switch_workspace` belum terikat dan mengikuti workspace aktif
+Web UI. Web UI menampilkan
 session aktif di workspace selector, lengkap dengan label token per-client
 (tanpa token mentah). Tool `session_info` juga hanya mengembalikan session ID
 pendek, label, dan nama workspace, tanpa path host. Proses latar yang berjalan
