@@ -12,15 +12,19 @@ Browser (Web UI) ──────────┘
 
 ## Fitur
 
-- **38 tool inti** yang selalu aktif: baca/tulis/list/pindah/hapus file, baca
+- **44 tool inti** yang selalu aktif: baca/tulis/list/pindah/hapus file, baca
   per simbol (`outline`, `read_symbol`, `read_files`), edit presisi, search &
-  replace, statistik workspace, `validate_syntax`, `count_tokens`.
+  replace, statistik workspace, `validate_syntax`, `count_tokens`, git lokal &
+  remote, skills (`list_skills`, `read_skill`, beserta alias `skills_list`/
+  `skills_read`), serta manajemen workspace (`list_workspaces`,
+  `switch_workspace`).
 - **Edit atomik + diff**: `edit_file` menjalankan beberapa edit sekaligus (semua
   berhasil atau tidak ada yang ditulis) dan mengembalikan unified diff.
-- **Panduan proyek untuk AI**: resource `ngodingmcp://agents` menyajikan
-  `AGENTS.md` root (struktur, konvensi, cara test) tanpa menambah `tools/list`;
-  `write_file` menyarankan `replace_text`/`edit_file` saat menimpa file besar
-  dengan perubahan kecil.
+- **Panduan proyek & skills untuk AI**: resource `ngodingmcp://agents` menyajikan
+  `AGENTS.md` root (struktur, konvensi, cara test) dan `ngodingmcp://skills`
+  menyajikan katalog skill user dari `~/.config/ngodingmcp/skills` tanpa menambah
+  `tools/list`; `write_file` menyarankan `replace_text`/`edit_file` saat menimpa
+  file besar dengan perubahan kecil.
 - **Git lokal, remote, & GitHub**: status/diff/log, init, add, unstage, commit,
   buat/pindah branch, remote, fetch, pull (fast-forward saja), push (tanpa force),
   merge (konflik di-abort otomatis), buat repo GitHub, serta pantau/rerun workflow
@@ -29,18 +33,22 @@ Browser (Web UI) ──────────┘
   allowlist tanpa shell, plus dev server yang tetap hidup (`bun run dev`).
 - **Download & upload**: `download_file` dari URL https (opt-in,
   `--allow-download`), upload drag-and-drop lewat Web UI.
-- **Web UI**: file tree, editor, search, log proses, light/dark mode,
-  workspace selector (pindah proyek tanpa restart).
+- **Web UI**: file tree, multi-file tabs, editor dengan syntax highlight
+  (`highlight.js`) dan Markdown preview default, search, modal *Changes*
+  (riwayat diff), live *connection logs* stream (`/api/logs/stream`), log proses
+  & tombol *clear exited processes*, tombol restart server, light/dark mode
+  (tema pastel), dan workspace selector (pindah proyek tanpa restart).
 - **TUI control panel** untuk start/stop server dan melihat aktivitas tool AI.
 - **systemd user service**: `./ngodingmcp -d` agar jalan di background tanpa root.
 - **Sandbox**: semua path dikunci di root workspace; file sensitif (`.env`,
   private key, `.git`) diblokir secara default.
 
-Jumlah tool: 38 secara default, 45 dengan `--allow-run` (+ `run_command` dan 6
-tool proses), 46 kalau `--allow-download` juga aktif. Modul `inspect`,
-`git_write`, dan `git_remote` bisa dimatikan dengan `--disable-tools` supaya
-daftar tool yang dikirim ke model lebih hemat token. Daftar lengkap ada di
-[docs/tools.md](docs/tools.md).
+Jumlah tool: 44 secara default, 51 dengan `--allow-run` (+ `run_command` dan 6
+tool proses), 45 dengan `--allow-download` (+ `download_file`), atau 52 kalau
+keduanya aktif. Modul `inspect`, `git_write`, dan `git_remote` bisa dimatikan
+dengan `--disable-tools`, `NGODINGMCP_DISABLE_TOOLS`, atau `disableTools` di
+`config.json` (profil minimal: 26 tool) supaya daftar tool yang dikirim ke
+model lebih hemat token. Daftar lengkap ada di [docs/tools.md](docs/tools.md).
 
 ## Requirements
 
