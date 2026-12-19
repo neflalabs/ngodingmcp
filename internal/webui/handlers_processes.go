@@ -14,9 +14,19 @@ func (u *UI) handleProcesses(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"processes": procs})
 }
 
+const maxGraceSeconds = 60
+
 type stopProcessRequest struct {
 	Wait         *bool `json:"wait"`
 	GraceSeconds int   `json:"graceSeconds"`
+}
+
+func (r stopProcessRequest) graceDuration() time.Duration {
+	g := r.GraceSeconds
+	if g > maxGraceSeconds {
+		g = maxGraceSeconds
+	}
+	return time.Duration(g) * time.Second
 }
 
 func (u *UI) handleStopProcess(w http.ResponseWriter, r *http.Request) {
@@ -30,7 +40,7 @@ func (u *UI) handleStopProcess(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	grace := time.Duration(req.GraceSeconds) * time.Second
+	grace := req.graceDuration()
 	wait := req.Wait != nil && *req.Wait
 	info, err := u.procs.Stop(name, grace, wait)
 	if err != nil {
@@ -75,7 +85,7 @@ func (u *UI) handleRestartProcess(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	info, err := u.procs.Restart(r.PathValue("name"), time.Duration(req.GraceSeconds)*time.Second)
+	info, err := u.procs.Restart(r.PathValue("name"), req.graceDuration())
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -89,7 +99,7 @@ func (u *UI) handleStopAllProcesses(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	grace := time.Duration(req.GraceSeconds) * time.Second
+	grace := req.graceDuration()
 	procs := u.procs.StopAll(r.Context(), grace)
 	if procs == nil {
 		procs = []procman.Info{}

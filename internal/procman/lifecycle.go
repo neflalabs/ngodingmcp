@@ -42,13 +42,17 @@ func (m *Manager) Stop(name string, grace time.Duration, wait bool) (Info, error
 		return p.info(), nil
 	}
 
+	graceTimer := time.NewTimer(grace)
+	defer graceTimer.Stop()
 	select {
 	case <-p.done:
-	case <-time.After(grace):
+	case <-graceTimer.C:
 		_ = p.kill()
+		killTimer := time.NewTimer(2 * time.Second)
+		defer killTimer.Stop()
 		select {
 		case <-p.done:
-		case <-time.After(2 * time.Second):
+		case <-killTimer.C:
 		}
 	}
 	return p.info(), nil
@@ -195,9 +199,19 @@ func (m *Manager) ClearExited() int {
 		if p == nil || p.isRunning() {
 			continue
 		}
-		m.removeLocked(name)
+		delete(m.procs, name)
 		removed++
 	}
+	if removed == 0 {
+		return 0
+	}
+	kept := m.order[:0]
+	for _, name := range m.order {
+		if _, ok := m.procs[name]; ok {
+			kept = append(kept, name)
+		}
+	}
+	m.order = kept
 	return removed
 }
 

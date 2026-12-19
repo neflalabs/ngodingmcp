@@ -109,11 +109,15 @@ function updateProcItem(li, p) {
   }
 }
 
+let procLoadSeq = 0;
+
 export async function loadProcesses() {
   const list = $("procList");
-  if (!list) return;
+  if (!list) return null;
+  const seq = ++procLoadSeq;
   try {
     const data = await api("/processes");
+    if (seq !== procLoadSeq) return null;
     const procs = data.processes || [];
     if (procs.length === 0) {
       list.innerHTML = "";
@@ -121,7 +125,7 @@ export async function loadProcesses() {
       li.className = "proc-empty";
       li.textContent = "no background processes";
       list.appendChild(li);
-      return;
+      return procs;
     }
     // Remove empty/unavailable placeholder if present.
     for (const empty of list.querySelectorAll(".proc-empty")) {
@@ -147,13 +151,16 @@ export async function loadProcesses() {
     for (const [name, el] of existing) {
       if (!seen.has(name)) el.remove();
     }
+    return procs;
   } catch (err) {
+    if (seq !== procLoadSeq) return null;
     // The panel is optional; keep the editor usable if the endpoint fails.
     list.innerHTML = "";
     const li = document.createElement("li");
     li.className = "proc-empty";
     li.textContent = "unavailable: " + err.message;
     list.appendChild(li);
+    return null;
   }
 }
 
@@ -292,16 +299,15 @@ export async function clearExitedProcesses() {
   try {
     const data = await api("/processes/clear-exited", { method: "POST" });
     const removed = typeof data?.removed === "number" ? data.removed : 0;
-    if (procLogs.name) {
-      const listData = await api("/processes");
-      const stillExists = (listData.processes || []).some((p) => p.name === procLogs.name);
-      if (!stillExists) closeProcLogs();
+    const procs = await loadProcesses();
+    if (procLogs.name && procs && !procs.some((p) => p.name === procLogs.name)) {
+      closeProcLogs();
     }
     setStatus("cleared " + removed + " exited process" + (removed === 1 ? "" : "es"));
   } catch (err) {
     setStatus("clear exited: " + err.message, true);
+    loadProcesses();
   }
-  loadProcesses();
 }
 
 export function bindProcessListeners() {

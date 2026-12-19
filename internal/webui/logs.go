@@ -36,19 +36,22 @@ func (u *UI) handleLogs(w http.ResponseWriter, r *http.Request) {
 
 	entries := []logbuf.Entry{}
 	if u.logBuf != nil {
-		// Read full snapshot before filtering so limit applies after filters.
+		// Scan backwards so we stop once limit matching entries are collected.
 		raw := u.logBuf.Snapshot(0)
-		filtered := make([]logbuf.Entry, 0, len(raw))
-		for _, e := range raw {
-			if !matchLogEntry(e, category, level) {
-				continue
+		capHint := limit
+		if capHint > len(raw) {
+			capHint = len(raw)
+		}
+		rev := make([]logbuf.Entry, 0, capHint)
+		for i := len(raw) - 1; i >= 0 && len(rev) < limit; i-- {
+			if matchLogEntry(raw[i], category, level) {
+				rev = append(rev, raw[i])
 			}
-			filtered = append(filtered, e)
 		}
-		if len(filtered) > limit {
-			filtered = filtered[len(filtered)-limit:]
+		for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {
+			rev[i], rev[j] = rev[j], rev[i]
 		}
-		entries = filtered
+		entries = rev
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"entries": entries})
 }

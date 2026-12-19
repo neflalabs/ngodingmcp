@@ -67,6 +67,7 @@ type Buffer struct {
 	maxFileEntries int
 	maxFileBytes   int64
 	fileEntries    int
+	fileBytes      int64
 }
 
 // DefaultHistoryPath returns ~/.config/ngodingmcp/history/<sha256(root)[:16]>.jsonl.
@@ -203,6 +204,7 @@ func (b *Buffer) Clear() error {
 	b.head = 0
 	b.count = 0
 	b.fileEntries = 0
+	b.fileBytes = 0
 
 	if b.path == "" {
 		return nil
@@ -223,10 +225,14 @@ func (b *Buffer) load() error {
 	}
 	defer f.Close()
 
-	var loaded []Change
+	if info, err := f.Stat(); err == nil {
+		b.fileBytes = info.Size()
+	}
+
 	sc := bufio.NewScanner(f)
 	// Allow lines larger than bufio's 64 KiB default (diffs can be up to 64 KiB + JSON overhead).
 	sc.Buffer(make([]byte, 64<<10), 2<<20)
+	entries := 0
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" {
@@ -237,17 +243,7 @@ func (b *Buffer) load() error {
 			// Skip corrupt/partial lines gracefully.
 			continue
 		}
-		loaded = append(loaded, c)
-	}
-	if err := sc.Err(); err != nil {
-		return err
-	}
-
-	b.fileEntries = len(loaded)
-	if len(loaded) > b.capacity {
-		loaded = loaded[len(loaded)-b.capacity:]
-	}
-	for _, c := range loaded {
+		entries++
 		if c.Seq > b.nextSeq {
 			b.nextSeq = c.Seq
 		}
@@ -257,6 +253,10 @@ func (b *Buffer) load() error {
 			b.count++
 		}
 	}
+	if err := sc.Err(); err != nil {
+		return err
+	}
+	b.fileEntries = entries
 	return nil
 }
 
@@ -274,15 +274,15 @@ func (b *Buffer) appendLocked(c Change) {
 	if err != nil {
 		return
 	}
-	_, _ = f.Write(data)
-	_ = f.Close()
-	b.fileEntries++
-
-	if b.fileEntries > b.maxFileEntries {
-		_ = b.compactLocked()
+	n, werr := f.Write(data)
+	cerr := f.Close()
+	if werr != nil || cerr != nil {
 		return
 	}
-	if info, err := os.Stat(b.path); err == nil && info.Size() > b.maxFileBytes {
+	b.fileEntries++
+	b.fileBytes += int64(n)
+
+	if b.fileEntries > b.maxFileEntries || b.fileBytes > b.maxFileBytes {
 		_ = b.compactLocked()
 	}
 }
@@ -301,6 +301,7 @@ func (b *Buffer) compactLocked() error {
 	}
 
 	w := bufio.NewWriter(tmp)
+	var written int64
 	start := (b.head - b.count + b.capacity) % b.capacity
 	for i := 0; i < b.count; i++ {
 		c := b.entries[(start+i)%b.capacity]
@@ -308,8 +309,9 @@ func (b *Buffer) compactLocked() error {
 		if err != nil {
 			continue
 		}
-		_, _ = w.Write(line)
+		n, _ := w.Write(line)
 		_ = w.WriteByte('\n')
+		written += int64(n + 1)
 	}
 	if err := w.Flush(); err != nil {
 		_ = tmp.Close()
@@ -325,5 +327,6 @@ func (b *Buffer) compactLocked() error {
 		return err
 	}
 	b.fileEntries = b.count
+	b.fileBytes = written
 	return nil
 }
