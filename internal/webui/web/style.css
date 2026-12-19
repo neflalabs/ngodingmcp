@@ -1513,13 +1513,13 @@ height: calc(100dvh - 46px);
   align-items: center;
   gap: 6px;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 260px;
   justify-content: flex-end;
 }
 .logs-search {
-  min-width: 140px;
-  max-width: 220px;
-  flex: 1;
+  min-width: 0;
+  max-width: 240px;
+  flex: 1 1 160px;
   padding: 4px 8px;
   font-size: 12px;
   border-radius: 6px;
@@ -1618,6 +1618,22 @@ height: calc(100dvh - 46px);
   overflow-x: hidden;
 }
 .log-row.is-expanded .log-detail { display: block; }
+
+@media (max-width: 900px) {
+  .logs-modal-content {
+    width: calc(100vw - 24px);
+    height: min(84dvh, 680px);
+  }
+  .logs-controls {
+    width: 100%;
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+  .logs-search {
+    max-width: none;
+    flex: 1 1 200px;
+  }
+}
 
 @media (max-width: 720px) {
   .logs-modal-content {

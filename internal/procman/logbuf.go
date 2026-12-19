@@ -15,8 +15,10 @@ var (
 )
 
 func sanitizeLine(s string) string {
-	s = oscRE.ReplaceAllString(s, "")
-	s = ansiRE.ReplaceAllString(s, "")
+	if strings.IndexByte(s, '\x1b') >= 0 {
+		s = oscRE.ReplaceAllString(s, "")
+		s = ansiRE.ReplaceAllString(s, "")
+	}
 	if i := strings.LastIndexByte(s, '\r'); i >= 0 {
 		s = s[i+1:]
 	}

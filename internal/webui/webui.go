@@ -3,6 +3,7 @@ package webui
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
@@ -81,22 +82,45 @@ func (u *UI) SetLogBuffer(b *logbuf.Buffer) { u.logBuf = b }
 // SetRestarter attaches the callback used by POST /api/restart.
 func (u *UI) SetRestarter(fn func() (string, error)) { u.restarter = fn }
 
-type cachedJSAsset struct {
-	body []byte
-	etag string
+type cachedAsset struct {
+	body        []byte
+	gzipBody    []byte
+	etag        string
+	contentType string
 }
 
 type staticAssetMeta struct {
-	sub      fs.FS
-	version  string
-	etags    map[string]string
-	jsAssets map[string]cachedJSAsset
+	sub     fs.FS
+	version string
+	etags   map[string]string
+	assets  map[string]cachedAsset
 }
 
 var (
 	staticMetaOnce sync.Once
 	staticMeta     staticAssetMeta
 )
+
+func gzipBytes(src []byte) []byte {
+	if len(src) < 256 {
+		return nil
+	}
+	var buf bytes.Buffer
+	gw, err := gzip.NewWriterLevel(&buf, gzip.DefaultCompression)
+	if err != nil {
+		return nil
+	}
+	if _, err := gw.Write(src); err != nil {
+		return nil
+	}
+	if err := gw.Close(); err != nil {
+		return nil
+	}
+	if buf.Len() >= len(src) {
+		return nil
+	}
+	return buf.Bytes()
+}
 
 func getStaticMeta() staticAssetMeta {
 	staticMetaOnce.Do(func() {
@@ -114,7 +138,7 @@ func getStaticMeta() staticAssetMeta {
 		sort.Strings(names)
 
 		etags := make(map[string]string, len(names))
-		rawJS := make(map[string][]byte)
+		rawAssets := make(map[string][]byte)
 		overall := sha256.New()
 		for _, name := range names {
 			data, err := fs.ReadFile(sub, name)
@@ -123,28 +147,35 @@ func getStaticMeta() staticAssetMeta {
 			}
 			sum := sha256.Sum256(data)
 			etags[name] = `"` + hex.EncodeToString(sum[:8]) + `"`
-			if strings.HasSuffix(name, ".js") {
-				rawJS[name] = data
+			if strings.HasSuffix(name, ".js") || strings.HasSuffix(name, ".css") {
+				rawAssets[name] = data
 			}
 			_, _ = overall.Write([]byte(name))
 			_, _ = overall.Write([]byte{0})
 			_, _ = overall.Write(sum[:])
 		}
 		version := hex.EncodeToString(overall.Sum(nil)[:4])
-		jsAssets := make(map[string]cachedJSAsset, len(rawJS))
-		for name, data := range rawJS {
-			body := versionImports(data, version)
+		assets := make(map[string]cachedAsset, len(rawAssets))
+		for name, data := range rawAssets {
+			body := data
+			ct := "text/css; charset=utf-8"
+			if strings.HasSuffix(name, ".js") {
+				body = versionImports(data, version)
+				ct = "text/javascript; charset=utf-8"
+			}
 			sum := sha256.Sum256(body)
-			jsAssets[name] = cachedJSAsset{
-				body: body,
-				etag: `"` + hex.EncodeToString(sum[:8]) + `"`,
+			assets[name] = cachedAsset{
+				body:        body,
+				gzipBody:    gzipBytes(body),
+				etag:        `"` + hex.EncodeToString(sum[:8]) + `"`,
+				contentType: ct,
 			}
 		}
 		staticMeta = staticAssetMeta{
-			sub:      sub,
-			version:  version,
-			etags:    etags,
-			jsAssets: jsAssets,
+			sub:     sub,
+			version: version,
+			etags:   etags,
+			assets:  assets,
 		}
 	})
 	return staticMeta
@@ -166,10 +197,18 @@ func (u *UI) Static() http.Handler {
 	fileServer := http.FileServer(http.FS(meta.sub))
 	return http.StripPrefix("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
-		if asset, ok := meta.jsAssets[name]; ok {
+		if asset, ok := meta.assets[name]; ok {
 			w.Header().Set("ETag", asset.etag)
-			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+			w.Header().Set("Content-Type", asset.contentType)
 			w.Header().Set("Cache-Control", "no-cache")
+			if len(asset.gzipBody) > 0 {
+				w.Header().Add("Vary", "Accept-Encoding")
+				if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") && r.Header.Get("Range") == "" {
+					w.Header().Set("Content-Encoding", "gzip")
+					http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(asset.gzipBody))
+					return
+				}
+			}
 			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(asset.body))
 			return
 		}

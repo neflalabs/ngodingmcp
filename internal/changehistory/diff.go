@@ -96,19 +96,20 @@ func ComputeDiff(oldPath, newPath string, oldData, newData []byte) (diffText str
 		}
 	} else {
 		m, n := len(midOld), len(midNew)
-		// Compute LCS length table bottom-up.
-		dp := make([][]int, m+1)
-		for i := range dp {
-			dp[i] = make([]int, n+1)
-		}
+		// Compute LCS length table bottom-up using a single flat int32 slice
+		// to halve memory footprint and avoid m+1 slice allocations.
+		stride := n + 1
+		dp := make([]int32, (m+1)*stride)
 		for i := m - 1; i >= 0; i-- {
+			row := i * stride
+			next := row + stride
 			for j := n - 1; j >= 0; j-- {
 				if midOld[i] == midNew[j] {
-					dp[i][j] = dp[i+1][j+1] + 1
-				} else if dp[i+1][j] >= dp[i][j+1] {
-					dp[i][j] = dp[i+1][j]
+					dp[row+j] = dp[next+j+1] + 1
+				} else if dp[next+j] >= dp[row+j+1] {
+					dp[row+j] = dp[next+j]
 				} else {
-					dp[i][j] = dp[i][j+1]
+					dp[row+j] = dp[row+j+1]
 				}
 			}
 		}
@@ -118,7 +119,7 @@ func ComputeDiff(oldPath, newPath string, oldData, newData []byte) (diffText str
 				ops = append(ops, editOp{kind: ' ', text: midOld[i], oldN: prefix + i + 1, newN: prefix + j + 1})
 				i++
 				j++
-			} else if dp[i+1][j] >= dp[i][j+1] {
+			} else if dp[(i+1)*stride+j] >= dp[i*stride+j+1] {
 				ops = append(ops, editOp{kind: '-', text: midOld[i], oldN: prefix + i + 1})
 				removed++
 				i++
