@@ -160,8 +160,9 @@ func New(cfg Config) (*Server, error) {
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return core.MCPServer },
-		// Stateful: issues Mcp-Session-Id per client so switch_workspace and
-		// Active Sessions track each client's workspace independently.
+		// Stateless transport: no server-side MCP session is kept here.
+		// Per-client identity (client token tok-<hex> or OAuth sid) is resolved
+		// from the request and mapped to the client's workspace via WithSessionID.
 		&mcp.StreamableHTTPOptions{Logger: logger, Stateless: true},
 	)
 

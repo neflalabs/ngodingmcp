@@ -298,10 +298,13 @@ func NewCore(cfg Config) (*Core, error) {
 		RegisterResources: func(s *mcp.Server) {
 			mcpserver.RegisterResources(s, ws, toolOpts)
 		},
+		// AddReceivingMiddleware runs the first entry first (outermost), so
+		// Hold must precede SafeError: path scrubbing then happens while the
+		// workspace is still held and cannot race with a switch.
 		Middleware: []mcp.Middleware{
 			mcpserver.SessionMiddleware(wsManager),
-			mcpserver.SafeErrorMiddleware(ws),
 			mcpserver.HoldWorkspaceMiddleware(ws),
+			mcpserver.SafeErrorMiddleware(ws),
 			mcpserver.ActivityMiddleware(logger, namespace),
 		},
 	})

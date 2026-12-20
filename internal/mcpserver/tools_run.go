@@ -43,18 +43,24 @@ func addRunCommand(s *mcp.Server, run *runner.Runner, namespace string) {
 		}
 
 		activeRun := resolveRunner(ctx, run)
+		timeout := activeRun.Timeout()
 		if in.TimeoutSeconds > 0 {
-			d := min(seconds(in.TimeoutSeconds), activeRun.Timeout())
-			var cancel context.CancelFunc
-			ctx, cancel = context.WithTimeout(ctx, d)
-			defer cancel()
+			// A shorter caller deadline stays an error (ErrCallerDeadline).
+			// At or above the runner timeout, let the runner enforce its own
+			// limit so a capped request still reports a timedOut result.
+			requested := time.Duration(in.TimeoutSeconds) * time.Second
+			if requested > 0 && requested < timeout {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, requested)
+				defer cancel()
+			}
 		}
 
 		res, err := activeRun.Run(ctx, argv)
 		if err != nil {
 			return nil, nil, err
 		}
-		result := textResult(formatRunResult(res, activeRun.Timeout(), in.Full))
+		result := textResult(formatRunResult(res, timeout, in.Full))
 		result.Meta = runMetaWith(namespace, res)
 		return result, nil, nil
 	})
