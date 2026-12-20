@@ -102,7 +102,6 @@ func (u *UI) handleGetFile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-
 func (u *UI) handleGetRawFile(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Query().Get("path")
 	full, rel, err := u.requestWS(r).ResolveFile(p)
@@ -113,6 +112,7 @@ func (u *UI) handleGetRawFile(w http.ResponseWriter, r *http.Request) {
 	_ = rel
 	http.ServeFile(w, r, full)
 }
+
 type putFileRequest struct {
 	Path    string `json:"path"`
 	Content string `json:"content"`
