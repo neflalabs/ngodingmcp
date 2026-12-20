@@ -248,7 +248,7 @@ func TestFullAuthorizationFlow(t *testing.T) {
 
 	// Verify the access token against the published JWKS.
 	access, _ := m["access_token"].(string)
-	claims, err := verifyAccessToken(access, &s.key.PublicKey, "http://127.0.0.1:8080")
+	claims, err := verifyAccessToken(access, s.key.Public(), "http://127.0.0.1:8080")
 	if err != nil {
 		t.Fatalf("verify access token: %v", err)
 	}
@@ -473,7 +473,7 @@ func TestMCPUnauthorizedChallenge(t *testing.T) {
 
 	// OAuth JWT: passes.
 	issuer := "http://127.0.0.1:8080"
-	access, err := issueAccessToken(s.key, s.kid, issuer, "mcp", "http://127.0.0.1:8080/mcp", "")
+	access, err := issueAccessToken(s.key, issuer, "mcp", "http://127.0.0.1:8080/mcp", "")
 	if err != nil {
 		t.Fatalf("issue token: %v", err)
 	}
@@ -975,7 +975,7 @@ func TestFullFlowWithEndpointResource(t *testing.T) {
 		t.Fatalf("token: %d: %v", rec.Code, m)
 	}
 	access, _ := m["access_token"].(string)
-	claims, err := verifyAccessToken(access, &s.key.PublicKey, "http://127.0.0.1:8080")
+	claims, err := verifyAccessToken(access, s.key.Public(), "http://127.0.0.1:8080")
 	if err != nil {
 		t.Fatalf("verify: %v", err)
 	}
@@ -1052,7 +1052,7 @@ func TestConsentAcceptsClientTokenAndBindsSession(t *testing.T) {
 		t.Fatalf("token exchange: %d: %v", rec.Code, m)
 	}
 	access, _ := m["access_token"].(string)
-	claims, err := verifyAccessToken(access, &s.key.PublicKey, "http://127.0.0.1:8080")
+	claims, err := verifyAccessToken(access, s.key.Public(), "http://127.0.0.1:8080")
 	if err != nil {
 		t.Fatalf("verify access token: %v", err)
 	}
@@ -1093,7 +1093,7 @@ func TestConsentAcceptsClientTokenAndBindsSession(t *testing.T) {
 		t.Fatalf("refresh: %d: %v", rec.Code, m2)
 	}
 	access2, _ := m2["access_token"].(string)
-	claims2, err := verifyAccessToken(access2, &s.key.PublicKey, "http://127.0.0.1:8080")
+	claims2, err := verifyAccessToken(access2, s.key.Public(), "http://127.0.0.1:8080")
 	if err != nil {
 		t.Fatalf("verify refreshed token: %v", err)
 	}
@@ -1151,7 +1151,7 @@ func TestConsentAcceptsClientTokenAndBindsSession(t *testing.T) {
 		t.Fatalf("session client-token exchange: %d: %v", rec.Code, m3)
 	}
 	access3, _ := m3["access_token"].(string)
-	claims3, err := verifyAccessToken(access3, &s.key.PublicKey, "http://127.0.0.1:8080")
+	claims3, err := verifyAccessToken(access3, s.key.Public(), "http://127.0.0.1:8080")
 	if err != nil {
 		t.Fatalf("verify session client token: %v", err)
 	}

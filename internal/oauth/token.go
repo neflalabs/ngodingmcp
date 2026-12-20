@@ -83,7 +83,7 @@ func (s *Server) issueTokenPairFor(issuer, clientID, scope, grant, resource, ses
 			return nil, err
 		}
 	}
-	access, err := issueAccessToken(s.key, s.kid, issuer, scope, resource, sessionID)
+	access, err := issueAccessToken(s.key, issuer, scope, resource, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -263,7 +263,7 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 			"refresh token was not issued to this client")
 		return
 	}
-	access, err := issueAccessToken(s.key, s.kid, issuer, rt.scope, resource, rt.sessionID)
+	access, err := issueAccessToken(s.key, issuer, rt.scope, resource, rt.sessionID)
 	if err != nil {
 		s.mu.Unlock()
 		writeTokenError(w, http.StatusInternalServerError, "server_error", "could not issue token")

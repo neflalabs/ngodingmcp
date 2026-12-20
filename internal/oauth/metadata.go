@@ -47,6 +47,6 @@ func (s *Server) handleAuthorizationServerMetadata(w http.ResponseWriter, r *htt
 // handleJWKS publishes the public key(s) used to sign access tokens.
 func (s *Server) handleJWKS(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"keys": []map[string]string{jwkWithUse(s.key, s.kid)},
+		"keys": []map[string]string{jwkWithUse(s.key)},
 	})
 }

@@ -71,7 +71,7 @@ func (s *Server) acceptMCP(r *http.Request) (mcpOutcome, string) {
 		if token == "" {
 			return mcpRejectedInvalid, ""
 		}
-		claims, err := verifyAccessToken(token, &s.key.PublicKey, s.Issuer(r))
+		claims, err := verifyAccessToken(token, s.key.Public(), s.Issuer(r))
 		if err != nil {
 			return mcpRejectedInvalid, ""
 		}

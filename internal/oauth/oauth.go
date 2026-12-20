@@ -15,7 +15,6 @@
 package oauth
 
 import (
-	"crypto/ecdsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
@@ -65,7 +64,7 @@ type Server struct {
 	logger *slog.Logger
 	auth   *auth.Authenticator
 
-	key     *ecdsa.PrivateKey
+	key     *applianceoauth.SigningKey
 	kid     string
 	clients map[string]registeredClient
 	trusted []*net.IPNet
