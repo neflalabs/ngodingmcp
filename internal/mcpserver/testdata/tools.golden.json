@@ -981,6 +981,86 @@
       "idempotentHint": false,
       "readOnlyHint": true
     },
+    "description": "List TCP ports currently in LISTEN state with owning PID and process name (Linux /proc, read-only).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "ports": {
+          "description": "optional list of TCP ports to filter (e.g. [3000, 5173, 5432])",
+          "items": {
+            "type": "integer"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "name": "port_check"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Find running OS processes by name/cmdline or workspace cwd (Linux /proc, read-only).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "cwd_only": {
+          "description": "only return processes whose cwd is inside the active workspace",
+          "type": "boolean"
+        },
+        "max_results": {
+          "description": "maximum processes to return (default 30, max 100)",
+          "type": "integer"
+        },
+        "query": {
+          "description": "case-insensitive substring to match against process name or cmdline",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "process_find"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Stop an OS process by PID if its cwd is inside the active workspace (tier: ops).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "force": {
+          "description": "send SIGKILL immediately instead of SIGTERM",
+          "type": "boolean"
+        },
+        "pid": {
+          "description": "PID to terminate (must have cwd inside active workspace)",
+          "type": "integer"
+        },
+        "timeout_seconds": {
+          "description": "grace period before SIGKILL when force=false (default 5)",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pid"
+      ],
+      "type": "object"
+    },
+    "name": "process_kill_pid"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
     "description": "Read process output: after_seq = the last nextSeq for new lines only, else the last tail_lines.",
     "inputSchema": {
       "additionalProperties": false,
@@ -1269,6 +1349,10 @@
         },
         "command": {
           "description": "allowlisted command, e.g. \"go test\"",
+          "type": "string"
+        },
+        "cwd": {
+          "description": "working directory relative to the workspace root",
           "type": "string"
         },
         "full": {

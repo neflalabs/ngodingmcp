@@ -227,8 +227,14 @@ func (r *Runner) Timeout() time.Duration { return r.timeout }
 // Tier returns the configured command tier, or empty string in legacy mode.
 func (r *Runner) Tier() Tier { return r.tier }
 
-// Run executes argv if it matches the allowlist.
+// Run executes argv in the workspace root if it matches the allowlist.
 func (r *Runner) Run(ctx context.Context, argv []string) (Result, error) {
+	return r.RunInDir(ctx, "", argv)
+}
+
+// RunInDir executes argv inside cwd (relative to the workspace root) if it
+// matches the allowlist. An empty cwd runs in the workspace root.
+func (r *Runner) RunInDir(ctx context.Context, cwd string, argv []string) (Result, error) {
 	if err := r.Check(argv); err != nil {
 		return Result{}, err
 	}
@@ -239,12 +245,17 @@ func (r *Runner) Run(ctx context.Context, argv []string) (Result, error) {
 		ctx = context.Background()
 	}
 
+	dir, err := r.resolveCwd(cwd)
+	if err != nil {
+		return Result{}, err
+	}
+
 	runCtx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 
 	start := time.Now()
 	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
-	cmd.Dir = r.Root()
+	cmd.Dir = dir
 	// Children could exfiltrate the parent's environment, so secrets are
 	// stripped; an allowlist of flags/commands still governs what runs.
 	cmd.Env = append(CleanEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0")
@@ -431,6 +442,42 @@ func pathOutside(root, target string) bool {
 	return rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+func (r *Runner) resolveCwd(cwd string) (string, error) {
+	root, err := filepath.EvalSymlinks(r.Root())
+	if err != nil {
+		return "", fmt.Errorf("resolve workspace root: %w", err)
+	}
+	cwd = strings.TrimSpace(cwd)
+	if cwd == "" || cwd == "." {
+		return root, nil
+	}
+	p := strings.ReplaceAll(cwd, "\\", "/")
+	if filepath.IsAbs(cwd) || strings.HasPrefix(p, "/") {
+		return "", fmt.Errorf("%w: cwd %q must be relative to the workspace root", ErrNotAllowed, cwd)
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == ".." {
+			return "", fmt.Errorf("%w: cwd %q escapes the workspace root", ErrNotAllowed, cwd)
+		}
+	}
+	full := filepath.Join(root, filepath.FromSlash(p))
+	resolved, err := filepath.EvalSymlinks(full)
+	if err != nil {
+		return "", fmt.Errorf("resolve cwd %q: %w", cwd, err)
+	}
+	if pathOutside(root, resolved) {
+		return "", fmt.Errorf("%w: cwd %q points outside the workspace root", ErrNotAllowed, cwd)
+	}
+	info, err := os.Stat(resolved)
+	if err != nil {
+		return "", fmt.Errorf("stat cwd %q: %w", cwd, err)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("%w: cwd %q is not a directory", ErrNotAllowed, cwd)
+	}
+	return resolved, nil
+}
+
 func (r *Runner) allowed(argv []string) bool {
 	for _, want := range r.exact {
 		if argvEqual(argv, want) {
@@ -438,6 +485,12 @@ func (r *Runner) allowed(argv []string) bool {
 		}
 	}
 	for _, prefix := range r.prefix {
+		if len(prefix) > 0 && strings.HasSuffix(prefix[len(prefix)-1], "*") {
+			if MatchCustomRule(argv, strings.Join(prefix, " ")) {
+				return true
+			}
+			continue
+		}
 		if hasPrefix(argv, prefix) {
 			return true
 		}

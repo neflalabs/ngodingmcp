@@ -18,6 +18,7 @@ import (
 type runCommandArgs struct {
 	Command        string   `json:"command" jsonschema:"allowlisted command, e.g. \"go test\""`
 	Args           []string `json:"args,omitempty" jsonschema:"additional arguments appended to the command"`
+	Cwd            string   `json:"cwd,omitempty" jsonschema:"working directory relative to the workspace root"`
 	TimeoutSeconds int      `json:"timeout_seconds,omitempty" jsonschema:"timeout in seconds (capped by the server)"`
 	Full           bool     `json:"full,omitempty" jsonschema:"return the complete output instead of the compact default"`
 }
@@ -56,7 +57,7 @@ func addRunCommand(s *mcp.Server, run *runner.Runner, namespace string) {
 			}
 		}
 
-		res, err := activeRun.Run(ctx, argv)
+		res, err := activeRun.RunInDir(ctx, in.Cwd, argv)
 		if err != nil {
 			return nil, nil, err
 		}

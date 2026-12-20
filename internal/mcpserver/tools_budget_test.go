@@ -17,7 +17,7 @@ const (
 // long description or schema, or a typed outputSchema coming back, fails
 // here. Raise a budget only on purpose, together with tools.golden.json.
 const (
-	budgetAllBytes  = 27500 // includes skills_list & skills_read aliases (~40% below baseline)
+	budgetAllBytes  = 29500 // includes skills_list/skills_read aliases + port_check/process_find/process_kill_pid
 	budgetCoreBytes = 21600 // includes skills_list & skills_read aliases
 )
 

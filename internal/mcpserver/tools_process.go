@@ -25,10 +25,13 @@ func addProcessTools(s *mcp.Server, mgr *procman.Manager) {
 	addStartProcess(s, mgr)
 	addListProcesses(s, mgr)
 	addProcessLogs(s, mgr)
+	addPortCheck(s)
+	addProcessFind(s, mgr)
 	if t := mgr.Tier(); t == "" || runner.AllowProcessControl(t) {
 		addStopProcess(s, mgr)
 		addRestartProcess(s, mgr)
 		addStopAllProcesses(s, mgr)
+		addProcessKillPID(s, mgr)
 	}
 }
 

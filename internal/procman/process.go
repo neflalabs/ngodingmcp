@@ -19,11 +19,13 @@ type Process struct {
 	logs      *logBuffer
 	startedAt time.Time
 	done      chan struct{}
+	onChange  func()
 
 	mu       sync.Mutex
 	pid      int
 	running  bool
 	stopping bool
+	adopted  bool
 	ready    bool
 	exitCode int
 	errMsg   string
@@ -56,6 +58,33 @@ func (p *Process) wait() {
 	}
 	p.mu.Unlock()
 	close(p.done)
+	if p.onChange != nil {
+		p.onChange()
+	}
+}
+
+// waitAdopted polls a re-attached PID (not a direct child of this process)
+// until it exits or disappears.
+func (p *Process) waitAdopted() {
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	for range ticker.C {
+		if !pidAlive(p.pid) {
+			break
+		}
+	}
+	p.mu.Lock()
+	p.running = false
+	p.endedAt = time.Now()
+	if p.tree != nil {
+		p.tree.Close()
+		p.tree = nil
+	}
+	p.mu.Unlock()
+	close(p.done)
+	if p.onChange != nil {
+		p.onChange()
+	}
 }
 
 func (p *Process) isRunning() bool {

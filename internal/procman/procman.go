@@ -70,6 +70,9 @@ type Options struct {
 	Root         string
 	Runner       *runner.Runner
 	MaxProcesses int
+	// StatePath optionally persists process metadata (e.g. processes.json) so
+	// running PIDs can be re-attached across server restarts.
+	StatePath string
 }
 
 // StartOptions describes one background process launch.
@@ -132,6 +135,7 @@ type Manager struct {
 	root         atomic.Value // string; swapped by SwitchRoot
 	run          *runner.Runner
 	maxProcesses int
+	statePath    string
 
 	mu     sync.Mutex
 	procs  map[string]*Process
@@ -153,9 +157,11 @@ func New(opts Options) (*Manager, error) {
 	m := &Manager{
 		run:          opts.Runner,
 		maxProcesses: maxProcs,
+		statePath:    opts.StatePath,
 		procs:        make(map[string]*Process),
 	}
 	m.root.Store(opts.Root)
+	m.loadState()
 	return m, nil
 }
 
@@ -263,6 +269,7 @@ func (m *Manager) StartWithOptions(opts StartOptions) (Info, error) {
 		startedAt: time.Now(),
 		ready:     readyRE == nil && opts.ReadyPort == 0,
 		done:      make(chan struct{}),
+		onChange:  m.saveState,
 	}
 	cmd := exec.Command(opts.Argv[0], opts.Argv[1:]...)
 	cmd.Dir = dir
@@ -296,12 +303,14 @@ func (m *Manager) StartWithOptions(opts StartOptions) (Info, error) {
 
 	go p.wait()
 	m.mu.Unlock()
+	m.saveState()
 
 	if readyRE != nil || opts.ReadyPort > 0 {
 		if err := m.waitReady(p, readyRE, opts.ReadyPort, timeout); err != nil {
 			return p.info(), err
 		}
 		p.setReady()
+		m.saveState()
 	}
 	return p.info(), nil
 }
