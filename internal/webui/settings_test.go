@@ -232,3 +232,85 @@ func TestToggleSensitiveAndBackLive(t *testing.T) {
 		t.Fatal("guard should be on after PUT false")
 	}
 }
+
+func TestSettingsRunTierAndCustomRules(t *testing.T) {
+	isolateConfigDir(t)
+	ws, err := workspace.New(t.TempDir(), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := New(ws, auth.New("tok", "session"), "test")
+
+	get := func() settingsResponse {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/api/settings", nil)
+		u.handleGetSettings(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET: status %d: %s", rec.Code, rec.Body.String())
+		}
+		var out settingsResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	put := func(body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPut, "http://127.0.0.1:8080/api/settings", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		u.handlePutSettings(rec, req)
+		return rec
+	}
+
+	// Defaults: ops tier with empty custom rule lists.
+	def := get()
+	if def.RunTier != "ops" || len(def.RunCustomAllow) != 0 || len(def.RunCustomDeny) != 0 {
+		t.Fatalf("defaults = tier:%q allow:%v deny:%v", def.RunTier, def.RunCustomAllow, def.RunCustomDeny)
+	}
+
+	// Invalid tier and custom rules must be rejected with 400.
+	for _, body := range []string{
+		`{"runTier":"admin"}`,
+		`{"runCustomAllow":["*"]}`,
+		`{"runCustomAllow":["pnpm * build"]}`,
+		`{"runCustomAllow":["make lint && whoami"]}`,
+		`{"runCustomDeny":["docker compose down; id"]}`,
+	} {
+		if rec := put(body); rec.Code != http.StatusBadRequest {
+			t.Fatalf("body %s: status %d, want 400 (%s)", body, rec.Code, rec.Body.String())
+		}
+	}
+
+	// Valid update normalizes tier casing, trims blanks, and deduplicates rules.
+	rec := put(`{"runTier":"BUILD","runCustomAllow":[" pnpm run db:* ","","make lint","pnpm run db:*"],"runCustomDeny":["docker compose down"," docker compose down "]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT valid: status %d: %s", rec.Code, rec.Body.String())
+	}
+	var out settingsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.RunTier != "build" {
+		t.Fatalf("runTier = %q, want %q", out.RunTier, "build")
+	}
+	if len(out.RunCustomAllow) != 2 || out.RunCustomAllow[0] != "pnpm run db:*" || out.RunCustomAllow[1] != "make lint" {
+		t.Fatalf("runCustomAllow = %v", out.RunCustomAllow)
+	}
+	if len(out.RunCustomDeny) != 1 || out.RunCustomDeny[0] != "docker compose down" {
+		t.Fatalf("runCustomDeny = %v", out.RunCustomDeny)
+	}
+
+	saved := config.Load()
+	if saved.Run.Tier != "build" || len(saved.Run.CustomAllow) != 2 || len(saved.Run.CustomDeny) != 1 {
+		t.Fatalf("saved.Run = %+v", saved.Run)
+	}
+
+	// Empty runTier resets to ops.
+	if rec := put(`{"runTier":""}`); rec.Code != http.StatusOK {
+		t.Fatalf("PUT empty tier: status %d: %s", rec.Code, rec.Body.String())
+	}
+	if got := get().RunTier; got != "ops" {
+		t.Fatalf("runTier after empty reset = %q, want %q", got, "ops")
+	}
+}

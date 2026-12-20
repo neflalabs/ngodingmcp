@@ -69,13 +69,25 @@ predefined tidak dipakai:
 ./ngodingmcp serve --allow-run --run-allow-exact "bun install --frozen-lockfile"
 ```
 
-Config hanya menyimpan flag enable; allowlist tidak bisa diubah dari config:
+Config menyimpan status enable, tier (`read`, `build`, atau `ops`; default `ops`), serta aturan kustom (`customAllow` dan `customDeny`):
 
 ```json
 {
-  "run": { "enabled": true }
+  "run": {
+    "enabled": true,
+    "tier": "build",
+    "customAllow": ["pnpm run db:*", "make lint"],
+    "customDeny": ["docker compose down"]
+  }
 }
 ```
+
+Aturan evaluasi: `disableTools` → `customDeny` → `customAllow` → guard flag tier → allowlist tier.
+
+* **Tier kumulatif:** `read` (inspeksi/audit saja; blokir `gofmt -w`/`-lw`/`--write`, `go vet -fix`), `build` (+ format/build/test/install/skrip `node` lokal; blokir flag eval/preload `node` seperti `-e`, `--eval`, `-p`, `--print`, `-r`, `--require`, `--import`), `ops` (+ Docker Compose lifecycle, dev server, `ngodingmcp restart`, serta `stop_process`/`restart_process`/`stop_all_processes`).
+* **Custom rules:** mendukung exact, prefix, atau satu wildcard `*` di paling akhir (*trailing wildcard*). Pola kosong, `*` tunggal, wildcard awal/tengah, dan operator shell (`;`, `&&`, `||`, `|`, `` ` ``, `$(`) ditolak saat simpan/startup.
+* **Hemat token:** di mode tier, deskripsi `run_command` dan `start_process` di `tools/list` tetap 1 baris konstan berapa pun jumlah custom rule yang ditambahkan.
+* **Web UI:** atur tier dan custom rules di **⚙ Settings → Commands & Tier** (berlaku global untuk semua workspace & client, efektif setelah restart). Badge `Locked by flag/env` muncul bila `--run-tier`/`NGODINGMCP_RUN_TIER` aktif; `Overridden by allowlist` muncul bila `--run-allow`/`--run-allow-exact` aktif.
 
 Precedence: **flag > environment > config**. Workspace tidak pernah dipakai
 sebagai sumber policy.

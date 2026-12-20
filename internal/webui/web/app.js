@@ -398,6 +398,139 @@ function setTokenInputVisible(inputId, btnId, visible) {
   if (use) use.setAttribute("href", visible ? "#i-eyeOff" : "#i-eye");
 }
 
+let settingsInitialTier = "ops";
+let settingsPreviewTier = "ops";
+let settingsInitialAllow = [];
+let settingsPreviewAllow = [];
+let settingsInitialDeny = [];
+let settingsPreviewDeny = [];
+
+const TIER_UI_INFO = {
+  read: "AI can only inspect files, git status, and logs. No changes allowed.",
+  build: "AI can build, test, and install packages. Server & Docker controls stay locked.",
+  ops: "AI can run containers, dev servers, and restart processes. Blocked items still stay locked.",
+};
+
+function switchSettingsTab(tabName) {
+  document.querySelectorAll(".settings-tab").forEach((btn) => {
+    const active = btn.dataset.settingsTab === tabName;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+  document.querySelectorAll(".settings-panel").forEach((panel) => {
+    const active = panel.dataset.settingsPanel === tabName;
+    panel.classList.toggle("is-active", active);
+    panel.hidden = !active;
+  });
+}
+
+function arraysEqual(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function renderTierPreview() {
+  const summary = TIER_UI_INFO[settingsPreviewTier] || TIER_UI_INFO.ops;
+  document.querySelectorAll(".tier-seg-btn").forEach((btn) => {
+    const active = btn.dataset.tier === settingsPreviewTier;
+    btn.classList.toggle("is-active", active);
+    btn.setAttribute("aria-checked", String(active));
+  });
+  if ($("tierSummaryText")) $("tierSummaryText").textContent = summary;
+  if ($("tierRestartBadge")) {
+    const dirty =
+      settingsPreviewTier !== settingsInitialTier ||
+      !arraysEqual(settingsPreviewAllow, settingsInitialAllow) ||
+      !arraysEqual(settingsPreviewDeny, settingsInitialDeny);
+    $("tierRestartBadge").classList.toggle("hidden", !dirty);
+  }
+}
+
+function renderRuleList(listId, items, isDeny) {
+  const ul = $(listId);
+  if (!ul) return;
+  ul.textContent = "";
+  if (!items.length) {
+    const empty = document.createElement("li");
+    empty.className = "rule-empty";
+    empty.textContent = isDeny ? "No blocked rules" : "No extra rules";
+    ul.appendChild(empty);
+    return;
+  }
+  items.forEach((rule, idx) => {
+    const li = document.createElement("li");
+    li.className = "rule-chip" + (isDeny ? " is-deny" : "");
+    const span = document.createElement("span");
+    span.textContent = rule;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = "×";
+    btn.title = "Remove " + rule;
+    btn.setAttribute("aria-label", "Remove " + rule);
+    btn.addEventListener("click", () => {
+      items.splice(idx, 1);
+      renderRuleList(listId, items, isDeny);
+      renderTierPreview();
+    });
+    li.append(span, btn);
+    ul.appendChild(li);
+  });
+}
+
+function addPreviewRule(inputId, listId, items, isDeny) {
+  const input = $(inputId);
+  if (!input) return;
+  const val = input.value.trim();
+  if (!val) return;
+  if (!items.includes(val)) {
+    items.push(val);
+    renderRuleList(listId, items, isDeny);
+    renderTierPreview();
+  }
+  input.value = "";
+}
+
+function bindSettingsUI() {
+  document.querySelectorAll(".settings-tab").forEach((btn) => {
+    btn.addEventListener("click", () => switchSettingsTab(btn.dataset.settingsTab));
+  });
+  document.querySelectorAll(".tier-seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      settingsPreviewTier = btn.dataset.tier;
+      renderTierPreview();
+    });
+  });
+  if ($("btnAddCustomAllow")) {
+    $("btnAddCustomAllow").addEventListener("click", () =>
+      addPreviewRule("customAllowInput", "customAllowList", settingsPreviewAllow, false),
+    );
+  }
+  if ($("customAllowInput")) {
+    $("customAllowInput").addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        addPreviewRule("customAllowInput", "customAllowList", settingsPreviewAllow, false);
+      }
+    });
+  }
+  if ($("btnAddCustomDeny")) {
+    $("btnAddCustomDeny").addEventListener("click", () =>
+      addPreviewRule("customDenyInput", "customDenyList", settingsPreviewDeny, true),
+    );
+  }
+  if ($("customDenyInput")) {
+    $("customDenyInput").addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        addPreviewRule("customDenyInput", "customDenyList", settingsPreviewDeny, true);
+      }
+    });
+  }
+}
+
 function setSettingsTokenVisible(visible) {
   setTokenInputVisible("settingsToken", "btnToggleSettingsToken", visible);
 }
@@ -425,6 +558,25 @@ async function openSettingsModal() {
     $("settingsPublicURL").value = s.publicUrl || "";
     $("settingsTrustedProxies").value = (s.trustedProxies || []).join(", ");
     $("settingsOAuth").checked = !!s.oauth;
+    const savedTier = ["read", "build", "ops"].includes(String(s.runTier || "").toLowerCase())
+      ? String(s.runTier).toLowerCase()
+      : "ops";
+    settingsInitialTier = savedTier;
+    settingsPreviewTier = savedTier;
+    settingsInitialAllow = Array.isArray(s.runCustomAllow) ? [...s.runCustomAllow] : [];
+    settingsPreviewAllow = [...settingsInitialAllow];
+    settingsInitialDeny = Array.isArray(s.runCustomDeny) ? [...s.runCustomDeny] : [];
+    settingsPreviewDeny = [...settingsInitialDeny];
+    if ($("tierLockedBadge")) {
+      $("tierLockedBadge").classList.toggle("hidden", !s.runTierLocked);
+    }
+    if ($("tierOverriddenBadge")) {
+      $("tierOverriddenBadge").classList.toggle("hidden", !s.runOverriddenByAllowlist);
+    }
+    renderTierPreview();
+    renderRuleList("customAllowList", settingsPreviewAllow, false);
+    renderRuleList("customDenyList", settingsPreviewDeny, true);
+    switchSettingsTab("general");
     $("settingsModal").showModal();
   } catch (err) {
     setStatus("settings: " + err.message, true);
@@ -450,7 +602,21 @@ async function saveSettings() {
   try {
     await api("/settings", {
       method: "PUT",
-      body: { publicUrl, oauth, trustedProxies, addr, token, clientTokens: settingsClientTokens, runEnabled, allowSensitive, allowDownload, disableTools },
+      body: {
+        publicUrl,
+        oauth,
+        trustedProxies,
+        addr,
+        token,
+        clientTokens: settingsClientTokens,
+        runEnabled,
+        runTier: settingsPreviewTier,
+        runCustomAllow: settingsPreviewAllow,
+        runCustomDeny: settingsPreviewDeny,
+        allowSensitive,
+        allowDownload,
+        disableTools,
+      },
     });
     $("settingsModal").close();
     setStatus("settings saved — most changes apply after restart", false);
@@ -522,6 +688,7 @@ bindProcessListeners();
 bindWorkspaceListeners();
 bindLogsListeners();
 bindChanges();
+bindSettingsUI();
 
 $("btnSidebar").addEventListener("click", toggleSidebar);
 $("sidebarBackdrop").addEventListener("click", () => setSidebarCollapsed(true, false));

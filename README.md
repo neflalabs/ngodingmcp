@@ -36,7 +36,10 @@ Browser (Web UI) ──────────┘
   (`highlight.js`) dan Markdown preview default, search, modal *Changes*
   (riwayat diff), live *connection logs* stream (`/api/logs/stream`), log proses
   & tombol *clear exited processes*, tombol restart server, light/dark mode
-  (tema pastel), dan workspace selector (pindah proyek tanpa restart).
+  (tema pastel), dan workspace selector per-tab (pindah proyek tanpa restart).
+- **Multi-client & isolasi workspace**: mendukung token per-client
+  (`clientTokens`, dengan label yang bisa diedit) agar tiap AI client punya
+  session workspace sendiri — baik lewat token statis maupun OAuth (claim `sid`).
 - **TUI control panel** untuk start/stop server dan melihat aktivitas tool AI.
 - **systemd user service**: `./ngodingmcp -d` agar jalan di background tanpa root.
 - **Sandbox**: semua path dikunci di root workspace; file sensitif (`.env`,
@@ -46,7 +49,7 @@ Jumlah tool: 45 secara default, 52 dengan `--allow-run` (+ `run_command` dan 6
 tool proses), 46 dengan `--allow-download` (+ `download_file`), atau 53 kalau
 keduanya aktif. Modul `inspect`, `git_write`, dan `git_remote` bisa dimatikan
 dengan `--disable-tools`, `NGODINGMCP_DISABLE_TOOLS`, atau `disableTools` di
-`config.json` (profil minimal: 26 tool) supaya daftar tool yang dikirim ke
+`config.json` (profil minimal: 27 tool) supaya daftar tool yang dikirim ke
 model lebih hemat token. Daftar lengkap ada di [docs/tools.md](docs/tools.md).
 
 ## Requirements
@@ -129,6 +132,8 @@ proxy dipercaya hanya untuk menurunkan scheme).
 - Signing key, daftar client OAuth, dan refresh token tersimpan di
   `~/.config/ngodingmcp/oauth.json` (mode `0600`; refresh token hanya disimpan
   sebagai hash, token mentahnya tidak pernah ditulis ke disk).
+- Pemetaan session workspace per-client disimpan di
+  `~/.config/ngodingmcp/sessions.json`.
 - Service systemd membaca `~/.config/ngodingmcp/env` (format `KEY=value`).
 - Urutan prioritas: **flag > environment > config.json**.
 

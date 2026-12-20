@@ -355,3 +355,8 @@ func (m *Manager) Logs(name string, tailLines int, afterSeq int64) (Info, LogsRe
 func (m *Manager) Allowlist() (prefix, exact []string) {
 	return m.run.Allowlist(), m.run.ExactAllowlist()
 }
+
+// Tier exposes the configured command tier, or empty string in legacy mode.
+func (m *Manager) Tier() runner.Tier {
+	return m.run.Tier()
+}

@@ -49,11 +49,14 @@ type ClientToken struct {
 	Token string `json:"token"`
 }
 
-// RunConfig is the persisted run_command switch. The allowed commands are
-// predefined in code (see internal/runner.DefaultPolicy); only the on/off flag
-// is user-configurable.
+// RunConfig is the persisted run_command policy. Tier selects the cumulative
+// built-in command tier (read, build, ops); empty defaults to ops for backward
+// compatibility. CustomAllow and CustomDeny add extra rules without CLI flags.
 type RunConfig struct {
-	Enabled bool `json:"enabled"`
+	Enabled     bool     `json:"enabled"`
+	Tier        string   `json:"tier,omitempty"`
+	CustomAllow []string `json:"customAllow,omitempty"`
+	CustomDeny  []string `json:"customDeny,omitempty"`
 }
 
 // SplitList splits a comma-separated list, trimming blanks.

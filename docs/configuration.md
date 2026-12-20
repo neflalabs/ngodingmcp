@@ -47,6 +47,7 @@ mematikan OAuth diam-diam.
 | `--token` | `NGODINGMCP_TOKEN` | dibuat acak |
 | `--max-file-bytes` | – | `2097152` (2 MiB) |
 | `--allow-run` | `NGODINGMCP_ALLOW_RUN` | `false` |
+| `--run-tier` | `NGODINGMCP_RUN_TIER` | `ops` (`read`, `build`, `ops`) |
 | `--run-allow` | `NGODINGMCP_RUN_ALLOWLIST` | kosong (pakai predefined) |
 | `--run-allow-exact` | `NGODINGMCP_RUN_ALLOWLIST_EXACT` | kosong (pakai predefined) |
 | `--run-timeout` | `NGODINGMCP_RUN_TIMEOUT` | `1m` |
@@ -81,7 +82,8 @@ Lokasi: `~/.config/ngodingmcp/config.json`.
   Semua setting persistent TUI ini (addr, token, run/sensitive/download) juga bisa
   di-edit dari Web UI — tombol **⚙ Settings** di topbar — dengan isi yang sama: kolom
   `addr` (`host:port`), `token` (kosong = generate acak saat start), checkbox
-  `runEnabled`, `allowSensitive` (berlaku langsung, tanpa restart), `allowDownload`,
+  `runEnabled`, `runTier` (`read`/`build`/`ops`), `runCustomAllow`, `runCustomDeny`,
+  `allowSensitive` (berlaku langsung, tanpa restart), `allowDownload`,
   `publicUrl`, `trustedProxies`, `oauth`, dan daftar `clientTokens`.
 - Validasi server menolak `addr` tidak valid (`host:port`, port 1–65535) dan token
   yang memuat karakter berbahaya (`;`, `,`, `"`, `\`) atau karakter kontrol, atau

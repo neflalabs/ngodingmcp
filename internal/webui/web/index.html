@@ -263,79 +263,139 @@
 
 <!-- Settings Modal -->
 <dialog id="settingsModal" class="modal">
-  <div class="modal-content">
+  <div class="modal-content settings-modal-content">
     <div class="modal-header">
       <h3>Settings</h3>
       <button class="ghost close-modal" id="btnCloseSettings"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
-    <div class="modal-body">
-      <div class="form-group">
-        <label for="settingsAddr">Listen address</label>
-        <input id="settingsAddr" placeholder="0.0.0.0:8080" autocomplete="off" spellcheck="false">
-        <div class="upload-hint">host:port. Where the HTTP server listens; applies after restart.</div>
-      </div>
-      <div class="form-group">
-        <label for="settingsToken">Auth token</label>
-        <div class="password-input-row">
-          <input id="settingsToken" type="password" placeholder="empty = generate a random token on start" autocomplete="off" spellcheck="false">
-          <button type="button" id="btnToggleSettingsToken" class="ghost icon-btn" title="Show token" aria-label="Show token" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
+    <div class="settings-tabs" role="tablist" aria-label="Settings sections">
+      <button type="button" class="settings-tab is-active" role="tab" aria-selected="true" data-settings-tab="general">General &amp; Auth</button>
+      <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="commands">Commands &amp; Tier</button>
+      <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="tools">Tools &amp; Security</button>
+      <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="network">Network &amp; OAuth</button>
+    </div>
+    <div class="modal-body settings-modal-body">
+      <!-- Tab 1: General & Auth -->
+      <section class="settings-panel is-active" role="tabpanel" data-settings-panel="general">
+        <div class="form-group">
+          <label for="settingsAddr">Listen address</label>
+          <input id="settingsAddr" placeholder="0.0.0.0:8080" autocomplete="off" spellcheck="false">
         </div>
-        <div class="upload-hint">Main token used for Web UI login and default <code>/mcp</code> access. Empty means: new random token on next start. Applies after restart.</div>
-      </div>
-      <div class="form-group">
-        <label>Client tokens (<code>/mcp</code> only)</label>
-        <ul id="settingsClientTokensList" class="client-tokens-list"></ul>
-        <div class="client-token-add">
-          <input id="settingsNewClientLabel" placeholder="Label (e.g. Gemini-Web)" maxlength="64" autocomplete="off" spellcheck="false">
+        <div class="form-group">
+          <label for="settingsToken">Auth token</label>
           <div class="password-input-row">
-            <input id="settingsNewClientToken" type="password" placeholder="min 32 chars (or click Generate)" autocomplete="off" spellcheck="false">
-            <button type="button" id="btnToggleNewClientToken" class="ghost icon-btn" title="Show token" aria-label="Show token" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
+            <input id="settingsToken" type="password" placeholder="Empty = auto-generate on start" autocomplete="off" spellcheck="false">
+            <button type="button" id="btnToggleSettingsToken" class="ghost icon-btn" title="Show token" aria-label="Show token" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
           </div>
-          <div class="client-token-add-actions">
-            <button type="button" id="btnGenClientToken" class="ghost">Generate</button>
-            <button type="button" id="btnAddClientToken" class="ghost">Add token</button>
+          <div class="upload-hint">Main token for Web UI &amp; default <code>/mcp</code>.</div>
+        </div>
+        <div class="form-group">
+          <label>Client tokens (<code>/mcp</code> only)</label>
+          <ul id="settingsClientTokensList" class="client-tokens-list"></ul>
+          <div class="client-token-add">
+            <input id="settingsNewClientLabel" placeholder="Label (e.g. Gemini-Web)" maxlength="64" autocomplete="off" spellcheck="false">
+            <div class="password-input-row">
+              <input id="settingsNewClientToken" type="password" placeholder="min 32 chars" autocomplete="off" spellcheck="false">
+              <button type="button" id="btnToggleNewClientToken" class="ghost icon-btn" title="Show token" aria-label="Show token" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
+            </div>
+            <div class="client-token-add-actions">
+              <button type="button" id="btnGenClientToken" class="ghost">Generate</button>
+              <button type="button" id="btnAddClientToken" class="ghost">Add token</button>
+            </div>
           </div>
         </div>
-        <div class="upload-hint">Extra tokens for separate MCP clients so they do not compete for the same workspace. Login to this Web UI always uses the main Auth token above.</div>
-      </div>
-      <div class="form-group">
-        <label class="checkbox-row" for="settingsRun"><input type="checkbox" id="settingsRun"> Enable <code>run_command</code> &amp; background processes</label>
-        <div class="upload-hint">Opt-in tools for running allowlisted commands. Applies after restart.</div>
-      </div>
-      <div class="form-group">
-        <label class="checkbox-row" for="settingsSensitive"><input type="checkbox" id="settingsSensitive"> Allow sensitive files (.env, keys, .git)</label>
-        <div class="upload-hint">Big danger zone: disables the sensitive-file guard for <em>this server</em>. Applied live.</div>
-      </div>
-      <div class="form-group">
-        <label class="checkbox-row" for="settingsDownload"><input type="checkbox" id="settingsDownload"> Enable <code>download_file</code> (https, public hosts)</label>
-        <div class="upload-hint">Opt-in download tool. Applies after restart.</div>
-      </div>
-      <div class="form-group">
-        <label>Disabled tool modules (save tokens)</label>
-        <label class="checkbox-row" for="settingsDisableInspect"><input type="checkbox" id="settingsDisableInspect" name="settingsDisableTools" value="inspect"> <code>inspect</code> (<code>workspace_stats</code>, <code>validate_syntax</code>, <code>count_tokens</code>)</label>
-        <label class="checkbox-row" for="settingsDisableGitWrite"><input type="checkbox" id="settingsDisableGitWrite" name="settingsDisableTools" value="git_write"> <code>git_write</code> (<code>git_init</code>, <code>git_add</code>, <code>git_commit</code>, branches)</label>
-        <label class="checkbox-row" for="settingsDisableGitRemote"><input type="checkbox" id="settingsDisableGitRemote" name="settingsDisableTools" value="git_remote"> <code>git_remote</code> (<code>git_remote</code>, <code>fetch</code>, <code>pull</code>, <code>push</code>, <code>merge</code>, GitHub)</label>
-        <div class="upload-hint">Checked modules are omitted from <code>tools/list</code> to reduce per-turn token usage. Applies after restart.</div>
-      </div>
+      </section>
 
-      <div class="form-divider"></div>
+      <!-- Tab 2: Commands & Tier -->
+      <section class="settings-panel" role="tabpanel" data-settings-panel="commands" hidden>
+        <div class="form-group">
+          <label class="checkbox-row" for="settingsRun"><input type="checkbox" id="settingsRun"> Allow AI to run commands</label>
+        </div>
 
-      <div class="form-group">
-        <label for="settingsPublicURL">Public URL (OAuth issuer)</label>
-        <input id="settingsPublicURL" placeholder="https://mcp.example.com" autocomplete="off" spellcheck="false">
-        <div class="upload-hint">Empty: the issuer is derived per request from the Host header (scheme via connection TLS or a trusted proxy's X-Forwarded-Proto).</div>
-      </div>
-      <div class="form-group">
-        <label for="settingsTrustedProxies">Trusted proxies</label>
-        <input id="settingsTrustedProxies" placeholder="loopback" autocomplete="off" spellcheck="false">
-        <div class="upload-hint">Peers whose <code>X-Forwarded-Proto</code> is honored for the issuer. Keywords: <code>loopback</code> (default), <code>private</code>, <code>none</code>; or comma-separated CIDRs/IPs (e.g. Cloudflare's ranges).</div>
-      </div>
-      <div class="form-group">
-        <label class="checkbox-row" for="settingsOAuth"><input type="checkbox" id="settingsOAuth" checked> Embedded OAuth authorization server for /mcp</label>
-        <div class="upload-hint">Off: /mcp only accepts the static token.</div>
-      </div>
+        <div class="tier-card" id="tierPreviewCard">
+          <div class="tier-card-head">
+            <span class="tier-card-title">Access level</span>
+            <div class="tier-badges">
+              <span class="tier-badge tier-badge-lock hidden" id="tierLockedBadge">Locked by flag/env</span>
+              <span class="tier-badge tier-badge-warn hidden" id="tierOverriddenBadge">Overridden by allowlist</span>
+              <span class="tier-badge tier-badge-warn hidden" id="tierRestartBadge">Restart needed</span>
+            </div>
+          </div>
+          <div class="tier-segmented" role="radiogroup" aria-label="Access level">
+            <button type="button" class="tier-seg-btn" data-tier="read" role="radio" aria-checked="false">
+              <span class="tier-seg-name">Read</span>
+              <span class="tier-seg-desc">Look only</span>
+            </button>
+            <button type="button" class="tier-seg-btn is-active" data-tier="build" role="radio" aria-checked="true">
+              <span class="tier-seg-name">Build</span>
+              <span class="tier-seg-desc">Code &amp; test</span>
+            </button>
+            <button type="button" class="tier-seg-btn" data-tier="ops" role="radio" aria-checked="false">
+              <span class="tier-seg-name">Ops</span>
+              <span class="tier-seg-desc">Full control</span>
+            </button>
+          </div>
+          <div class="tier-summary" id="tierSummaryText"></div>
+          <div class="upload-hint tier-global-note">Applies globally to all workspaces and clients. Changes take effect after restart.</div>
+        </div>
 
-      <p class="upload-hint restart-note">Changes are saved to <code>config.json</code> (shared with the TUI). The sensitive-file toggle applies immediately; all settings, including it, are restored on restart. Flags/env override the file at start.</p>
+        <div class="rules-grid">
+          <div class="form-group rule-box">
+            <label for="customAllowInput">Always allow</label>
+            <div class="rule-input-row">
+              <input id="customAllowInput" placeholder="e.g. pnpm run db:*" autocomplete="off" spellcheck="false">
+              <button type="button" id="btnAddCustomAllow" class="ghost">Add</button>
+            </div>
+            <ul id="customAllowList" class="rule-list"></ul>
+          </div>
+
+          <div class="form-group rule-box">
+            <label for="customDenyInput">Always block</label>
+            <div class="rule-input-row">
+              <input id="customDenyInput" placeholder="e.g. docker compose down" autocomplete="off" spellcheck="false">
+              <button type="button" id="btnAddCustomDeny" class="ghost">Add</button>
+            </div>
+            <ul id="customDenyList" class="rule-list"></ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab 3: Tools & Security -->
+      <section class="settings-panel" role="tabpanel" data-settings-panel="tools" hidden>
+        <div class="form-group">
+          <label class="checkbox-row" for="settingsSensitive"><input type="checkbox" id="settingsSensitive"> Allow sensitive files (.env, keys, .git)</label>
+          <div class="upload-hint">Applies immediately.</div>
+        </div>
+        <div class="form-group">
+          <label class="checkbox-row" for="settingsDownload"><input type="checkbox" id="settingsDownload"> Allow <code>download_file</code></label>
+        </div>
+        <div class="form-divider"></div>
+        <div class="form-group">
+          <label>Hide tool groups (save tokens)</label>
+          <label class="checkbox-row" for="settingsDisableInspect"><input type="checkbox" id="settingsDisableInspect" name="settingsDisableTools" value="inspect"> <code>inspect</code></label>
+          <label class="checkbox-row" for="settingsDisableGitWrite"><input type="checkbox" id="settingsDisableGitWrite" name="settingsDisableTools" value="git_write"> <code>git_write</code></label>
+          <label class="checkbox-row" for="settingsDisableGitRemote"><input type="checkbox" id="settingsDisableGitRemote" name="settingsDisableTools" value="git_remote"> <code>git_remote</code></label>
+        </div>
+      </section>
+
+      <!-- Tab 4: Network & OAuth -->
+      <section class="settings-panel" role="tabpanel" data-settings-panel="network" hidden>
+        <div class="form-group">
+          <label for="settingsPublicURL">Public URL</label>
+          <input id="settingsPublicURL" placeholder="https://mcp.example.com" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="form-group">
+          <label for="settingsTrustedProxies">Trusted proxies</label>
+          <input id="settingsTrustedProxies" placeholder="loopback" autocomplete="off" spellcheck="false">
+          <div class="upload-hint"><code>loopback</code>, <code>private</code>, <code>none</code>, or IPs/CIDRs.</div>
+        </div>
+        <div class="form-group">
+          <label class="checkbox-row" for="settingsOAuth"><input type="checkbox" id="settingsOAuth" checked> Enable OAuth for <code>/mcp</code></label>
+        </div>
+      </section>
+    </div>
+    <div class="settings-footer">
+      <p class="upload-hint restart-note">Saved to <code>config.json</code>. Most changes need a restart.</p>
       <div class="modal-actions">
         <button type="button" class="ghost" id="btnRestartServer">Restart server</button>
         <button type="button" class="ghost" id="btnCancelSettings">Cancel</button>

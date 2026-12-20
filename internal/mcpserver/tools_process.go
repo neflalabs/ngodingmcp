@@ -18,14 +18,18 @@ import (
 	"ngodingmcp/internal/runner"
 )
 
-// addProcessTools registers every background process tool backed by mgr.
+// addProcessTools registers background process tools backed by mgr.
+// In tier mode, stop_process, restart_process, and stop_all_processes are
+// restricted to tier ops; legacy mode (empty tier) registers all 6 tools.
 func addProcessTools(s *mcp.Server, mgr *procman.Manager) {
 	addStartProcess(s, mgr)
 	addListProcesses(s, mgr)
 	addProcessLogs(s, mgr)
-	addStopProcess(s, mgr)
-	addRestartProcess(s, mgr)
-	addStopAllProcesses(s, mgr)
+	if t := mgr.Tier(); t == "" || runner.AllowProcessControl(t) {
+		addStopProcess(s, mgr)
+		addRestartProcess(s, mgr)
+		addStopAllProcesses(s, mgr)
+	}
 }
 
 // --- start_process ---------------------------------------------------------
@@ -48,8 +52,12 @@ type startProcessOut struct {
 func addStartProcess(s *mcp.Server, mgr *procman.Manager) {
 	desc := "Start an allowlisted command (no shell) as a background process that outlives the call; " +
 		"read it with process_logs, end it with stop_process. "
-	prefix, exact := mgr.Allowlist()
-	desc += allowlistDescription(prefix, withoutRestart(exact))
+	if t := mgr.Tier(); t != "" {
+		desc += runner.TierSummary(t)
+	} else {
+		prefix, exact := mgr.Allowlist()
+		desc += allowlistDescription(prefix, withoutRestart(exact))
+	}
 	addUntypedTool(s, &mcp.Tool{
 		Name:        "start_process",
 		Description: desc,

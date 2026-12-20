@@ -139,20 +139,43 @@ func NewCore(cfg Config) (*Core, error) {
 
 	restarter := selfrestart.New(logger)
 
+	buildRunner := func(root string) (*runner.Runner, error) {
+		if len(cfg.RunAllowlist) > 0 || len(cfg.RunExactAllowlist) > 0 {
+			return runner.New(runner.Options{
+				Root:           root,
+				Allowlist:      cfg.RunAllowlist,
+				ExactAllowlist: cfg.RunExactAllowlist,
+				CustomAllow:    cfg.RunCustomAllow,
+				CustomDeny:     cfg.RunCustomDeny,
+				Timeout:        cfg.RunTimeout,
+				Restart:        restarter.Schedule,
+			})
+		}
+		tier := runner.TierOps
+		if cfg.RunTier != "" {
+			t, err := runner.ParseTier(cfg.RunTier)
+			if err != nil {
+				return nil, err
+			}
+			tier = t
+		}
+		return runner.New(runner.Options{
+			Root:        root,
+			Tier:        tier,
+			CustomAllow: cfg.RunCustomAllow,
+			CustomDeny:  cfg.RunCustomDeny,
+			Timeout:     cfg.RunTimeout,
+			Restart:     restarter.Schedule,
+		})
+	}
+
 	var cmdRunner *runner.Runner
 	var procMgr *procman.Manager
 	if cfg.AllowRun {
-		allow, exact := cfg.RunAllowlist, cfg.RunExactAllowlist
-		if len(allow) == 0 && len(exact) == 0 {
-			allow, exact = runner.DefaultPolicy()
+		if (len(cfg.RunAllowlist) > 0 || len(cfg.RunExactAllowlist) > 0) && cfg.RunTier != "" && logger != nil {
+			logger.Warn("run-tier ignored because explicit --run-allow/--run-allow-exact override is active", "tier", cfg.RunTier)
 		}
-		cmdRunner, err = runner.New(runner.Options{
-			Root:           ws.Root(),
-			Allowlist:      allow,
-			ExactAllowlist: exact,
-			Timeout:        cfg.RunTimeout,
-			Restart:        restarter.Schedule,
-		})
+		cmdRunner, err = buildRunner(ws.Root())
 		if err != nil {
 			return nil, err
 		}
@@ -160,6 +183,8 @@ func NewCore(cfg Config) (*Core, error) {
 		if err != nil {
 			return nil, err
 		}
+	} else if cfg.RunTier != "" && logger != nil {
+		logger.Warn("run-tier ignored because --allow-run is false", "tier", cfg.RunTier)
 	}
 
 	var downloader *fetch.Client
@@ -187,17 +212,7 @@ func NewCore(cfg Config) (*Core, error) {
 		var prun *runner.Runner
 		var pprocs *procman.Manager
 		if cfg.AllowRun {
-			allow, exact := cfg.RunAllowlist, cfg.RunExactAllowlist
-			if len(allow) == 0 && len(exact) == 0 {
-				allow, exact = runner.DefaultPolicy()
-			}
-			prun, err = runner.New(runner.Options{
-				Root:           pws.Root(),
-				Allowlist:      allow,
-				ExactAllowlist: exact,
-				Timeout:        cfg.RunTimeout,
-				Restart:        restarter.Schedule,
-			})
+			prun, err = buildRunner(pws.Root())
 			if err != nil {
 				return nil, err
 			}

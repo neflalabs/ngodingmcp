@@ -40,10 +40,13 @@ type Settings struct {
 	Addr  string
 	Token string
 
-	AllowRun   bool
-	RunAllow   string // comma-separated prefixes; empty = built-in policy
-	RunExact   string // comma-separated exact commands; empty = built-in policy
-	RunTimeout time.Duration
+	AllowRun       bool
+	RunTier        string   // read, build, or ops; empty = default (ops)
+	RunCustomAllow []string // extra custom allow rules from config.json
+	RunCustomDeny  []string // hard-block rules from config.json
+	RunAllow       string   // comma-separated prefixes; empty = built-in policy
+	RunExact       string   // comma-separated exact commands; empty = built-in policy
+	RunTimeout     time.Duration
 
 	// AllowSensitive follows the same order as every other setting:
 	// NGODINGMCP_ALLOW_SENSITIVE, then config.json, then false. A saved
@@ -89,9 +92,12 @@ func Resolve(saved Config) (Settings, error) {
 		Addr:  EnvString("NGODINGMCP_ADDR", FirstNonEmpty(saved.Addr, DefaultAddr)),
 		Token: EnvString("NGODINGMCP_TOKEN", saved.Token),
 
-		AllowRun: boolean("NGODINGMCP_ALLOW_RUN", saved.Run.Enabled),
-		RunAllow: os.Getenv("NGODINGMCP_RUN_ALLOWLIST"),
-		RunExact: os.Getenv("NGODINGMCP_RUN_ALLOWLIST_EXACT"),
+		AllowRun:       boolean("NGODINGMCP_ALLOW_RUN", saved.Run.Enabled),
+		RunTier:        EnvString("NGODINGMCP_RUN_TIER", saved.Run.Tier),
+		RunCustomAllow: append([]string(nil), saved.Run.CustomAllow...),
+		RunCustomDeny:  append([]string(nil), saved.Run.CustomDeny...),
+		RunAllow:       os.Getenv("NGODINGMCP_RUN_ALLOWLIST"),
+		RunExact:       os.Getenv("NGODINGMCP_RUN_ALLOWLIST_EXACT"),
 
 		AllowSensitive: boolean("NGODINGMCP_ALLOW_SENSITIVE", saved.AllowSensitive),
 

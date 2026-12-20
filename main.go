@@ -160,14 +160,18 @@ func runTUI(root, addr, token string) error {
 
 // serverOptions holds the parsed server configuration.
 type serverOptions struct {
-	addr         string
-	root         string
-	token        string
-	maxFileBytes int64
-	allowRun     bool
-	runAllow     string
-	runExact     string
-	runTimeout   time.Duration
+	addr           string
+	root           string
+	token          string
+	maxFileBytes   int64
+	allowRun       bool
+	runTier        string
+	runTierLocked  bool
+	runCustomAllow []string
+	runCustomDeny  []string
+	runAllow       string
+	runExact       string
+	runTimeout     time.Duration
 	// allowSensitive disables the sensitive-file guard (.env, keys, .git).
 	allowSensitive bool
 	// download_file (opt-in) and web UI upload limits.
@@ -204,6 +208,9 @@ func parseServerFlags(args []string) (*serverOptions, error) {
 	fs.Int64Var(&opts.maxFileBytes, "max-file-bytes", 2<<20, "maximum file size read by tools, in bytes")
 
 	fs.BoolVar(&opts.allowRun, "allow-run", s.AllowRun, "enable the opt-in run_command and background process tools")
+	fs.StringVar(&opts.runTier, "run-tier", s.RunTier, "cumulative command tier for run_command: read, build, or ops (default ops)")
+	opts.runCustomAllow = s.RunCustomAllow
+	opts.runCustomDeny = s.RunCustomDeny
 	fs.StringVar(&opts.runAllow, "run-allow", s.RunAllow, "override the built-in command prefixes allowed for run_command")
 	fs.StringVar(&opts.runExact, "run-allow-exact", s.RunExact, "override the built-in exact commands allowed for run_command")
 	fs.DurationVar(&opts.runTimeout, "run-timeout", s.RunTimeout, "per-command timeout for run_command")
@@ -221,6 +228,14 @@ func parseServerFlags(args []string) (*serverOptions, error) {
 
 	if err := fs.Parse(args); err != nil {
 		return nil, err
+	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "run-tier" {
+			opts.runTierLocked = true
+		}
+	})
+	if strings.TrimSpace(os.Getenv("NGODINGMCP_RUN_TIER")) != "" {
+		opts.runTierLocked = true
 	}
 	if fs.NArg() > 0 {
 		return nil, fmt.Errorf("unexpected argument %q", fs.Arg(0))
@@ -273,6 +288,10 @@ func runServer(opts *serverOptions) error {
 		Token:              opts.token,
 		MaxFileBytes:       opts.maxFileBytes,
 		AllowRun:           opts.allowRun,
+		RunTier:            opts.runTier,
+		RunTierLocked:      opts.runTierLocked,
+		RunCustomAllow:     opts.runCustomAllow,
+		RunCustomDeny:      opts.runCustomDeny,
 		AllowSensitive:     opts.allowSensitive,
 		RunAllowlist:       config.SplitList(opts.runAllow),
 		RunExactAllowlist:  config.SplitList(opts.runExact),

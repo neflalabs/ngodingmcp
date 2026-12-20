@@ -43,6 +43,10 @@ type Config struct {
 	// at least one command prefix, e.g. "go test" or "git diff"; RunExactAllowlist
 	// lists complete argv values that must match exactly.
 	AllowRun          bool
+	RunTier           string
+	RunTierLocked     bool
+	RunCustomAllow    []string
+	RunCustomDeny     []string
 	RunAllowlist      []string
 	RunExactAllowlist []string
 	RunTimeout        time.Duration
@@ -139,6 +143,9 @@ func New(cfg Config) (*Server, error) {
 	ui.SetProcessesResolver(core.Workspaces.ActiveProcesses)
 	ui.SetLogBuffer(core.LogBuffer)
 	ui.SetRestarter(core.Restarter.Schedule)
+	runOverridden := len(cfg.RunAllowlist) > 0 || len(cfg.RunExactAllowlist) > 0
+	runTierLocked := cfg.RunTierLocked || strings.TrimSpace(os.Getenv("NGODINGMCP_RUN_TIER")) != ""
+	ui.SetRunLockStatus(runTierLocked, runOverridden)
 	wsManager := core.Workspaces
 	// Resolve token labels lazily so labels edited in Settings apply without
 	// restart (syncClientTokens updates authn on each /mcp request).

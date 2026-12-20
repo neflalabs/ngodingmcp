@@ -9,6 +9,7 @@ import (
 	"ngodingmcp/internal/config"
 	"ngodingmcp/internal/mcpserver"
 	"ngodingmcp/internal/oauth"
+	"ngodingmcp/internal/runner"
 )
 
 // Settings exposed in the Web UI ("⚙ Settings"). Changes are persisted to
@@ -25,6 +26,9 @@ type settingsRequest struct {
 	Token          *string               `json:"token"`
 	ClientTokens   *[]config.ClientToken `json:"clientTokens"`
 	RunEnabled     *bool                 `json:"runEnabled"`
+	RunTier        *string               `json:"runTier"`
+	RunCustomAllow *[]string             `json:"runCustomAllow"`
+	RunCustomDeny  *[]string             `json:"runCustomDeny"`
 	AllowSensitive *bool                 `json:"allowSensitive"`
 	AllowDownload  *bool                 `json:"allowDownload"`
 	DisableTools   *[]string             `json:"disableTools"`
@@ -38,6 +42,11 @@ type settingsResponse struct {
 	Token           string               `json:"token"`
 	ClientTokens    []config.ClientToken `json:"clientTokens"`
 	RunEnabled      bool                 `json:"runEnabled"`
+	RunTier         string               `json:"runTier"`
+	RunCustomAllow  []string             `json:"runCustomAllow"`
+	RunCustomDeny   []string             `json:"runCustomDeny"`
+	RunTierLocked   bool                 `json:"runTierLocked"`
+	RunOverridden   bool                 `json:"runOverriddenByAllowlist"`
 	AllowSensitive  bool                 `json:"allowSensitive"`
 	AllowDownload   bool                 `json:"allowDownload"`
 	DisableTools    []string             `json:"disableTools"`
@@ -61,6 +70,18 @@ func (u *UI) settingsResponse(c config.Config) settingsResponse {
 	if clientTokens == nil {
 		clientTokens = []config.ClientToken{}
 	}
+	runTier := strings.TrimSpace(c.Run.Tier)
+	if runTier == "" {
+		runTier = string(runner.TierOps)
+	}
+	customAllow := c.Run.CustomAllow
+	if customAllow == nil {
+		customAllow = []string{}
+	}
+	customDeny := c.Run.CustomDeny
+	if customDeny == nil {
+		customDeny = []string{}
+	}
 	return settingsResponse{
 		PublicURL:       c.PublicURL,
 		OAuth:           oauthEnabled,
@@ -69,6 +90,11 @@ func (u *UI) settingsResponse(c config.Config) settingsResponse {
 		Token:           c.Token,
 		ClientTokens:    clientTokens,
 		RunEnabled:      c.Run.Enabled,
+		RunTier:         runTier,
+		RunCustomAllow:  customAllow,
+		RunCustomDeny:   customDeny,
+		RunTierLocked:   u.runTierLocked,
+		RunOverridden:   u.runOverriddenAllowlist,
 		AllowSensitive:  c.AllowSensitive,
 		AllowDownload:   c.AllowDownload,
 		DisableTools:    disabled,
@@ -174,6 +200,37 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		in.ClientTokens = &norm
 	}
+	if in.RunTier != nil {
+		v := strings.TrimSpace(*in.RunTier)
+		if v == "" {
+			norm := string(runner.TierOps)
+			in.RunTier = &norm
+		} else {
+			t, err := runner.ParseTier(v)
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			norm := string(t)
+			in.RunTier = &norm
+		}
+	}
+	if in.RunCustomAllow != nil {
+		norm, err := normalizeCustomRules(*in.RunCustomAllow, "customAllow")
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		in.RunCustomAllow = &norm
+	}
+	if in.RunCustomDeny != nil {
+		norm, err := normalizeCustomRules(*in.RunCustomDeny, "customDeny")
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		in.RunCustomDeny = &norm
+	}
 	if in.DisableTools != nil {
 		var flat []string
 		for _, entry := range *in.DisableTools {
@@ -220,6 +277,15 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		if in.RunEnabled != nil {
 			c.Run.Enabled = *in.RunEnabled
 		}
+		if in.RunTier != nil {
+			c.Run.Tier = *in.RunTier
+		}
+		if in.RunCustomAllow != nil {
+			c.Run.CustomAllow = *in.RunCustomAllow
+		}
+		if in.RunCustomDeny != nil {
+			c.Run.CustomDeny = *in.RunCustomDeny
+		}
 		if in.AllowSensitive != nil {
 			c.AllowSensitive = *in.AllowSensitive
 			v := *in.AllowSensitive
@@ -253,6 +319,25 @@ func splitCSV(s string) []string {
 		}
 	}
 	return out
+}
+
+func normalizeCustomRules(rules []string, label string) ([]string, error) {
+	seen := make(map[string]bool, len(rules))
+	norm := make([]string, 0, len(rules))
+	for _, r := range rules {
+		v := strings.TrimSpace(r)
+		if v == "" {
+			continue
+		}
+		if err := runner.ValidateCustomRule(v); err != nil {
+			return nil, errStr(label + ": " + err.Error())
+		}
+		if !seen[v] {
+			seen[v] = true
+			norm = append(norm, v)
+		}
+	}
+	return norm, nil
 }
 
 // validateAddr checks "host:port" (host optional). The port must be numeric

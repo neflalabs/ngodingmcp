@@ -50,6 +50,9 @@ type UI struct {
 	// restarter schedules a systemd self-restart when set.
 	restarter func() (string, error)
 
+	runTierLocked          bool
+	runOverriddenAllowlist bool
+
 	// uploadMax caps each uploaded file; logger receives upload activity.
 	uploadMax int64
 	logger    *slog.Logger
@@ -98,6 +101,13 @@ func (u *UI) SetLogBuffer(b *logbuf.Buffer) { u.logBuf = b }
 
 // SetRestarter attaches the callback used by POST /api/restart.
 func (u *UI) SetRestarter(fn func() (string, error)) { u.restarter = fn }
+
+// SetRunLockStatus records whether the command tier is locked by flag/env or
+// overridden by a legacy --run-allow / --run-allow-exact allowlist.
+func (u *UI) SetRunLockStatus(tierLocked, overriddenByAllowlist bool) {
+	u.runTierLocked = tierLocked
+	u.runOverriddenAllowlist = overriddenByAllowlist
+}
 
 type cachedAsset struct {
 	body        []byte

@@ -72,6 +72,13 @@ type Options struct {
 	// only schedule the restart and return the message for the result. When
 	// nil, RestartCommand fails with ErrRestartUnavailable.
 	Restart func() (string, error)
+	// Tier selects the cumulative built-in tier (read, build, ops). When empty,
+	// legacy allowlist-only mode is used without tier flag restrictions.
+	Tier Tier
+	// CustomAllow holds extra custom rules (exact, prefix, or trailing '*').
+	CustomAllow []string
+	// CustomDeny holds hard-block rules evaluated before CustomAllow and Tier.
+	CustomDeny []string
 }
 
 // Result describes one finished command.
@@ -91,6 +98,9 @@ type Runner struct {
 	prefixLabels []string
 	exact        [][]string
 	exactLabels  []string
+	tier         Tier
+	customAllow  []string
+	customDeny   []string
 	timeout      time.Duration
 	maxOutput    int
 	restart      func() (string, error)
@@ -107,15 +117,45 @@ func New(opts Options) (*Runner, error) {
 		maxOutput = DefaultMaxOutputBytes
 	}
 
-	prefix, prefixLabels, err := parseEntries(opts.Allowlist, "allowlist")
+	var tier Tier
+	if opts.Tier != "" {
+		parsed, err := ParseTier(string(opts.Tier))
+		if err != nil {
+			return nil, fmt.Errorf("runner: %w", err)
+		}
+		tier = parsed
+	}
+
+	allowlist := opts.Allowlist
+	exactAllowlist := opts.ExactAllowlist
+	if tier != "" && len(allowlist) == 0 && len(exactAllowlist) == 0 {
+		allowlist, exactAllowlist = PolicyForTier(tier)
+	}
+
+	var customAllow []string
+	for _, rule := range opts.CustomAllow {
+		if err := ValidateCustomRule(rule); err != nil {
+			return nil, fmt.Errorf("runner: customAllow: %w", err)
+		}
+		customAllow = append(customAllow, strings.TrimSpace(rule))
+	}
+	var customDeny []string
+	for _, rule := range opts.CustomDeny {
+		if err := ValidateCustomRule(rule); err != nil {
+			return nil, fmt.Errorf("runner: customDeny: %w", err)
+		}
+		customDeny = append(customDeny, strings.TrimSpace(rule))
+	}
+
+	prefix, prefixLabels, err := parseEntries(allowlist, "allowlist")
 	if err != nil {
 		return nil, err
 	}
-	exact, exactLabels, err := parseEntries(opts.ExactAllowlist, "exact allowlist")
+	exact, exactLabels, err := parseEntries(exactAllowlist, "exact allowlist")
 	if err != nil {
 		return nil, err
 	}
-	if len(prefix) == 0 && len(exact) == 0 {
+	if len(prefix) == 0 && len(exact) == 0 && len(customAllow) == 0 {
 		return nil, errors.New("runner: allowlist is empty (add at least one prefix or exact command)")
 	}
 
@@ -124,6 +164,9 @@ func New(opts Options) (*Runner, error) {
 		prefixLabels: prefixLabels,
 		exact:        exact,
 		exactLabels:  exactLabels,
+		tier:         tier,
+		customAllow:  customAllow,
+		customDeny:   customDeny,
 		timeout:      timeout,
 		maxOutput:    maxOutput,
 		restart:      opts.Restart,
@@ -180,6 +223,9 @@ func (r *Runner) ExactAllowlist() []string {
 
 // Timeout returns the maximum execution time for one command.
 func (r *Runner) Timeout() time.Duration { return r.timeout }
+
+// Tier returns the configured command tier, or empty string in legacy mode.
+func (r *Runner) Tier() Tier { return r.tier }
 
 // Run executes argv if it matches the allowlist.
 func (r *Runner) Run(ctx context.Context, argv []string) (Result, error) {
@@ -285,8 +331,30 @@ func (r *Runner) Check(argv []string) error {
 	if err := r.checkOutsidePaths(argv); err != nil {
 		return err
 	}
+	cmdStr := FormatArgv(argv)
+	// Evaluation order: customDeny -> customAllow -> tier flag guards -> allowlist.
+	for _, rule := range r.customDeny {
+		if MatchCustomRule(argv, rule) {
+			return fmt.Errorf("%w: blocked: %q matched customDeny rule %q", ErrNotAllowed, cmdStr, rule)
+		}
+	}
+	for _, rule := range r.customAllow {
+		if MatchCustomRule(argv, rule) {
+			return nil
+		}
+	}
+	if r.tier != "" {
+		if err := checkTierFlags(r.tier, argv); err != nil {
+			return err
+		}
+	}
 	if !r.allowed(argv) {
-		return fmt.Errorf("%w: %s", ErrNotAllowed, FormatArgv(argv))
+		if r.tier != "" {
+			if req, ok := requiredTierFor(argv); ok {
+				return fmt.Errorf("%w: blocked: %q requires tier %q (active: %q)", ErrNotAllowed, cmdStr, req, r.tier)
+			}
+		}
+		return fmt.Errorf("%w: %s", ErrNotAllowed, cmdStr)
 	}
 	return nil
 }

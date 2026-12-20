@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -182,4 +183,211 @@ func contains(list []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func TestParseTier(t *testing.T) {
+	cases := []struct {
+		in   string
+		want Tier
+		ok   bool
+	}{
+		{"read", TierRead, true},
+		{"READ", TierRead, true},
+		{" Build ", TierBuild, true},
+		{"ops", TierOps, true},
+		{"", "", false},
+		{"admin", "", false},
+	}
+	for _, tc := range cases {
+		got, err := ParseTier(tc.in)
+		if tc.ok {
+			if err != nil || got != tc.want {
+				t.Errorf("ParseTier(%q) = (%q, %v), want (%q, nil)", tc.in, got, err, tc.want)
+			}
+		} else if err == nil {
+			t.Errorf("ParseTier(%q) = (%q, nil), want error", tc.in, got)
+		}
+	}
+}
+
+func TestPolicyForTierCumulativeAndIsolated(t *testing.T) {
+	readP, readE := PolicyForTier(TierRead)
+	buildP, buildE := PolicyForTier(TierBuild)
+	opsP, opsE := PolicyForTier(TierOps)
+
+	for _, p := range readP {
+		if !contains(buildP, p) || !contains(opsP, p) {
+			t.Errorf("tier prefix %q not cumulative", p)
+		}
+	}
+	for _, e := range readE {
+		if !contains(buildE, e) || !contains(opsE, e) {
+			t.Errorf("tier exact %q not cumulative", e)
+		}
+	}
+	for _, p := range buildP {
+		if !contains(opsP, p) {
+			t.Errorf("build prefix %q missing from ops", p)
+		}
+	}
+	for _, e := range buildE {
+		if !contains(opsE, e) {
+			t.Errorf("build exact %q missing from ops", e)
+		}
+	}
+	if AllowProcessControl(TierRead) || AllowProcessControl(TierBuild) || !AllowProcessControl(TierOps) {
+		t.Error("AllowProcessControl must be true only for TierOps")
+	}
+
+	readP[0] = "tampered"
+	againP, _ := PolicyForTier(TierRead)
+	if againP[0] == "tampered" {
+		t.Error("PolicyForTier returned a shared slice")
+	}
+}
+
+func TestValidateCustomRule(t *testing.T) {
+	valid := []string{
+		"make lint",
+		"pnpm run db:*",
+		"docker compose down",
+		"go run ./cmd/seed*",
+	}
+	for _, rule := range valid {
+		if err := ValidateCustomRule(rule); err != nil {
+			t.Errorf("ValidateCustomRule(%q) = %v, want nil", rule, err)
+		}
+	}
+
+	invalid := []string{
+		"",
+		"   ",
+		"*",
+		"   *   ",
+		"* down",
+		"pnpm * build",
+		"pnpm * *",
+		"make lint; rm -rf /",
+		"make lint && whoami",
+		"make lint || true",
+		"make lint | cat",
+		"echo `id`",
+		"echo $(id)",
+	}
+	for _, rule := range invalid {
+		if err := ValidateCustomRule(rule); err == nil {
+			t.Errorf("ValidateCustomRule(%q) = nil, want error", rule)
+		}
+	}
+}
+
+func TestTierGuardsAndCustomRulePrecedence(t *testing.T) {
+	root := t.TempDir()
+
+	// Read tier: allow audit, block write flags and build/ops commands.
+	rRead, err := New(Options{Root: root, Tier: TierRead})
+	if err != nil {
+		t.Fatalf("New(read): %v", err)
+	}
+	if err := rRead.Check([]string{"git", "status"}); err != nil {
+		t.Errorf("read should allow git status: %v", err)
+	}
+	for _, argv := range [][]string{
+		{"gofmt", "-w", "."},
+		{"gofmt", "-lw", "."},
+		{"gofmt", "--write", "."},
+		{"go", "vet", "-fix", "./..."},
+		{"go", "build", "."},
+		{"docker", "compose", "up"},
+	} {
+		err := rRead.Check(argv)
+		if !errors.Is(err, ErrNotAllowed) || !strings.Contains(err.Error(), "requires tier") {
+			t.Errorf("read Check(%v) = %v, want ErrNotAllowed with 'requires tier'", argv, err)
+		}
+	}
+
+	// Build tier: allow build/test/node script, block node eval/preload flags and ops commands.
+	rBuild, err := New(Options{
+		Root:        root,
+		Tier:        TierBuild,
+		CustomAllow: []string{"pnpm run db:*", "make lint"},
+		CustomDeny:  []string{"docker compose down", "pnpm run db:reset"},
+	})
+	if err != nil {
+		t.Fatalf("New(build): %v", err)
+	}
+	for _, argv := range [][]string{
+		{"go", "build", "."},
+		{"node", "script.js"},
+		{"node", "--check", "script.js"},
+		{"pnpm", "run", "db:migrate"},
+		{"make", "lint"},
+	} {
+		if err := rBuild.Check(argv); err != nil {
+			t.Errorf("build Check(%v) = %v, want nil", argv, err)
+		}
+	}
+	for _, argv := range [][]string{
+		{"node", "-e", "console.log(1)"},
+		{"node", "--eval=1"},
+		{"node", "-p", "1+1"},
+		{"node", "--print", "1"},
+		{"node", "-pe", "1+1"},
+		{"node", "-re", "./preload.js"},
+		{"node", "-r", "./preload.js", "script.js"},
+		{"node", "--require=./preload.js", "script.js"},
+		{"node", "--import=./loader.js", "script.js"},
+	} {
+		err := rBuild.Check(argv)
+		if !errors.Is(err, ErrNotAllowed) || !strings.Contains(err.Error(), `requires tier "ops"`) {
+			t.Errorf("build Check(%v) = %v, want ErrNotAllowed requiring ops", argv, err)
+		}
+	}
+	// customDeny must beat customAllow.
+	if err := rBuild.Check([]string{"pnpm", "run", "db:reset"}); !errors.Is(err, ErrNotAllowed) || !strings.Contains(err.Error(), "matched customDeny rule") {
+		t.Errorf("customDeny should override customAllow, got: %v", err)
+	}
+
+	// Ops tier: allow node -e and docker compose up, but customDeny still blocks.
+	rOps, err := New(Options{
+		Root:       root,
+		Tier:       TierOps,
+		CustomDeny: []string{"docker compose down"},
+	})
+	if err != nil {
+		t.Fatalf("New(ops): %v", err)
+	}
+	for _, argv := range [][]string{
+		{"node", "-e", "console.log(1)"},
+		{"docker", "compose", "up", "-d"},
+	} {
+		if err := rOps.Check(argv); err != nil {
+			t.Errorf("ops Check(%v) = %v, want nil", argv, err)
+		}
+	}
+	err = rOps.Check([]string{"docker", "compose", "down"})
+	if !errors.Is(err, ErrNotAllowed) || !strings.Contains(err.Error(), `matched customDeny rule "docker compose down"`) {
+		t.Errorf("ops Check(docker compose down) = %v, want customDeny error", err)
+	}
+}
+
+func TestMatchCustomRuleBoundaries(t *testing.T) {
+	cases := []struct {
+		argv    []string
+		pattern string
+		want    bool
+	}{
+		{[]string{"pnpm", "run", "db:migrate"}, "pnpm run db:*", true},
+		{[]string{"pnpm", "run", "db:seed", "--dry"}, "pnpm run db:*", true},
+		{[]string{"pnpm", "run", "dbx"}, "pnpm run db:*", false},
+		{[]string{"make", "lint"}, "make *", true},
+		{[]string{"makefile-tool"}, "make*", false},
+		{[]string{"make", "lint"}, "make*", true},
+		{[]string{"make", "taskdev-sync"}, "make taskdev-*", true},
+	}
+	for _, tc := range cases {
+		if got := MatchCustomRule(tc.argv, tc.pattern); got != tc.want {
+			t.Errorf("MatchCustomRule(%v, %q) = %v, want %v", tc.argv, tc.pattern, got, tc.want)
+		}
+	}
 }
