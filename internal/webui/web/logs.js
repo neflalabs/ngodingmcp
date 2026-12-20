@@ -92,6 +92,28 @@ function addEntry(entry) {
   return true;
 }
 
+function formatDuration(raw) {
+  const ns = Number(raw);
+  if (!Number.isFinite(ns) || ns < 0) return String(raw);
+  if (ns === 0) return "0 ms";
+  const ms = ns / 1e6;
+  if (ms >= 1000) return `${(ms / 1000).toFixed(2)} s`;
+  if (ms >= 1) return `${ms % 1 === 0 ? ms.toFixed(0) : ms.toFixed(1)} ms`;
+  return `${Math.round(ns / 1e3)} µs`;
+}
+
+function shortUserAgent(uaFull) {
+  const s = String(uaFull || "");
+  if (/Edg\//i.test(s)) return "Edge";
+  if (/OPR\/|Opera/i.test(s)) return "Opera";
+  if (/Chrome\/|CriOS\//i.test(s)) return "Chrome";
+  if (/Firefox\/|FxiOS\//i.test(s)) return "Firefox";
+  if (/Safari\//i.test(s)) return "Safari";
+  if (/curl\//i.test(s)) return "curl";
+  if (/Go-http-client/i.test(s)) return "Go";
+  return s.split(/\s+/)[0].slice(0, 24);
+}
+
 function createBadge(text, className) {
   const span = document.createElement("span");
   span.className = className;
@@ -120,7 +142,11 @@ function buildRow(entry) {
 
   const msgEl = document.createElement("span");
   msgEl.className = "log-msg";
-  msgEl.textContent = entry.msg || "";
+  if (cat === "http" && attrs && (attrs.method || attrs.path)) {
+    msgEl.textContent = [attrs.method, attrs.path].filter(Boolean).join(" ");
+  } else {
+    msgEl.textContent = entry.msg || "";
+  }
 
   main.append(timeEl, catEl, msgEl);
 
@@ -133,7 +159,7 @@ function buildRow(entry) {
   }
   if (attrs && attrs.ua) {
     const uaFull = String(attrs.ua);
-    const uaShort = uaFull.split(/\s+/)[0].slice(0, 24);
+    const uaShort = shortUserAgent(uaFull);
     const uaBadge = createBadge(uaShort, "log-pill");
     uaBadge.title = uaFull;
     meta.append(uaBadge);
@@ -144,7 +170,9 @@ function buildRow(entry) {
     meta.append(createBadge(String(attrs.status), `log-pill ${cls}`));
   }
   if (attrs && attrs.duration != null) {
-    meta.append(createBadge(String(attrs.duration), "log-pill"));
+    const durBadge = createBadge(formatDuration(attrs.duration), "log-pill");
+    durBadge.title = `${attrs.duration} ns`;
+    meta.append(durBadge);
   }
   if (attrs && (attrs.content_tokens != null || attrs.structured_tokens != null)) {
     const ct = Number(attrs.content_tokens) || 0;

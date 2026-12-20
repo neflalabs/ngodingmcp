@@ -81,6 +81,7 @@ height: calc(100dvh - 46px);
   opacity: 0;
   pointer-events: none;
 }
+.sidebar-resizer { display: none; }
 
 /* Larger touch targets for mobile */
 .toolbar button { min-height: 36px; font-size: 12px; }

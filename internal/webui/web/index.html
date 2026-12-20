@@ -64,6 +64,7 @@
       <ul id="procList" class="proc-list"></ul>
     </section>
   </aside>
+  <div id="sidebarResizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize sidebar (double-click to reset)"></div>
 
   <section class="editor-pane">
     <div id="tabBar" class="tab-bar hidden" role="tablist"></div>
@@ -95,6 +96,10 @@
         <textarea id="editor" spellcheck="false" placeholder="Select a file on the left to start editing…" disabled></textarea>
       </div>
       <div id="mdPreview" class="md-preview hidden" aria-label="Markdown preview"></div>
+      <div id="imagePreview" class="image-preview hidden" aria-label="Image preview">
+        <img id="imagePreviewImg" alt="" />
+        <div id="imagePreviewMeta" class="image-preview-meta"></div>
+      </div>
     </div>
     <div id="syntaxBanner" class="syntax-banner hidden"></div>
     <footer class="statusbar">

@@ -500,6 +500,7 @@ func (u *UI) filesAPI() http.Handler {
 	mux.HandleFunc("GET /info", u.handleInfo)
 	mux.HandleFunc("GET /tree", u.handleTree)
 	mux.HandleFunc("GET /file", u.handleGetFile)
+	mux.HandleFunc("GET /raw", u.handleGetRawFile)
 	mux.HandleFunc("PUT /file", u.handlePutFile)
 	mux.HandleFunc("DELETE /file", u.handleDelete)
 	mux.HandleFunc("POST /mkdir", u.handleMkdir)

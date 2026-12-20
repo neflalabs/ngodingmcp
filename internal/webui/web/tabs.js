@@ -17,6 +17,51 @@ import { isMarkdownPath, renderMarkdown } from "./markdown.js";
 import { updateHighlight, syncHighlightScroll } from "./highlight.js";
 import { uiConfirm } from "./dialog.js";
 
+const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|svg|ico|bmp|avif)$/i;
+function isImagePath(path) {
+  return !!path && IMAGE_EXT_RE.test(path);
+}
+
+function syncImageView() {
+  const imgBox = $("imagePreview");
+  const imgEl = $("imagePreviewImg");
+  const metaEl = $("imagePreviewMeta");
+  const stack = $("editorStack");
+  const previewEl = $("mdPreview");
+  const toggle = $("mdModeToggle");
+  if (!imgBox || !imgEl) return false;
+
+  const isImg = isImagePath(state.currentPath);
+  if (!isImg) {
+    imgBox.classList.add("hidden");
+    imgEl.removeAttribute("src");
+    if (metaEl) metaEl.textContent = "";
+    return false;
+  }
+
+  if (toggle) toggle.classList.add("hidden");
+  if (previewEl) previewEl.classList.add("hidden");
+  if (stack) stack.classList.add("hidden");
+  editor.classList.add("hidden");
+  lineNumbers.classList.add("hidden");
+  imgBox.classList.remove("hidden");
+
+  const src = "/api/raw?path=" + encodeURIComponent(state.currentPath);
+  if (imgEl.getAttribute("data-path") !== state.currentPath) {
+    imgEl.setAttribute("data-path", state.currentPath);
+    imgEl.alt = state.currentPath;
+    if (metaEl) metaEl.textContent = state.currentPath;
+    imgEl.onload = () => {
+      if (metaEl) metaEl.textContent = `${state.currentPath} · ${imgEl.naturalWidth}×${imgEl.naturalHeight}`;
+    };
+    imgEl.onerror = () => {
+      if (metaEl) metaEl.textContent = `Failed to load image: ${state.currentPath}`;
+    };
+    imgEl.src = src;
+  }
+  return true;
+}
+
 export const openTabs = [];
 let applyingTab = false;
 
@@ -97,16 +142,19 @@ export function setMarkdownPreview(preview) {
 
 export function updateUI() {
   const hasFile = !!state.currentPath;
-  $("btnSave").disabled = !hasFile || !state.dirty;
+  const isImg = isImagePath(state.currentPath);
+  $("btnSave").disabled = !hasFile || isImg || !state.dirty;
   $("btnRename").disabled = !hasFile;
   $("btnDelete").disabled = !hasFile;
-  $("btnCheckSyntax").disabled = !hasFile;
-  syncMarkdownView();
+  $("btnCheckSyntax").disabled = !hasFile || isImg;
+  if (!syncImageView()) {
+    syncMarkdownView();
+  }
   const actions = document.querySelector(".editor-actions");
   if (actions) actions.classList.toggle("hidden", !hasFile);
-  $("tokenEstimate").classList.toggle("hidden", !hasFile);
-  $("cursor").classList.toggle("hidden", !hasFile);
-  editor.disabled = !hasFile;
+  $("tokenEstimate").classList.toggle("hidden", !hasFile || isImg);
+  $("cursor").classList.toggle("hidden", !hasFile || isImg);
+  editor.disabled = !hasFile || isImg;
   $("currentPath").textContent = state.currentPath || "no file selected";
   const badge = $("saveState");
   const showBadge = hasFile && state.dirty;

@@ -233,7 +233,29 @@ export function countLinesFast(text) {
 // --- Sidebar --------------------------------------------------------------
 
 const SIDEBAR_KEY = "ngodingmcp.sidebarCollapsed";
+const SIDEBAR_WIDTH_KEY = "ngodingmcp.sidebarWidth";
+const SIDEBAR_DEFAULT_WIDTH = 300;
+const SIDEBAR_MIN_WIDTH = 180;
+const SIDEBAR_MAX_WIDTH = 520;
 const mobileMedia = window.matchMedia ? window.matchMedia("(max-width: 720px)") : null;
+
+function clampSidebarWidth(width) {
+  const maxWidth = Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.floor(window.innerWidth * 0.55)));
+  return Math.max(SIDEBAR_MIN_WIDTH, Math.min(maxWidth, Math.round(width)));
+}
+
+export function setSidebarWidth(width, remember = true) {
+  const clamped = clampSidebarWidth(width);
+  $("layout").style.setProperty("--sidebar-width", `${clamped}px`);
+  if (remember) {
+    try {
+      localStorage.setItem(SIDEBAR_WIDTH_KEY, String(clamped));
+    } catch (_) {
+      /* storage blocked */
+    }
+  }
+  return clamped;
+}
 
 export function isMobileViewport() {
   return mobileMedia ? mobileMedia.matches : window.innerWidth <= 720;
@@ -270,7 +292,45 @@ export function initSidebar() {
   }
   // Apply without the slide animation on page load.
   $("layout").style.transition = "none";
+  try {
+    const savedWidth = Number(localStorage.getItem(SIDEBAR_WIDTH_KEY));
+    if (Number.isFinite(savedWidth) && savedWidth > 0) {
+      setSidebarWidth(savedWidth, false);
+    }
+  } catch (_) {
+    /* storage blocked */
+  }
   setSidebarCollapsed(collapsed, false);
+  const resizer = $("sidebarResizer");
+  if (resizer) {
+    let activePointerId = null;
+    resizer.addEventListener("pointerdown", (ev) => {
+      if (isMobileViewport() || $("layout").classList.contains("sidebar-collapsed")) return;
+      activePointerId = ev.pointerId;
+      resizer.setPointerCapture(ev.pointerId);
+      $("layout").classList.add("sidebar-resizing");
+      ev.preventDefault();
+    });
+    resizer.addEventListener("pointermove", (ev) => {
+      if (activePointerId !== ev.pointerId) return;
+      const rect = $("layout").getBoundingClientRect();
+      setSidebarWidth(ev.clientX - rect.left, false);
+    });
+    const endResize = (ev) => {
+      if (activePointerId !== ev.pointerId) return;
+      activePointerId = null;
+      $("layout").classList.remove("sidebar-resizing");
+      const current = parseInt($("layout").style.getPropertyValue("--sidebar-width"), 10);
+      if (Number.isFinite(current)) {
+        setSidebarWidth(current, true);
+      }
+    };
+    resizer.addEventListener("pointerup", endResize);
+    resizer.addEventListener("pointercancel", endResize);
+    resizer.addEventListener("dblclick", () => {
+      setSidebarWidth(SIDEBAR_DEFAULT_WIDTH, true);
+    });
+  }
   requestAnimationFrame(() => {
     $("layout").style.transition = "";
   });

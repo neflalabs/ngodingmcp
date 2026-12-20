@@ -18,6 +18,11 @@ import {
 import { isMarkdownPath } from "./markdown.js";
 import { updateHighlight, syncHighlightScroll } from "./highlight.js";
 
+const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|svg|ico|bmp|avif)$/i;
+export function isImagePath(path) {
+  return !!path && IMAGE_EXT_RE.test(path);
+}
+
 function refreshHighlight() {
   const codeEl = $("editorHighlightCode");
   if (codeEl) updateHighlight(editor, codeEl, state.currentPath);
@@ -118,6 +123,25 @@ export async function openFile(path, lineNum = null, options = {}) {
   const prevSelStart = editor.selectionStart;
   const prevSelEnd = editor.selectionEnd;
   try {
+    if (isImagePath(path)) {
+      const tab = ctx.ensureTab(path, {
+        content: "",
+        savedContent: "",
+        dirty: false,
+        externalConflict: false,
+        externalConflictMsg: "",
+        stale: false,
+        isImage: true,
+        statusText: "image preview",
+        totalLines: 0,
+        size: 0,
+      });
+      ctx.applyTabToEditor(tab, null);
+      if (isMobileViewport() && !preserveScroll) {
+        setSidebarCollapsed(true, false);
+      }
+      return;
+    }
     const data = await api("/file?path=" + encodeURIComponent(path));
     const tab = ctx.ensureTab(data.path, {
       content: data.content,

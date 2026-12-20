@@ -151,6 +151,23 @@ func (w *Workspace) resolve(rel string) (string, error) {
 	return full, nil
 }
 
+// ResolveFile validates rel and returns its absolute path and clean relative
+// path, refusing directories and sensitive/special files.
+func (w *Workspace) ResolveFile(rel string) (string, string, error) {
+	full, err := w.resolve(rel)
+	if err != nil {
+		return "", "", err
+	}
+	info, err := os.Stat(full)
+	if err != nil {
+		return "", "", err
+	}
+	if info.IsDir() {
+		return "", "", ErrIsDir
+	}
+	return full, w.relPath(full), nil
+}
+
 // writeTarget returns the real path a file write must land on. A symlink as
 // the final component has to be followed: renaming over it would replace the
 // link instead of updating the file it points at. resolve has already checked
