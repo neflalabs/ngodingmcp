@@ -132,7 +132,7 @@ func (g *Git) Add(ctx context.Context, o AddOptions) (AddResult, error) {
 	if err := g.requireRoot(ctx); err != nil {
 		return AddResult{}, err
 	}
-	out, err := g.git(ctx, "", append([]string{"ls-files", "-z", "--modified", "--deleted", "--others", "--exclude-standard", "--"}, scope...)...)
+	out, err := g.gitExact(ctx, append([]string{"ls-files", "-z", "--modified", "--deleted", "--others", "--exclude-standard", "--"}, scope...)...)
 	if err != nil {
 		return AddResult{}, err
 	}
@@ -217,7 +217,7 @@ func (g *Git) Commit(ctx context.Context, o CommitOptions) (CommitResult, error)
 	if err := g.requireRoot(ctx); err != nil {
 		return CommitResult{}, err
 	}
-	staged, err := g.git(ctx, "", "diff", "--cached", "--name-only", "-z", "--no-renames", "--no-ext-diff")
+	staged, err := g.gitExact(ctx, "diff", "--cached", "--name-only", "-z", "--no-renames", "--no-ext-diff")
 	if err != nil {
 		return CommitResult{}, err
 	}
@@ -237,7 +237,7 @@ func (g *Git) Commit(ctx context.Context, o CommitOptions) (CommitResult, error)
 	if len(blocked) > 0 && !g.ws.AllowSensitive() {
 		return CommitResult{}, fmt.Errorf("refusing to commit sensitive files: %s (unstage them with git_unstage)", strings.Join(blocked, ", "))
 	}
-	args := append(identity, "commit", "--quiet", "--no-verify", "--no-edit", "--cleanup=strip", "--file=-")
+	args := append(identity, "commit", "--quiet", "--no-verify", "--no-edit", "--cleanup=whitespace", "--file=-")
 	if _, err := g.git(ctx, msg+"\n", args...); err != nil {
 		if strings.Contains(err.Error(), "user.email") || strings.Contains(err.Error(), "Author identity unknown") {
 			return CommitResult{}, errors.New("git does not know who you are: set user.name and user.email in your git config, or pass author_name and author_email")
@@ -366,6 +366,13 @@ func (g *Git) git(ctx context.Context, stdin string, args ...string) (string, er
 	return out, err
 }
 
+// gitExact is like git, but refuses truncated stdout instead of appending a
+// notice. Use it when the output is parsed as a path list or other data.
+func (g *Git) gitExact(ctx context.Context, args ...string) (string, error) {
+	out, _, err := g.run(ctx, runOpts{exactOutput: true}, args...)
+	return out, err
+}
+
 // runOpts selects how one git command runs.
 type runOpts struct {
 	stdin string
@@ -374,6 +381,11 @@ type runOpts struct {
 	// only uses credential helpers and ssh settings from the user's global
 	// or system git config (see networkSetup).
 	network bool
+	// exactOutput makes stdout truncation an error instead of appending a
+	// notice. Commands whose output is parsed as data (path lists) must not
+	// act on a partial result: that could stage only some paths or miss a
+	// sensitive file in the commit guard.
+	exactOutput bool
 	// noGuard skips the repository-config guard. Only ever set for the
 	// guard's own probe command.
 	noGuard bool
@@ -453,6 +465,9 @@ func (g *Git) run(ctx context.Context, o runOpts, args ...string) (string, strin
 		// rejected refs there.
 		out := g.ws.ScrubPaths(ScrubCredentials(captured(stdout)))
 		return out, "", g.ws.SafeError(&scrubbedError{msg: ScrubCredentials(fmt.Sprintf("git %s: %s", name, msg)), err: err})
+	}
+	if o.exactOutput && stdout.Truncated() {
+		return "", "", fmt.Errorf("git %s output exceeded %d bytes; narrow the request and try again", firstCommand(args), gitutil.MaxOutputBytes)
 	}
 	if !o.network {
 		return captured(stdout), captured(stderr), nil

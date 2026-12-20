@@ -3,6 +3,7 @@ package gitwrite
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -208,6 +209,87 @@ func TestCommitRefusesStagedSensitiveFile(t *testing.T) {
 	}
 	if _, err := g.Commit(ctx, CommitOptions{Message: "ok"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCommitMessagePreservesHashLines(t *testing.T) {
+	g, root := newGit(t)
+	ctx := context.Background()
+	if _, err := g.Init(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "f.txt", "f\n")
+	if _, err := g.Add(ctx, AddOptions{All: true}); err != nil {
+		t.Fatal(err)
+	}
+	msg := "#42 fix crash\n\n# Details\nbody"
+	c, err := g.Commit(ctx, CommitOptions{Message: msg})
+	if err != nil {
+		t.Fatalf("commit message starting with # was rejected: %v", err)
+	}
+	if c.Subject != "#42 fix crash" {
+		t.Errorf("subject = %q, want %q", c.Subject, "#42 fix crash")
+	}
+	if body := gitOut(t, root, "log", "-1", "--pretty=%B"); !strings.Contains(body, "# Details") {
+		t.Errorf("hash-prefixed body line was stripped: %q", body)
+	}
+}
+
+// longPathFiles creates enough long-path untracked files that a NUL-separated
+// git path listing exceeds gitutil.MaxOutputBytes. It returns one path.
+func longPathFiles(t *testing.T, root string, n int) string {
+	t.Helper()
+	dir := strings.Join([]string{
+		strings.Repeat("d", 200),
+		strings.Repeat("e", 200),
+		strings.Repeat("f", 200),
+	}, "/")
+	first := ""
+	for i := 0; i < n; i++ {
+		rel := dir + "/" + strings.Repeat("a", 192) + fmt.Sprintf("%03d.txt", i)
+		if first == "" {
+			first = rel
+		}
+		write(t, root, rel, "x")
+	}
+	return first
+}
+
+func TestAddFailsWithoutPartialStagingWhenListingIsTruncated(t *testing.T) {
+	g, root := newGit(t)
+	ctx := context.Background()
+	if _, err := g.Init(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	longPathFiles(t, root, 340)
+	_, err := g.Add(ctx, AddOptions{All: true})
+	if err == nil || !strings.Contains(err.Error(), "exceeded") {
+		t.Fatalf("Add with oversized path list: err = %v, want truncation error", err)
+	}
+	if staged := gitOut(t, root, "diff", "--cached", "--name-only"); staged != "" {
+		t.Errorf("Add staged files despite truncation:\n%.200s", staged)
+	}
+}
+
+func TestCommitRefusesWhenStagedPathListExceedsOutputCap(t *testing.T) {
+	g, root := newGit(t)
+	ctx := context.Background()
+	if _, err := g.Init(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	longPathFiles(t, root, 340)
+	write(t, root, "zzz-secret.key", "SECRET\n")
+	// Stage outside the tool so the commit guard is what must catch it.
+	gitOut(t, root, "add", "-A")
+
+	_, err := g.Commit(ctx, CommitOptions{Message: "leak"})
+	if err == nil || !strings.Contains(err.Error(), "exceeded") {
+		t.Fatalf("Commit with oversized staged path list: err = %v, want refusal", err)
+	}
+	head := exec.Command("git", "rev-parse", "--verify", "--quiet", "HEAD")
+	head.Dir = root
+	if err := head.Run(); err == nil {
+		t.Fatal("Commit created a commit despite not being able to scan every staged path")
 	}
 }
 

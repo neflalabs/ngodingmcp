@@ -123,7 +123,7 @@ func (g *Git) Merge(ctx context.Context, o MergeOptions) (MergeResult, error) {
 }
 
 func (g *Git) conflictFiles(ctx context.Context) []string {
-	out, err := g.git(ctx, "", "diff", "-z", "--name-only", "--diff-filter=U")
+	out, err := g.gitExact(ctx, "diff", "-z", "--name-only", "--diff-filter=U")
 	if err != nil {
 		return nil
 	}

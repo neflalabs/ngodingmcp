@@ -162,7 +162,10 @@ saja tanpa menulis.
   menambahkan isi body commit.
 - Output git dibatasi 256 KiB **saat dibaca**, tidak ditampung seluruhnya di
   memory. Tool baca menandai `truncated: true`; tool tulis menambahkan baris
-  `[git output truncated]` kalau output terpotong.
+  `[git output truncated]` kalau output tampilan terpotong. Perintah yang
+  daftar path-nya dipakai sebagai data (`git_add`, `git_commit`) menolak dengan
+  error kalau daftar path melebihi batas, supaya tidak ada staging/commit
+  parsial atau file sensitif yang lolos dari pemeriksaan.
 
 Kalau workspace bukan repo git, tool membalas pesan penjelasan (arahkan ke
 `git_init`), bukan error. External diff, textconv, pager, dan fsmonitor dimatikan,
@@ -176,7 +179,8 @@ dikecualikan dari diff.
   (tidak ada opsi force). File sensitif seperti `.env` atau private key dilewati
   dan dilaporkan.
 - `git_unstage`: file di workspace tidak berubah.
-- `git_commit`: `message`, opsional `author_name` + `author_email`.
+- `git_commit`: `message`, opsional `author_name` + `author_email`; baris
+  berawalan `#` tetap menjadi bagian dari pesan commit.
 - `git_create_branch`: opsi `start` dan `switch`.
 - `git_switch_branch`.
 Batas aman:
