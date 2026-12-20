@@ -101,6 +101,7 @@ func (w *Workspace) Switch(ctx context.Context, s Settings, during func() error)
 		}
 	}
 	w.st.Store(&state{root: s.Root, maxRead: normalizeMaxRead(s.MaxRead), allowSensitive: s.AllowSensitive})
+	w.clearIndex()
 	if w.history.Load() != nil {
 		var buf *changehistory.Buffer
 		if histPath, err := changehistory.DefaultHistoryPath(s.Root); err == nil {

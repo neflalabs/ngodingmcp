@@ -24,8 +24,13 @@ type workspaceIndex struct {
 }
 
 type indexSnapshot struct {
-	files   []cachedFile
-	entries []Entry
+	files []cachedFile
+}
+
+func (w *Workspace) clearIndex() {
+	w.idx.mu.Lock()
+	w.idx.cache = nil
+	w.idx.mu.Unlock()
 }
 
 // getIndex rescans the workspace tree so additions, deletions and edits made
@@ -39,8 +44,12 @@ func (w *Workspace) getIndex() (*indexSnapshot, error) {
 
 	old := w.idx.cache
 	root := w.Root()
-	var entries []Entry
-	var rawFiles []string
+	type rawFile struct {
+		path      string
+		info      fs.FileInfo
+		isSymlink bool
+	}
+	var rawFiles []rawFile
 
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -55,77 +64,91 @@ func (w *Workspace) getIndex() (*indexSnapshot, error) {
 		if p == root {
 			return nil
 		}
-		if !d.IsDir() && !w.walkFileSafe(p, d) {
-			return nil
-		}
-		di, err := d.Info()
-		if err != nil {
-			return nil
-		}
-		rel := w.relPath(p)
-		entries = append(entries, Entry{
-			Name:  d.Name(),
-			Path:  rel,
-			IsDir: d.IsDir(),
-			Size:  di.Size(),
-		})
 		if d.IsDir() {
 			if d.Name() == ".git" {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		rawFiles = append(rawFiles, p)
+		if !w.walkFileSafe(p, d) {
+			return nil
+		}
+		di, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		rawFiles = append(rawFiles, rawFile{
+			path:      p,
+			info:      di,
+			isSymlink: d.Type()&fs.ModeSymlink != 0,
+		})
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 
+	maxRead := w.MaxRead()
 	type readRes struct {
 		ok bool
 		cf cachedFile
 	}
-	mapped := mapFiles(rawFiles, func(p string) readRes {
-		fi, err := os.Stat(p)
-		if err != nil || !fi.Mode().IsRegular() || fi.Size() > w.MaxRead() {
-			return readRes{}
+	// Separate cache hits from files that need reading or symlink statting so
+	// unchanged regular files incur zero extra map allocations or goroutine work.
+	files := make([]cachedFile, 0, len(rawFiles))
+	next := make(map[string]cachedFile, len(rawFiles))
+	var toLoad []string
+	for _, rf := range rawFiles {
+		fi := rf.info
+		if rf.isSymlink {
+			var statErr error
+			fi, statErr = os.Stat(rf.path)
+			if statErr != nil {
+				continue
+			}
 		}
-		if cf, ok := old[p]; ok && cf.size == fi.Size() && cf.modTime.Equal(fi.ModTime()) {
-			return readRes{ok: true, cf: cf}
+		if !fi.Mode().IsRegular() || fi.Size() > maxRead {
+			continue
 		}
-		data, fi, ok := w.readForBulk(p)
-		if !ok {
-			return readRes{}
+		if cf, ok := old[rf.path]; ok && cf.size == fi.Size() && cf.modTime.Equal(fi.ModTime()) {
+			files = append(files, cf)
+			next[cf.full] = cf
+			continue
 		}
-		rel := w.relPath(p)
-		ext := filepath.Ext(rel)
-		if ext == "" {
-			ext = "(no ext)"
-		}
-		return readRes{
-			ok: true,
-			cf: cachedFile{
-				rel:     rel,
-				full:    p,
-				ext:     ext,
-				size:    fi.Size(),
-				modTime: fi.ModTime(),
-				lines:   countLinesBytes(data),
-				data:    data,
-			},
-		}
-	})
-
-	files := make([]cachedFile, 0, len(mapped))
-	next := make(map[string]cachedFile, len(mapped))
-	for _, r := range mapped {
-		if r.ok {
-			files = append(files, r.cf)
-			next[r.cf.full] = r.cf
+		toLoad = append(toLoad, rf.path)
+	}
+	if len(toLoad) > 0 {
+		mapped := mapFiles(toLoad, func(p string) readRes {
+			data, fi, ok := w.readForBulk(p)
+			if !ok {
+				return readRes{}
+			}
+			rel := w.relPath(p)
+			ext := filepath.Ext(rel)
+			if ext == "" {
+				ext = "(no ext)"
+			}
+			return readRes{
+				ok: true,
+				cf: cachedFile{
+					rel:     rel,
+					full:    p,
+					ext:     ext,
+					size:    fi.Size(),
+					modTime: fi.ModTime(),
+					lines:   countLinesBytes(data),
+					data:    data,
+				},
+			}
+		})
+		for _, r := range mapped {
+			if r.ok {
+				files = append(files, r.cf)
+				next[r.cf.full] = r.cf
+			}
 		}
 	}
 
 	w.idx.cache = next
-	return &indexSnapshot{files: files, entries: entries}, nil
+	return &indexSnapshot{files: files}, nil
 }

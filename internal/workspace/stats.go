@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"bytes"
 	"io"
 	"os"
 	"path/filepath"
@@ -125,7 +124,7 @@ func (w *Workspace) Stats() (WorkspaceStats, error) {
 		if !ok {
 			return rec{}
 		}
-		lines := bytes.Count(data, []byte{'\n'})
+		lines := countLinesBytes(data)
 		if put != nil {
 			put()
 		}
@@ -207,13 +206,13 @@ func (w *Workspace) countOne(rel string) (TokenCount, error) {
 	totals := mapFiles(files, func(p string) rec {
 		// Sum sizes for all files (binary or not), count lines only for
 		// text within the read limit — mirror the original sequential semantics.
-		f, err := os.Open(p)
-		if err != nil {
+		// Stat before Open so a FIFO/named pipe cannot block the walk.
+		fi, err := os.Stat(p)
+		if err != nil || !fi.Mode().IsRegular() {
 			return rec{}
 		}
-		fi, err := f.Stat()
+		f, err := os.Open(p)
 		if err != nil {
-			_ = f.Close()
 			return rec{}
 		}
 		sz := fi.Size()
