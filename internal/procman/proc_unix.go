@@ -3,7 +3,10 @@
 package procman
 
 import (
+	"os"
 	"os/exec"
+	"strconv"
+	"strings"
 	"syscall"
 )
 
@@ -38,3 +41,21 @@ func (t *processTree) Kill() error {
 }
 
 func (t *processTree) Close() {}
+
+func pidAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	if err := syscall.Kill(pid, 0); err != nil {
+		return false
+	}
+	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return true
+	}
+	// Zombie processes still respond to kill(0) with nil; treat 'Z' as exited.
+	if i := strings.LastIndexByte(string(data), ')'); i >= 0 && i+2 < len(data) && data[i+2] == 'Z' {
+		return false
+	}
+	return true
+}
