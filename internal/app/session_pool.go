@@ -349,10 +349,10 @@ func (r *sessionRegistry) sweepIdle(ttl time.Duration) int {
 
 // poolEntry holds the isolated runtime state for one canonical workspace root.
 type poolEntry struct {
-	root     string
-	ws       *workspace.Workspace
-	runner   *runner.Runner
-	procs    *procman.Manager
+	root        string
+	ws          *workspace.Workspace
+	runner      *runner.Runner
+	procs       *procman.Manager
 	writeMu     sync.Mutex // serializes file mutations, download_file, and git writes
 	stopForward func()
 	lastUsed    time.Time

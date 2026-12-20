@@ -19,7 +19,7 @@ Saat aktif, policy memakai daftar **predefined di kode** (`internal/runner/polic
 | `go build` | `bun init -y` |
 | `go test` | `bun install` |
 | `go vet` | `bun install --frozen-lockfile` |
-| `gofmt -l` | `bun test` |
+| `gofmt` | `bun test` |
 | `staticcheck` | `bun run build` |
 | `node` | `bun run dev` |
 | `git status` | `npm init -y` |

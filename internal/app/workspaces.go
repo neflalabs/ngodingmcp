@@ -48,13 +48,13 @@ func (packageConfigStore) Update(fn func(*config.Config)) error {
 // config file (config.Config.Workspaces); settings left empty inherit the
 // global defaults the server was started with.
 type workspaceManager struct {
-	mu       sync.Mutex // serializes config writes and switches
-	store    configStore
-	ws       *workspace.Workspace
-	runner   *runner.Runner   // nil when run_command is off
-	procs    *procman.Manager // nil when run_command is off
-	defaults webui.WorkspaceDefaults
-	logger   *slog.Logger
+	mu           sync.Mutex // serializes config writes and switches
+	store        configStore
+	ws           *workspace.Workspace
+	runner       *runner.Runner   // nil when run_command is off
+	procs        *procman.Manager // nil when run_command is off
+	defaults     webui.WorkspaceDefaults
+	logger       *slog.Logger
 	sessions     *sessionRegistry
 	pool         *workspacePool
 	historyCache *changeHistoryCache

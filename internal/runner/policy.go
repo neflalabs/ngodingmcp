@@ -12,7 +12,7 @@ var (
 		"go build",
 		"go test",
 		"go vet",
-		"gofmt -l",
+		"gofmt",
 		"staticcheck",
 		"node",
 		"git status",

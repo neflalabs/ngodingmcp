@@ -245,12 +245,12 @@ func NewCore(cfg Config) (*Core, error) {
 	// Web UI switch cannot move an active MCP client to another root.
 
 	wsManager := &workspaceManager{
-		store:    packageConfigStore{},
-		ws:       ws,
-		runner:   cmdRunner,
-		procs:    procMgr,
-		defaults: webui.WorkspaceDefaults{AllowSensitive: cfg.AllowSensitive, MaxFileBytes: ws.MaxRead()},
-		logger:   logger,
+		store:        packageConfigStore{},
+		ws:           ws,
+		runner:       cmdRunner,
+		procs:        procMgr,
+		defaults:     webui.WorkspaceDefaults{AllowSensitive: cfg.AllowSensitive, MaxFileBytes: ws.MaxRead()},
+		logger:       logger,
 		sessions:     sessions,
 		pool:         pool,
 		historyCache: historyCache,

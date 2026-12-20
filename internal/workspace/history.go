@@ -58,22 +58,22 @@ func (w *Workspace) recordFileDiff(source, op, relPath, oldPath string, oldData,
 		diffOld = relPath
 		diffNew = relPath
 	}
-		res := changehistory.ComputeDiffWithMeta(diffOld, diffNew, oldData, newData)
-		// Skip recording no-op edits where nothing actually changed.
-		if op == "edit" && res.Diff == "" && !res.Truncated && !res.Binary {
-			return
-		}
-		h.Record(changehistory.Change{
-			Op:        op,
-			Source:    source,
-			Path:      relPath,
-			OldPath:   oldPath,
-			Added:     res.Added,
-			Removed:   res.Removed,
-			Diff:      res.Diff,
-			Binary:    res.Binary,
-		})
+	res := changehistory.ComputeDiffWithMeta(diffOld, diffNew, oldData, newData)
+	// Skip recording no-op edits where nothing actually changed.
+	if op == "edit" && res.Diff == "" && !res.Truncated && !res.Binary {
+		return
 	}
+	h.Record(changehistory.Change{
+		Op:      op,
+		Source:  source,
+		Path:    relPath,
+		OldPath: oldPath,
+		Added:   res.Added,
+		Removed: res.Removed,
+		Diff:    res.Diff,
+		Binary:  res.Binary,
+	})
+}
 func (w *Workspace) recordMetaChange(source, op, relPath, oldPath string) {
 	h := w.history.Load()
 	if h == nil {

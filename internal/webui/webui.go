@@ -37,9 +37,9 @@ const cookieMaxAge = 7 * 24 * 60 * 60 // seconds
 
 // UI bundles the handlers for the browser interface.
 type UI struct {
-	ws      *workspace.Workspace
-	auth    *auth.Authenticator
-	version string
+	ws            *workspace.Workspace
+	auth          *auth.Authenticator
+	version       string
 	procs         *procman.Manager
 	procsResolver func() *procman.Manager
 	logBuf        *logbuf.Buffer
