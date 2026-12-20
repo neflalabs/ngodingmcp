@@ -1,0 +1,197 @@
+/* Activity & Connection Logs Modal */
+.logs-btn {
+  position: relative;
+}
+.logs-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--success);
+  margin-left: 2px;
+  flex-shrink: 0;
+}
+.logs-status-dot.is-warn { background: var(--warning); }
+.logs-status-dot.is-error { background: var(--danger); }
+
+.logs-modal-content {
+  width: min(760px, calc(100vw - 32px));
+  max-width: 100%;
+  height: min(78dvh, 640px);
+}
+.logs-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-2);
+  min-width: 0;
+}
+.logs-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.logs-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  cursor: pointer;
+}
+.logs-chip.is-active {
+  background: var(--primary-bg);
+  border-color: var(--primary-border);
+  color: var(--accent);
+}
+.logs-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 260px;
+  justify-content: flex-end;
+}
+.logs-search {
+  min-width: 0;
+  max-width: 240px;
+  flex: 1 1 160px;
+  padding: 4px 8px;
+  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+}
+#btnLogsPause.is-active {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+.logs-list {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 8px 12px;
+  background: var(--log-bg);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.logs-empty {
+  color: var(--muted);
+  text-align: center;
+  padding: 28px 12px;
+  font-family: inherit;
+}
+.log-row {
+  border-bottom: 1px solid var(--border);
+  padding: 6px 4px;
+  min-width: 0;
+}
+.log-row:last-child { border-bottom: none; }
+.log-row-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.log-row.is-expandable .log-row-main { cursor: pointer; }
+.log-row.is-expandable .log-row-main:hover { background: rgba(255, 255, 255, 0.03); }
+.log-time {
+  color: var(--muted);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.log-cat {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.log-cat.cat-mcp { color: var(--accent); border-color: var(--primary-border); }
+.log-cat.cat-oauth { color: var(--warning); }
+.log-cat.cat-http { color: var(--accent-2); }
+.log-msg {
+  flex: 1 1 180px;
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.log-row.level-warn .log-msg { color: var(--warning); }
+.log-row.level-error .log-msg { color: var(--danger); }
+.log-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.log-pill {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-3);
+  color: var(--muted);
+}
+.log-pill.is-ok { color: var(--success); }
+.log-pill.is-warn { color: var(--warning); }
+.log-pill.is-err { color: var(--danger); }
+.log-detail {
+  display: none;
+  margin: 6px 0 2px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 11px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: hidden;
+}
+.log-row.is-expanded .log-detail { display: block; }
+
+@media (max-width: 900px) {
+  .logs-modal-content {
+    width: calc(100vw - 24px);
+    height: min(84dvh, 680px);
+  }
+  .logs-controls {
+    width: 100%;
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+  .logs-search {
+    max-width: none;
+    flex: 1 1 200px;
+  }
+}
+
+@media (max-width: 720px) {
+  .logs-modal-content {
+    width: 100%;
+    height: 88dvh;
+  }
+  .logs-controls {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .logs-search {
+    max-width: none;
+    width: 100%;
+    flex: 1 1 100%;
+    font-size: 16px;
+  }
+  .logs-list {
+    padding: 6px 8px;
+  }
+}

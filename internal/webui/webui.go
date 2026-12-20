@@ -166,6 +166,7 @@ func getStaticMeta() staticAssetMeta {
 
 		etags := make(map[string]string, len(names))
 		rawAssets := make(map[string][]byte)
+		var cssBundle bytes.Buffer
 		overall := sha256.New()
 		for _, name := range names {
 			data, err := fs.ReadFile(sub, name)
@@ -174,12 +175,23 @@ func getStaticMeta() staticAssetMeta {
 			}
 			sum := sha256.Sum256(data)
 			etags[name] = `"` + hex.EncodeToString(sum[:8]) + `"`
-			if strings.HasSuffix(name, ".js") || strings.HasSuffix(name, ".css") {
+			if strings.HasPrefix(name, "css/") && strings.HasSuffix(name, ".css") {
+				if cssBundle.Len() > 0 {
+					cssBundle.WriteByte('\n')
+				}
+				cssBundle.Write(data)
+			} else if strings.HasSuffix(name, ".js") || strings.HasSuffix(name, ".css") {
 				rawAssets[name] = data
 			}
 			_, _ = overall.Write([]byte(name))
 			_, _ = overall.Write([]byte{0})
 			_, _ = overall.Write(sum[:])
+		}
+		if cssBundle.Len() > 0 {
+			bundled := cssBundle.Bytes()
+			sum := sha256.Sum256(bundled)
+			etags["style.css"] = `"` + hex.EncodeToString(sum[:8]) + `"`
+			rawAssets["style.css"] = bundled
 		}
 		version := hex.EncodeToString(overall.Sum(nil)[:4])
 		assets := make(map[string]cachedAsset, len(rawAssets))

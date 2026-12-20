@@ -77,36 +77,66 @@ export async function loadStats() {
     const st = await api("/stats");
     if (seq !== statsLoadSeq || !$("statsModal").open) return;
     const num = (v) => Number(v) || 0;
+    const totalLines = num(st.totalLines);
+    const extEntries = Object.entries(st.byExtension || {}).sort(([extA, a], [extB, b]) => {
+      const lineDiff = num(b.lines) - num(a.lines);
+      if (lineDiff !== 0) return lineDiff;
+      const byteDiff = num(b.bytes) - num(a.bytes);
+      if (byteDiff !== 0) return byteDiff;
+      return extA.localeCompare(extB);
+    });
     let extRows = "";
-    for (const [ext, e] of Object.entries(st.byExtension || {})) {
-      extRows += `<tr><td>${escapeHtml(ext)}</td><td>${num(e.files)}</td><td>${num(e.lines)}</td><td>${num(e.bytes).toLocaleString()} B</td></tr>`;
+    for (const [ext, e] of extEntries) {
+      const lines = num(e.lines);
+      const pct = totalLines > 0 ? Math.min(100, (lines / totalLines) * 100) : 0;
+      extRows += `<tr>
+        <td class="stats-ext-cell">
+          <div class="stats-ext-row"><span>${escapeHtml(ext)}</span><span class="stats-pct">${pct.toFixed(1)}%</span></div>
+          <div class="stats-bar"><span style="width:${pct.toFixed(1)}%"></span></div>
+        </td>
+        <td class="num">${num(e.files).toLocaleString()}</td>
+        <td class="num">${lines.toLocaleString()}</td>
+        <td class="num">${formatBytes(num(e.bytes))}</td>
+      </tr>`;
     }
     let largestRows = "";
     for (const f of st.largestFiles || []) {
-      largestRows += `<tr><td>${escapeHtml(f.path)}</td><td>${num(f.lines)} lines</td></tr>`;
+      const path = String(f.path || "");
+      largestRows += `<tr>
+        <td><button type="button" class="stats-file-link" data-path="${escapeHtml(path)}" title="Open ${escapeHtml(path)}">${escapeHtml(path)}</button></td>
+        <td class="num">${num(f.lines).toLocaleString()} lines</td>
+      </tr>`;
     }
 
     body.innerHTML = `
       <div class="stats-grid">
-        <div class="stat-box"><div class="stat-val">${num(st.totalFiles)}</div><div class="stat-lbl">Files</div></div>
-        <div class="stat-box"><div class="stat-val">${num(st.totalLines).toLocaleString()}</div><div class="stat-lbl">Lines</div></div>
-        <div class="stat-box"><div class="stat-val">${Math.floor(num(st.totalBytes) / 1024).toLocaleString()} KB</div><div class="stat-lbl">Size</div></div>
+        <div class="stat-box"><div class="stat-val">${num(st.totalFiles).toLocaleString()}</div><div class="stat-lbl">Files</div></div>
+        <div class="stat-box"><div class="stat-val">${totalLines.toLocaleString()}</div><div class="stat-lbl">Lines</div></div>
+        <div class="stat-box"><div class="stat-val">${formatBytes(num(st.totalBytes))}</div><div class="stat-lbl">Size</div></div>
       </div>
       <div class="stats-section-title">Files By Extension</div>
       <div class="table-scroll">
       <table class="stats-table">
-        <thead><tr><th>Extension</th><th>Files</th><th>Lines</th><th>Bytes</th></tr></thead>
+        <thead><tr><th>Extension</th><th class="num">Files</th><th class="num">Lines</th><th class="num">Size</th></tr></thead>
         <tbody>${extRows}</tbody>
       </table>
       </div>
       <div class="stats-section-title">Largest Files</div>
       <div class="table-scroll">
       <table class="stats-table">
-        <thead><tr><th>Path</th><th>Lines</th></tr></thead>
+        <thead><tr><th>Path</th><th class="num">Lines</th></tr></thead>
         <tbody>${largestRows}</tbody>
       </table>
       </div>
     `;
+    for (const btn of body.querySelectorAll(".stats-file-link")) {
+      btn.addEventListener("click", () => {
+        const path = btn.dataset.path;
+        if (!path) return;
+        $("statsModal").close();
+        ctx.openFile(path);
+      });
+    }
   } catch (err) {
     if (seq !== statsLoadSeq) return;
     body.innerHTML = `<span class="err-text">Failed to load stats: ${escapeHtml(err.message)}</span>`;

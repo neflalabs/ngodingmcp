@@ -1,0 +1,253 @@
+/* --- Background processes ------------------------------------------------ */
+
+.proc-panel {
+  border-top: 1px solid var(--border);
+  margin-top: 8px;
+  padding-top: 8px;
+  max-height: 32%;
+  display: flex;
+  flex-direction: column;
+}
+
+.proc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 6px;
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+
+.proc-actions { display: flex; gap: 4px; }
+.proc-actions button { padding: 2px 7px; font-size: 12px; }
+
+.proc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+}
+
+.proc-item {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.proc-item { cursor: pointer; }
+.proc-item:hover { background: var(--bg-3); }
+.proc-item.active { background: var(--active-bg); }
+.proc-item:focus-visible { outline: 1px solid var(--focus-border); }
+.proc-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.proc-dot.running { background: var(--success); }
+.proc-dot.starting { background: var(--warning); }
+.proc-dot.exited { background: var(--danger); }
+.proc-dot.stopping { background: var(--warning); }
+
+.proc-meta { min-width: 0; }
+.proc-name { font-weight: 600; font-family: var(--mono); }
+.proc-sub {
+  color: var(--muted);
+  font-family: var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proc-stop {
+  padding: 2px 7px;
+  font-size: 11px;
+  color: var(--danger);
+  border-color: var(--danger-border);
+  background: transparent;
+}
+
+.proc-empty { color: var(--muted); font-size: 12px; padding: 4px 6px; }
+
+.proc-restart {
+  padding: 2px 7px;
+  font-size: 11px;
+  background: transparent;
+}
+
+.proc-remove {
+  padding: 2px 7px;
+  font-size: 11px;
+  color: var(--muted);
+  background: transparent;
+}
+
+.proc-remove[hidden] {
+  display: none;
+}
+
+/* Process logs viewer */
+.proc-logs-content {
+  width: min(960px, calc(100vw - 32px));
+  height: min(640px, 85vh);
+  height: min(640px, 85dvh);
+}
+.proc-logs-content .modal-header h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mono);
+}
+.proc-logs-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.proc-logs-bar button { padding: 3px 9px; font-size: 12px; }
+.proc-logs-meta {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  font-family: var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.proc-follow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+.proc-logs-output {
+  flex: 1;
+  margin: 0;
+  padding: 12px 18px;
+  overflow: auto;
+  background: var(--log-bg);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.proc-logs-output:empty::before { content: "no output yet"; color: var(--muted); }
+.log-line.stderr { color: var(--danger); }
+.log-line.note { color: var(--muted); font-style: italic; }
+
+/* Theme toggle */
+.theme-toggle { padding: 4px 9px; font-size: 14px; line-height: 1; }
+.login-theme { position: fixed; top: 14px; right: 14px; }
+
+/* Collapsible sidebar: the layout class is toggled by app.js and the state
+   is remembered in localStorage. */
+.sidebar-toggle { padding: 4px 9px; font-size: 15px; line-height: 1; }
+.layout { transition: grid-template-columns .18s ease; }
+.layout.sidebar-collapsed { grid-template-columns: 0 1fr; }
+.layout.sidebar-collapsed .sidebar { visibility: hidden; overflow: hidden; border-right: none; }
+
+/* Workspace selector */
+.ws-switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  padding: 4px 10px;
+  border-color: var(--border);
+}
+.ws-switch.hidden { display: none; }
+.ws-icon { width: 14px; height: 14px; color: var(--muted); flex-shrink: 0; }
+.ws-label { font-size: 11px; color: var(--muted); }
+.ws-name {
+  font-weight: 600;
+  color: var(--accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-name.unsaved { color: var(--muted); font-style: italic; font-weight: 400; }
+.ws-caret { width: 13px; height: 13px; color: var(--muted); transform: rotate(90deg); }
+.btn-hint { color: var(--muted); font-size: 11px; }
+.icon-only { padding: 5px 7px; }
+
+.ws-active { font-size: 12px; color: var(--muted); margin-bottom: 10px; word-break: break-all; }
+.ws-active code { font-family: var(--mono); color: var(--text); }
+.ws-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ws-list:empty::before { content: "no saved workspaces yet — add one below"; color: var(--muted); font-size: 12px; }
+.ws-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background: var(--bg-3);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.ws-item.active { border-color: var(--primary-border); background: var(--primary-bg); }
+.ws-item-main { flex: 1; min-width: 0; }
+.ws-item-name { font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.ws-item-path {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-item-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.ws-tag { font-size: 10px; font-weight: 500; border: 1px solid var(--border); border-radius: 99px; padding: 0 7px; color: var(--muted); }
+.ws-tag.on { color: var(--accent); border-color: var(--primary-border); }
+.ws-tag.warn { color: var(--danger); border-color: var(--danger-border); }
+.ws-item-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.ws-item-actions button { font-size: 12px; padding: 4px 8px; }
+.ws-warn {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  background: var(--banner-err-bg);
+  border: 1px solid var(--banner-err-border);
+  color: var(--banner-err-text);
+}
+.ws-warn.hidden, .ws-sessions.hidden, .ws-form button.hidden { display: none; }
+.ws-sessions {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.ws-sessions h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; }
+.ws-sessions-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ws-session-item { font-size: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ws-session-item code { font-size: 11px; }
+.ws-session-time { opacity: 0.7; }
+.ws-session-label { opacity: 0.85; }
+.ws-form { border-top: 1px solid var(--border); padding-top: 12px; }
+.ws-form h4 { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
+.ws-form-row { display: flex; gap: 10px; }
+.ws-form-row .form-group { flex: 1; min-width: 0; }
+.ws-form select {
+  font: inherit;
+  font-size: 13px;
+  padding: 7px 8px;
+  color: var(--text);
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  outline: none;
+}
+.ws-form select:focus { border-color: var(--focus-border); }

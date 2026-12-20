@@ -1,0 +1,134 @@
+/* Login */
+.login-body {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 20px max(12px, env(safe-area-inset-left)) 20px max(12px, env(safe-area-inset-right));
+  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+.consent-card { width: min(440px, calc(100vw - 40px)); }
+.login-card {
+  width: min(360px, calc(100vw - 40px));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 28px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--accent);
+  border-radius: 6px;
+  animation: loginCardIn 280ms ease-out;
+}
+.login-card:has(.error.visible) {
+  animation: loginShake 350ms ease-in-out;
+}
+.login-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.login-head .brand { font-size: 20px; }
+.login-head .theme-toggle { padding: 4px 7px; }
+.login-card input {
+  padding: 10px 12px;
+  font-family: var(--mono);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.login-card input.is-masked {
+  -webkit-text-security: disc;
+}
+.login-card button { padding: 9px; }
+.login-field { display: flex; flex-direction: column; gap: 6px; }
+.login-card label { font-size: 12px; color: var(--muted); }
+.login-input-wrap { position: relative; display: flex; align-items: center; }
+.login-input-wrap input { width: 100%; padding-right: 44px; }
+.login-toggle {
+  position: absolute;
+  right: 4px;
+  padding: 6px;
+  border: 0;
+  background: transparent;
+}
+.login-remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+}
+.login-remember input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+}
+.login-card button[type="submit"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: var(--accent);
+  color: #0b0d10;
+  border-color: var(--accent);
+  font-weight: 600;
+  border-radius: 6px;
+  transition: filter 150ms ease, transform 100ms ease;
+}
+.login-card button[type="submit"]:hover:not(:disabled) { filter: brightness(1.06); }
+.login-card button[type="submit"]:active:not(:disabled) { transform: scale(0.98); }
+.login-card button[type="submit"].busy::before {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: loginSpin 0.6s linear infinite;
+}
+.login-version { text-align: center; font-size: 10px; color: var(--muted); opacity: .8; }
+button.busy { cursor: progress; }
+@keyframes loginCardIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes loginShake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-6px); }
+  40%, 80% { transform: translateX(6px); }
+}
+@keyframes loginSpin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .login-card,
+  .login-card:has(.error.visible),
+  .login-card button[type="submit"].busy::before {
+    animation: none;
+  }
+  .login-card input,
+  .login-card button[type="submit"] {
+    transition: none;
+  }
+}
+.muted { color: var(--muted); margin: 0; font-size: 13px; }
+.muted strong { color: var(--text); }
+.error { display: none; color: var(--danger); font-size: 12px; margin: 0; }
+.error.visible { display: block; }
+
+/* OAuth consent */
+.consent-detail {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 8px 12px;
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font-size: 12px;
+}
+.consent-detail dt { color: var(--muted); margin: 0; }
+.consent-detail dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; word-break: break-word; }
+.consent-detail dd.wrap { color: var(--muted); }
+.consent-note { margin: 0; font-size: 11px; color: var(--muted); line-height: 1.5; }
+.consent-actions { display: flex; gap: 8px; }
+.consent-actions button { flex: 1; padding: 10px; }

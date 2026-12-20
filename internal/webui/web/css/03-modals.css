@@ -1,0 +1,166 @@
+/* Modals */
+.modal {
+  background: transparent;
+  border: none;
+  padding: 0;
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
+}
+.ui-dialog .modal-content { width: min(440px, 100%); margin: 0 auto; }
+.ui-dialog-message { margin: 0 0 12px; white-space: pre-wrap; line-height: 1.5; }
+.ui-dialog-input { width: 100%; padding: 7px 10px; font-family: var(--mono); }
+.modal::backdrop {
+  background: var(--backdrop);
+  backdrop-filter: blur(2px);
+}
+.modal-content {
+  width: min(580px, calc(100vw - 32px));
+  max-width: 100%;
+  max-height: 85vh;
+  max-height: 85dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text);
+  box-shadow: 0 25px 50px -12px var(--shadow);
+  overflow: hidden;
+}
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.modal-header h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.close-modal { padding: 4px 8px; font-size: 14px; }
+
+.modal-body {
+  padding: 18px;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  font-size: 13px;
+}
+.form-group {
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.form-group label {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.form-group input {
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 13px;
+}
+.password-input-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.password-input-row input {
+  flex: 1;
+  min-width: 0;
+}
+.password-input-row .icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  flex-shrink: 0;
+}
+.client-tokens-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.client-token-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+}
+.client-token-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+.client-token-label {
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.client-token-mask {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+.client-token-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.client-token-actions button {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+.client-token-add {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.client-token-add-actions {
+  display: flex;
+  gap: 6px;
+}
+.client-token-add-actions button {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+.checkbox-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent, #4f8ef7);
+}
+.form-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0 14px;
+}
+.restart-note { border-top: 1px solid var(--border); padding-top: 10px; }
+.modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+.modal-actions button {
+  flex: 1;
+  padding: 8px;
+}
