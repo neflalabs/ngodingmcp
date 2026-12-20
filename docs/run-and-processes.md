@@ -12,36 +12,13 @@ Tanpa `--allow-run` ada 42 tool. Dengan `--allow-run` jadi 49: 42 tool inti +
 
 ## Allowlist
 
-Saat aktif, policy memakai daftar **predefined di kode** (`internal/runner/policy.go`):
+Saat aktif, policy memakai **skema 2 lapis**: 3 tier kumulatif (`read`, `build`, `ops`) di `internal/runner/policy.go` ditambah aturan kustom `customAllow` / `customDeny` di `config.json`.
 
-| Prefix (argumen tambahan bebas) | Exact (harus sama persis) |
-|---|---|
-| `go build` | `bun init -y` |
-| `go test` | `bun install` |
-| `go vet` | `bun install --frozen-lockfile` |
-| `gofmt` | `bun test` |
-| `staticcheck` | `bun run build` |
-| `node` | `bun run dev` |
-| `git status` | `npm init -y` |
-| `git diff` | `npm install` |
-| `git log` | `npm ci` |
-| `make build` | `npm test` |
-| `make test` | `npm run build` |
-| `make check` | `npm run dev` |
-| `docker ps` | `pnpm install` |
-| `docker logs` | `pnpm install --frozen-lockfile` |
-| `docker images` | `pnpm test` |
-| `docker info` | `pnpm run build` |
-| `docker version` | `pnpm run dev` |
-| `docker compose ps` | `pnpm run dev:hybrid` |
-| `docker compose logs` | `make taskdev-validate` |
-| `docker compose up` | `make taskdev-sync` |
-| `docker compose down` | `make taskdev-next` |
-| `docker compose start` | `ngodingmcp restart` |
-| `docker compose stop` | |
-| `docker compose restart` | |
-| `docker compose build` | |
-| `docker compose config` | |
+| Tier | Cakupan | Prefix Bawaan | Exact Bawaan |
+|---|---|---|---|
+| **`read`** | Audit & cek saja (tanpa mutasi) | `git status`, `git diff`, `git log`, `git branch`, `git show`, `go vet`, `go list`, `gofmt -l`, `staticcheck`, `docker ps`, `docker logs`, `docker images`, `docker info`, `docker version`, `docker compose ps`, `docker compose logs`, `docker compose config` | `go version`, `node -v`, `make taskdev-validate` |
+| **`build`** | `read` + format, build, test, & install lokal | `gofmt`, `go build`, `go test`, `node`, `make build`, `make test`, `make check` | `go generate`, `go mod tidy`, `go mod download`, `go mod verify`, `make taskdev-sync`, `make taskdev-next`, `bun init -y`, `bun install`, `bun install --frozen-lockfile`, `bun test`, `bun run build`, `bun run lint`, `bun run typecheck`, `bun run check`, `bun run format`, `bun run format:check`, `bun run generate`, `npm init -y`, `npm install`, `npm ci`, `npm test`, `npm run build`, `npm run lint`, `npm run typecheck`, `npm run check`, `npm run format`, `npm run format:check`, `npm run generate`, `pnpm install`, `pnpm install --frozen-lockfile`, `pnpm test`, `pnpm run build`, `pnpm run lint`, `pnpm run typecheck`, `pnpm run check`, `pnpm run format`, `pnpm run format:check`, `pnpm run generate` |
+| **`ops`** | `build` + kontrol runtime, dev server, & background process | `docker compose up`, `docker compose down`, `docker compose start`, `docker compose stop`, `docker compose restart`, `docker compose build` | `bun run dev`, `npm run dev`, `pnpm run dev`, `pnpm run dev:hybrid`, `ngodingmcp restart` |
 
 `bun install` dan `npm install` hanya tanpa argumen. Untuk initiate, jalankan
 `bun init -y` atau `npm init -y`; untuk menambah dependency, ubah `package.json`
@@ -140,9 +117,9 @@ aktif bersama `--allow-run`:
 | `start_process` | jalankan command allowlisted di background; bisa menunggu log/port siap |
 | `list_processes` | status semua proses (starting/running/stopping/exited, exit code, runtime) |
 | `process_logs` | baca stdout+stderr, tail atau incremental lewat cursor |
-| `stop_process` | SIGTERM, lalu SIGKILL setelah grace period (bisa non-blocking) |
-| `restart_process` | stop lalu start ulang dengan argv/cwd/env yang sama |
-| `stop_all_processes` | hentikan semua proses sekaligus |
+| `stop_process` | SIGTERM, lalu SIGKILL setelah grace period (bisa non-blocking; hanya aktif di tier `ops`) |
+| `restart_process` | stop lalu start ulang dengan argv/cwd/env yang sama (hanya aktif di tier `ops`) |
+| `stop_all_processes` | hentikan semua proses sekaligus (hanya aktif di tier `ops`) |
 
 Contoh untuk `bun run dev` (sudah ada di predefined exact policy), dengan
 readiness check supaya `start_process` baru kembali ketika server benar-benar siap:

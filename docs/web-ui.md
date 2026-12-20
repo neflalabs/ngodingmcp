@@ -33,13 +33,7 @@ UI-nya bawaan (embedded di binary, tanpa dependency frontend):
   settings, dll.) memakai dialog UI sendiri, bukan `prompt`/`confirm`/`alert`
   bawaan browser; tombol **Cancel**, Escape, atau klik backdrop membatalkan;
 - workspace selector;
-- **⚙ Settings** — same settings as the TUI's persisted panel, saved to
-  `config.json`: listen address, auth token, per-client tokens (`clientTokens`),
-  `run_command` & processes, sensitive files (applied live), `download_file`,
-  plus the OAuth Public URL, trusted proxies and OAuth toggle. Applies after
-  the server restarts, except the sensitive-files toggle and client tokens
-  (the latter applies on the next `/mcp` request). See [oauth.md](oauth.md) for
-  the OAuth fields;
+- **⚙ Settings** — panel 4 tab (**General & Auth**, **Commands & Tier**, **Tools & Security**, **Network & OAuth**) yang tersimpan ke `config.json`: listen address, auth token, per-client tokens (`clientTokens`), `run_command` & processes (termasuk selector tier `read` / `build` / `ops`, editor `customAllow` / `customDeny`, catatan cakupan global, dan badge `Locked by flag/env` / `Overridden by allowlist`), sensitive files (applied live), `download_file`, plus OAuth Public URL, trusted proxies, dan OAuth toggle. Perubahan berlaku setelah server restart, kecuali toggle sensitive-files dan client tokens (berlaku pada request `/mcp` berikutnya). Lihat [run-and-processes.md](run-and-processes.md) dan [oauth.md](oauth.md);
 - sidebar yang bisa di-collapse (tombol ☰ atau `Ctrl+B`; statusnya diingat browser);
 - responsif penuh: di layar ≤720px sidebar jadi overlay dengan backdrop, tombol-tombol
   topbar menyusut jadi ikon (ada breakpoint ekstra di ≤480px), tabel stats bisa

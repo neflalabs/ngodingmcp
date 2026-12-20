@@ -147,15 +147,21 @@ Detail: [tools.md](tools.md#git).
 ## Eksekusi dan download (opt-in)
 
 - `run_command` dan background process memberi akses eksekusi sebagai user yang
-  menjalankan server. Aktifkan hanya dengan allowlist minimal dan di workspace
-  tepercaya. Allowlist adalah batas kepercayaan: `go test` tetap bisa menjalankan
-  kode dari workspace. Flag yang mem-bypass review dimatikan meski lolos
-  allowlist (mis. `-exec`/`-toolexec`, `--no-index` untuk `git diff`,
-  `-vettool` untuk `go vet`, `--output`). Argumen path absolut, `..`, dan
-  symlink yang keluar root juga ditolak. Ini tetap bukan sandbox OS: `go test`
-  bisa menjalankan kode workspace, jadi aktifkan hanya untuk workspace tepercaya.
-- `start_process`/`stop_process` dapat menyalakan dan mematikan proses; seluruh
-  proses dimatikan saat server shutdown.
+  menjalankan server, dibatasi oleh **3 tier kumulatif** (`read` / `build` /
+  `ops`) serta aturan `customDeny` → `customAllow` (lihat
+  [run-and-processes.md](run-and-processes.md)). Aktifkan hanya dengan tier
+  minimal dan di workspace tepercaya. Allowlist adalah batas kepercayaan:
+  `go test` tetap bisa menjalankan kode dari workspace. Guard flag bawaan
+  mematikan flag berbahaya meski lolos allowlist: `-w`/`--write`/`-lw` untuk
+  `gofmt` dan `-fix` untuk `go vet` di tier `read`; `-e`/`--eval`/`-p`/`--print`/`-r`/`--require`/`--import`
+  (termasuk short-flag gabungan) untuk `node` di tier `build`; serta
+  `-exec`/`-toolexec`, `--no-index` untuk `git diff`, `-vettool` untuk
+  `go vet`, dan `--output`. Argumen path absolut, `..`, dan symlink yang keluar
+  root juga ditolak. Ini tetap bukan sandbox OS, jadi aktifkan hanya untuk
+  workspace tepercaya.
+- `list_processes`/`process_logs` tersedia di semua tier; `start_process`
+  mengikuti tier aktif + custom rules; `stop_process`/`restart_process`/`stop_all_processes`
+  hanya aktif di tier `ops`. Seluruh proses dimatikan saat server shutdown.
 - `download_file` hanya ke host https publik; alamat privat/loopback/metadata cloud
   ditolak saat dial.
 
