@@ -189,7 +189,7 @@ func TestLoginPageEnhancements(t *testing.T) {
 
 	loginJS := httptest.NewRecorder()
 	ui.Static().ServeHTTP(loginJS, httptest.NewRequest(http.MethodGet, "/static/login.js", nil))
-	for _, want := range []string{`#i-eyeOff`, `aria-pressed`, `"Signing in…"`} {
+	for _, want := range []string{`#i-eyeOff`, `aria-pressed`, `is-masked`, `"Signing in…"`} {
 		if !strings.Contains(loginJS.Body.String(), want) {
 			t.Errorf("login.js missing %q", want)
 		}

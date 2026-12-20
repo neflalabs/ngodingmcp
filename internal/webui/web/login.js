@@ -1,29 +1,50 @@
-// login.js — menampilkan error, toggle visibility token, dan state submit.
+// login.js — menampilkan error, masking instan tanpa flash karakter, toggle visibility token, dan state submit.
 (function () {
   "use strict";
+
+  const token = document.getElementById("token");
+  const toggle = document.getElementById("btnToggleToken");
+  const useTextSecurity =
+    typeof CSS !== "undefined" &&
+    typeof CSS.supports === "function" &&
+    CSS.supports("-webkit-text-security", "disc");
+
+  let revealed = false;
+  function applyMask() {
+    if (!token) return;
+    if (revealed) {
+      token.type = "text";
+      token.classList.remove("is-masked");
+    } else if (useTextSecurity) {
+      token.type = "text";
+      token.classList.add("is-masked");
+    } else {
+      token.type = "password";
+      token.classList.remove("is-masked");
+    }
+  }
+
+  applyMask();
 
   if (new URLSearchParams(location.search).get("error") === "1") {
     const error = document.getElementById("error");
     if (error) error.classList.add("visible");
-    const token = document.getElementById("token");
     if (token) {
       token.focus();
       token.select();
     }
   }
 
-  const toggle = document.getElementById("btnToggleToken");
-  const token = document.getElementById("token");
   if (toggle && token) {
     toggle.addEventListener("click", () => {
-      const show = token.type === "password";
-      token.type = show ? "text" : "password";
+      revealed = !revealed;
+      applyMask();
       const use = toggle.querySelector("use");
-      if (use) use.setAttribute("href", show ? "#i-eyeOff" : "#i-eye");
-      const label = show ? "Hide token" : "Show token";
+      if (use) use.setAttribute("href", revealed ? "#i-eyeOff" : "#i-eye");
+      const label = revealed ? "Hide token" : "Show token";
       toggle.title = label;
       toggle.setAttribute("aria-label", label);
-      toggle.setAttribute("aria-pressed", String(show));
+      toggle.setAttribute("aria-pressed", String(revealed));
       token.focus();
     });
   }
