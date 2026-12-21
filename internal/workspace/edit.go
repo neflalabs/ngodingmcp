@@ -30,6 +30,21 @@ type EditResult struct {
 func (w *Workspace) EditFile(rel string, edits []Edit, dryRun bool) (EditResult, error) {
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
+	return w.editFileLocked(rel, edits, dryRun)
+}
+
+// EditFileIfHash validates expected and applies edits atomically under the
+// workspace write lock.
+func (w *Workspace) EditFileIfHash(rel string, edits []Edit, dryRun bool, expected string) (EditResult, error) {
+	w.writeMu.Lock()
+	defer w.writeMu.Unlock()
+	if err := w.CheckHash(rel, expected); err != nil {
+		return EditResult{}, err
+	}
+	return w.editFileLocked(rel, edits, dryRun)
+}
+
+func (w *Workspace) editFileLocked(rel string, edits []Edit, dryRun bool) (EditResult, error) {
 	if len(edits) == 0 {
 		return EditResult{}, errors.New("edits must not be empty")
 	}

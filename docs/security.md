@@ -37,7 +37,10 @@
   bertahan saat refresh. Jika ada token per-client, consent OAuth mewajibkan
   pengisian token (approve kosong dengan cookie Web UI ditolak). Mencabut token
   dari Settings langsung menolak request `/mcp` berikutnya, termasuk request
-  dengan OAuth JWT yang terikat ke token tersebut.
+  dengan OAuth JWT yang terikat ke token tersebut. `DELETE /mcp` hanya boleh
+  menghapus sesi milik pemanggil (ID sesi harus sama dengan client ID/OAuth
+  sid-nya); token lain dibalas `403`, dan token utama tanpa identitas sesi
+  tidak bisa menghapus registry.
 - `/mcp` juga mendukung OAuth 2.1 sesuai MCP spec: resource server + authorization
   server embedded. Access token ES256 terikat audience ke server ini (RFC 8707),
   PKCE S256 wajib untuk code exchange, refresh token rotasi setiap dipakai.
@@ -74,6 +77,10 @@
   workspace di host; path diganti menjadi path relatif terhadap root.
 - `write_file` bersifat destruktif (menimpa file). Gunakan `replace_text` untuk
   edit kecil.
+- Skills: `write_skill` memeriksa setiap komponen parent terhadap symlink
+  sebelum membuat direktori, dan `import_skill` memvalidasi seluruh isi zip lalu
+  melakukan swap transaksional dengan rollback, jadi kegagalan tidak
+  meninggalkan file parsial atau menimpa skill lama sebagian.
 
 ## File sensitif
 

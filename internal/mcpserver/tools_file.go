@@ -92,7 +92,7 @@ func addWriteFile(s *mcp.Server, ws Workspace) {
 		if prev, err := activeWS.ReadFile(in.Path, 0, 0); err == nil {
 			old, existed = prev.Content, true
 		}
-		p, n, err := activeWS.WriteFile(in.Path, in.Content)
+		p, n, err := activeWS.WriteFileIfHash(in.Path, in.Content, in.ExpectedHash)
 		if err != nil {
 			return nil, writeFileOut{}, err
 		}
@@ -302,7 +302,7 @@ func addDeletePath(s *mcp.Server, ws Workspace) {
 		if err := activeWS.CheckHash(in.Path, in.ExpectedHash); err != nil {
 			return nil, deletePathOut{}, err
 		}
-		if err := activeWS.Delete(in.Path, in.Recursive); err != nil {
+		if err := activeWS.DeleteIfHash(in.Path, in.Recursive, in.ExpectedHash); err != nil {
 			return nil, deletePathOut{}, err
 		}
 		return textResult(fmt.Sprintf("deleted %s", in.Path)), deletePathOut{Path: in.Path}, nil

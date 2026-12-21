@@ -317,7 +317,7 @@ func (w *Workspace) SearchReplace(rel, pattern, replacement, glob string, dryRun
 		original string
 		updated  string
 	}
-	results := mapFilesUntil(files, maxFiles, func(p string, budget int) (fileResult, int) {
+	results, truncated := mapFilesUntilEx(files, maxFiles, func(p string, budget int) (fileResult, int) {
 		data, _, put, ok := w.readForBulkPooled(p)
 		if !ok {
 			return fileResult{}, 0
@@ -339,6 +339,7 @@ func (w *Workspace) SearchReplace(rel, pattern, replacement, glob string, dryRun
 		}
 		return fr, 1
 	})
+	result.Truncated = truncated
 	var planned []plannedEdit
 	for _, fr := range results {
 		if !fr.matched {

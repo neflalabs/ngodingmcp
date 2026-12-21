@@ -138,7 +138,7 @@ func (u *UI) handleUpload(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		dest := path.Join(cleanDir, name)
-		out, err := ws.WriteStream(dest, part, workspace.StreamOptions{MaxBytes: limit, Overwrite: overwrite})
+		out, err := ws.WriteStream(dest, part, workspace.StreamOptions{MaxBytes: limit, Overwrite: overwrite, Source: "webui"})
 		part.Close()
 		if err != nil {
 			code := errStatus(err)

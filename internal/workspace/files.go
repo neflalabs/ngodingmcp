@@ -137,7 +137,11 @@ func (w *Workspace) ListFilesWithOptions(rel string, o ListOptions) ([]Entry, bo
 			return nil, false, err
 		}
 		for _, d := range des {
-			if w.blocked(filepath.Join(full, d.Name())) {
+			p := filepath.Join(full, d.Name())
+			if skip, _ := w.skipBlocked(full, p, d); skip {
+				continue
+			}
+			if !d.IsDir() && !w.walkFileSafe(p, d) {
 				continue
 			}
 			if limit > 0 && len(entries) >= limit {
@@ -146,11 +150,11 @@ func (w *Workspace) ListFilesWithOptions(rel string, o ListOptions) ([]Entry, bo
 			}
 			di, err := d.Info()
 			if err != nil {
-				return nil, false, err
+				continue
 			}
 			entries = append(entries, Entry{
 				Name:  d.Name(),
-				Path:  w.relPath(filepath.Join(full, d.Name())),
+				Path:  w.relPath(p),
 				IsDir: d.IsDir(),
 				Size:  di.Size(),
 			})
@@ -277,6 +281,23 @@ func (w *Workspace) Delete(rel string, recursive ...bool) error {
 
 // DeleteFrom is Delete tagged with a mutation source ("mcp" or "webui").
 func (w *Workspace) DeleteFrom(source, rel string, recursive ...bool) error {
+	w.writeMu.Lock()
+	defer w.writeMu.Unlock()
+	return w.deleteFromLocked(source, rel, recursive...)
+}
+
+// DeleteIfHash validates expected and deletes rel under the workspace write
+// lock so the precondition cannot be bypassed by a concurrent writer.
+func (w *Workspace) DeleteIfHash(rel string, recursive bool, expected string) error {
+	w.writeMu.Lock()
+	defer w.writeMu.Unlock()
+	if err := w.CheckHash(rel, expected); err != nil {
+		return err
+	}
+	return w.deleteFromLocked("mcp", rel, recursive)
+}
+
+func (w *Workspace) deleteFromLocked(source, rel string, recursive ...bool) error {
 	full, err := w.resolve(rel)
 	if err != nil {
 		return err

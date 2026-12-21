@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"ngodingmcp/internal/auth"
+	"ngodingmcp/internal/changehistory"
 	"ngodingmcp/internal/workspace"
 )
 
@@ -20,6 +21,7 @@ type uploadAPI struct {
 	handler http.Handler
 	root    string
 	logs    *bytes.Buffer
+	history *changehistory.Buffer
 }
 
 func newUploadAPI(t *testing.T, maxBytes int64) uploadAPI {
@@ -30,12 +32,17 @@ func newUploadAPI(t *testing.T, maxBytes int64) uploadAPI {
 		t.Fatal(err)
 	}
 	logs := &bytes.Buffer{}
+	buf, err := changehistory.New(changehistory.Options{Capacity: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws.SetChangeHistory(buf)
 	authn := auth.New(testToken, "session")
 	ui := New(ws, authn, "test")
 	ui.SetUploads(maxBytes, slog.New(slog.NewTextHandler(logs, nil)))
 	mux := http.NewServeMux()
 	mux.Handle("/api/", authn.API(http.StripPrefix("/api", ui.API())))
-	return uploadAPI{handler: mux, root: root, logs: logs}
+	return uploadAPI{handler: mux, root: root, logs: logs, history: buf}
 }
 
 type uploadFile struct {
@@ -115,6 +122,26 @@ func TestUploadSuccessAndActivityLog(t *testing.T) {
 	}
 	if strings.Contains(log, secret) || strings.Contains(log, a.root) {
 		t.Fatalf("activity log leaks content or host path: %s", log)
+	}
+}
+
+func TestUploadRecordsWebUIHistory(t *testing.T) {
+	a := newUploadAPI(t, 1024)
+	if rec, _ := a.post(t, "", true, uploadFile{"hero.txt", "one\n"}); rec.Code != http.StatusOK {
+		t.Fatalf("create status = %d body=%s", rec.Code, rec.Body)
+	}
+	if rec, _ := a.post(t, "?overwrite=true", true, uploadFile{"hero.txt", "two\n"}); rec.Code != http.StatusOK {
+		t.Fatalf("overwrite status = %d body=%s", rec.Code, rec.Body)
+	}
+	changes := a.history.List(10, "", "")
+	if len(changes) != 2 {
+		t.Fatalf("history entries = %d, want 2: %+v", len(changes), changes)
+	}
+	if c := changes[0]; c.Op != "edit" || c.Source != "webui" || c.Path != "hero.txt" {
+		t.Fatalf("newest change = %+v, want edit/webui hero.txt", c)
+	}
+	if c := changes[1]; c.Op != "create" || c.Source != "webui" || c.Path != "hero.txt" {
+		t.Fatalf("oldest change = %+v, want create/webui hero.txt", c)
 	}
 }
 

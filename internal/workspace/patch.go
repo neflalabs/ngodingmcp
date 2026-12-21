@@ -243,7 +243,7 @@ func ApplyFilePatch(content string, pf PatchFile) (string, error) {
 
 	var out []string
 	cursor := 0
-	finalTrailingNL := hasTrailingNL
+	finalTrailingNL := hasTrailingNL || content == ""
 
 	for hi, h := range pf.Hunks {
 		startIdx := h.OldStart - 1
@@ -296,7 +296,7 @@ func ApplyFilePatch(content string, pf PatchFile) (string, error) {
 		return "", nil
 	}
 	res := strings.Join(out, "\n")
-	if finalTrailingNL || content == "" {
+	if finalTrailingNL {
 		res += "\n"
 	}
 	return res, nil
@@ -316,11 +316,11 @@ func (w *Workspace) ApplyPatch(patch string, dryRun bool, expectedHashes map[str
 	defer w.writeMu.Unlock()
 
 	type stagedFile struct {
-		rel      string
-		oldData  string
-		newData  string
-		existed  bool
-		result   PatchFileResult
+		rel     string
+		oldData string
+		newData string
+		existed bool
+		result  PatchFileResult
 	}
 
 	staged := make([]stagedFile, 0, len(parsed))

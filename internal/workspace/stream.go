@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 var (
@@ -27,6 +28,8 @@ type StreamOptions struct {
 	// Verify, when set, receives the hex SHA-256 of the complete data before
 	// the file is put in place; a non-nil error aborts the write.
 	Verify func(sum string) error
+	// Source tags the change-history entry ("mcp" when empty, or "webui").
+	Source string
 }
 
 // StreamResult describes a completed streamed write.
@@ -115,6 +118,14 @@ func (w *Workspace) WriteStream(rel string, r io.Reader, opts StreamOptions) (St
 			return StreamResult{}, err
 		}
 	}
+	existed := false
+	if _, statErr := os.Lstat(target); statErr == nil {
+		existed = true
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return StreamResult{}, statErr
+	}
+	oldData, _ := w.readSnapshotForHistory(target)
+	newData, _ := w.readSnapshotForHistory(tmpName)
 	// Keep the mode of an existing file; only new files get 0644.
 	chmod := os.FileMode(0o644)
 	if st, err := os.Stat(target); err == nil {
@@ -137,15 +148,23 @@ func (w *Workspace) WriteStream(rel string, r io.Reader, opts StreamOptions) (St
 		if err := os.Remove(tmpName); err != nil {
 			return StreamResult{}, err
 		}
-		w.hub.notify("write", relp, "")
-		return StreamResult{Path: relp, Bytes: n, SHA256: sum}, nil
+	} else {
+		if _, err := w.CheckWritable(relp, true); err != nil {
+			return StreamResult{}, err
+		}
+		if err := os.Rename(tmpName, target); err != nil {
+			return StreamResult{}, err
+		}
 	}
-	if _, err := w.CheckWritable(relp, true); err != nil {
-		return StreamResult{}, err
+	source := strings.TrimSpace(opts.Source)
+	if source == "" {
+		source = "mcp"
 	}
-	if err := os.Rename(tmpName, target); err != nil {
-		return StreamResult{}, err
+	op := "create"
+	if existed {
+		op = "edit"
 	}
+	w.recordFileDiff(source, op, relp, "", oldData, newData)
 	w.hub.notify("write", relp, "")
 	return StreamResult{Path: relp, Bytes: n, SHA256: sum}, nil
 }

@@ -120,6 +120,17 @@ func (w *Workspace) WriteFileFrom(source, rel, content string) (string, int, err
 	return w.writeFileLockedFrom(source, rel, content)
 }
 
+// WriteFileIfHash validates expected against rel and writes content under one
+// write lock, closing the check-then-write race with other writers.
+func (w *Workspace) WriteFileIfHash(rel, content, expected string) (string, int, error) {
+	w.writeMu.Lock()
+	defer w.writeMu.Unlock()
+	if err := w.CheckHash(rel, expected); err != nil {
+		return "", 0, err
+	}
+	return w.writeFileLockedFrom("mcp", rel, content)
+}
+
 // writeFileLocked is WriteFile without taking writeMu. Callers that already
 // hold writeMu must use this to avoid a self-deadlock.
 func (w *Workspace) writeFileLocked(rel, content string) (string, int, error) {
@@ -181,6 +192,21 @@ func (w *Workspace) writeFileLockedFrom(source, rel, content string) (string, in
 func (w *Workspace) ReplaceText(rel, old, new string, all bool) (string, int, error) {
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
+	return w.replaceTextLocked(rel, old, new, all)
+}
+
+// ReplaceTextIfHash validates expected and applies ReplaceText atomically under
+// the workspace write lock.
+func (w *Workspace) ReplaceTextIfHash(rel, old, new string, all bool, expected string) (string, int, error) {
+	w.writeMu.Lock()
+	defer w.writeMu.Unlock()
+	if err := w.CheckHash(rel, expected); err != nil {
+		return "", 0, err
+	}
+	return w.replaceTextLocked(rel, old, new, all)
+}
+
+func (w *Workspace) replaceTextLocked(rel, old, new string, all bool) (string, int, error) {
 	if old == "" {
 		return "", 0, errors.New("old text must not be empty")
 	}
@@ -210,6 +236,21 @@ func (w *Workspace) ReplaceText(rel, old, new string, all bool) (string, int, er
 func (w *Workspace) InsertText(rel string, line int, text string) (string, error) {
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
+	return w.insertTextLocked(rel, line, text)
+}
+
+// InsertTextIfHash validates expected and inserts text atomically under the
+// workspace write lock.
+func (w *Workspace) InsertTextIfHash(rel string, line int, text, expected string) (string, error) {
+	w.writeMu.Lock()
+	defer w.writeMu.Unlock()
+	if err := w.CheckHash(rel, expected); err != nil {
+		return "", err
+	}
+	return w.insertTextLocked(rel, line, text)
+}
+
+func (w *Workspace) insertTextLocked(rel string, line int, text string) (string, error) {
 	full, content, err := w.readAll(rel)
 	if err != nil {
 		return "", err
@@ -243,6 +284,21 @@ func (w *Workspace) InsertText(rel string, line int, text string) (string, error
 func (w *Workspace) DeleteLines(rel string, from, to int) (string, int, error) {
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
+	return w.deleteLinesLocked(rel, from, to)
+}
+
+// DeleteLinesIfHash validates expected and deletes the line range atomically
+// under the workspace write lock.
+func (w *Workspace) DeleteLinesIfHash(rel string, from, to int, expected string) (string, int, error) {
+	w.writeMu.Lock()
+	defer w.writeMu.Unlock()
+	if err := w.CheckHash(rel, expected); err != nil {
+		return "", 0, err
+	}
+	return w.deleteLinesLocked(rel, from, to)
+}
+
+func (w *Workspace) deleteLinesLocked(rel string, from, to int) (string, int, error) {
 	full, content, err := w.readAll(rel)
 	if err != nil {
 		return "", 0, err
@@ -272,6 +328,21 @@ func (w *Workspace) DeleteLines(rel string, from, to int) (string, int, error) {
 func (w *Workspace) ReplaceLines(rel string, from, to int, newContent string) (string, int, error) {
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
+	return w.replaceLinesLocked(rel, from, to, newContent)
+}
+
+// ReplaceLinesIfHash validates expected and replaces the line range atomically
+// under the workspace write lock.
+func (w *Workspace) ReplaceLinesIfHash(rel string, from, to int, newContent, expected string) (string, int, error) {
+	w.writeMu.Lock()
+	defer w.writeMu.Unlock()
+	if err := w.CheckHash(rel, expected); err != nil {
+		return "", 0, err
+	}
+	return w.replaceLinesLocked(rel, from, to, newContent)
+}
+
+func (w *Workspace) replaceLinesLocked(rel string, from, to int, newContent string) (string, int, error) {
 	full, content, err := w.readAll(rel)
 	if err != nil {
 		return "", 0, err

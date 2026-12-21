@@ -95,10 +95,14 @@ func (w *Workspace) getIndex() (*indexSnapshot, error) {
 	}
 	// Separate cache hits from files that need reading or symlink statting so
 	// unchanged regular files incur zero extra map allocations or goroutine work.
-	files := make([]cachedFile, 0, len(rawFiles))
+	// Keep slots aligned with rawFiles so cache hits and loads stay in the
+	// lexical WalkDir order regardless of which files missed the cache.
+	slots := make([]cachedFile, len(rawFiles))
+	haveSlot := make([]bool, len(rawFiles))
 	next := make(map[string]cachedFile, len(rawFiles))
 	var toLoad []string
-	for _, rf := range rawFiles {
+	var toLoadSlots []int
+	for i, rf := range rawFiles {
 		fi := rf.info
 		if rf.isSymlink {
 			var statErr error
@@ -111,11 +115,13 @@ func (w *Workspace) getIndex() (*indexSnapshot, error) {
 			continue
 		}
 		if cf, ok := old[rf.path]; ok && cf.size == fi.Size() && cf.modTime.Equal(fi.ModTime()) {
-			files = append(files, cf)
+			slots[i] = cf
+			haveSlot[i] = true
 			next[cf.full] = cf
 			continue
 		}
 		toLoad = append(toLoad, rf.path)
+		toLoadSlots = append(toLoadSlots, i)
 	}
 	if len(toLoad) > 0 {
 		mapped := mapFiles(toLoad, func(p string) readRes {
@@ -141,11 +147,19 @@ func (w *Workspace) getIndex() (*indexSnapshot, error) {
 				},
 			}
 		})
-		for _, r := range mapped {
+		for j, r := range mapped {
 			if r.ok {
-				files = append(files, r.cf)
-				next[r.cf.full] = r.cf
+				cf := r.cf
+				slots[toLoadSlots[j]] = cf
+				haveSlot[toLoadSlots[j]] = true
+				next[cf.full] = cf
 			}
+		}
+	}
+	files := make([]cachedFile, 0, len(rawFiles))
+	for i, cf := range slots {
+		if haveSlot[i] {
+			files = append(files, cf)
 		}
 	}
 

@@ -139,13 +139,6 @@ func WriteFile(root, name, relPath, content string) (string, error) {
 	if strings.TrimSpace(root) == "" || !isSafeSegment(name) {
 		return "", ErrInvalidSkill
 	}
-	skillDir := filepath.Join(root, name)
-	if err := os.MkdirAll(skillDir, 0o755); err != nil {
-		return "", err
-	}
-	if err := ensureContained(root, skillDir); err != nil {
-		return "", err
-	}
 	cleanedRel := "SKILL.md"
 	if strings.TrimSpace(relPath) != "" {
 		cleanedRel = filepath.Clean(filepath.FromSlash(relPath))
@@ -153,15 +146,24 @@ func WriteFile(root, name, relPath, content string) (string, error) {
 			return "", ErrInvalidSkill
 		}
 	}
-	target := filepath.Join(skillDir, cleanedRel)
-	parentDir := filepath.Dir(target)
-	if err := os.MkdirAll(parentDir, 0o755); err != nil {
+	if err := os.MkdirAll(root, 0o755); err != nil {
 		return "", err
 	}
-	if err := ensureContained(skillDir, parentDir); err != nil && !errors.Is(err, ErrInvalidSkill) {
+	if err := mkdirContained(root, name); err != nil {
 		return "", err
 	}
-	// Verify parentDir is either skillDir itself or strictly inside it.
+	skillDir := filepath.Join(root, name)
+	if err := ensureContained(root, skillDir); err != nil {
+		return "", err
+	}
+	parentRel := filepath.Dir(cleanedRel)
+	parentDir := skillDir
+	if parentRel != "." {
+		if err := mkdirContained(skillDir, parentRel); err != nil {
+			return "", err
+		}
+		parentDir = filepath.Join(skillDir, parentRel)
+	}
 	resolvedSkill, err := filepath.EvalSymlinks(skillDir)
 	if err != nil {
 		resolvedSkill = filepath.Clean(skillDir)
@@ -170,12 +172,11 @@ func WriteFile(root, name, relPath, content string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if resolvedParent != resolvedSkill {
-		rel, err := filepath.Rel(resolvedSkill, resolvedParent)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return "", ErrInvalidSkill
-		}
+	rel, err := filepath.Rel(resolvedSkill, resolvedParent)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", ErrInvalidSkill
 	}
+	target := filepath.Join(parentDir, filepath.Base(cleanedRel))
 	tmp, err := os.CreateTemp(parentDir, ".skill-tmp-*")
 	if err != nil {
 		return "", err
@@ -240,6 +241,51 @@ func resolveSkillDir(root, name string) (string, error) {
 		return "", ErrNotFound
 	}
 	return skillDir, nil
+}
+
+// mkdirContained creates rel below base one component at a time, checking
+// after each step that an existing symlink did not escape base. This prevents
+// rejected paths from creating directories outside the sandbox first.
+func mkdirContained(base, rel string) error {
+	resolvedBase, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		return err
+	}
+	cur := base
+	for _, seg := range strings.Split(filepath.ToSlash(rel), "/") {
+		if seg == "" || seg == "." {
+			continue
+		}
+		if seg == ".." {
+			return ErrInvalidSkill
+		}
+		next := filepath.Join(cur, seg)
+		if _, err := os.Lstat(next); err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			if err := os.Mkdir(next, 0o755); err != nil {
+				return err
+			}
+		}
+		resolvedNext, err := filepath.EvalSymlinks(next)
+		if err != nil {
+			return err
+		}
+		relToBase, err := filepath.Rel(resolvedBase, resolvedNext)
+		if err != nil || relToBase == ".." || strings.HasPrefix(relToBase, ".."+string(filepath.Separator)) {
+			return ErrInvalidSkill
+		}
+		info, err := os.Stat(next)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return ErrInvalidSkill
+		}
+		cur = next
+	}
+	return nil
 }
 
 func ensureContained(base, target string) error {

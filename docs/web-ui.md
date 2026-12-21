@@ -53,7 +53,7 @@ Aturannya sama dengan `download_file`:
 
 - sandbox path dan guard file sensitif;
 - batas ukuran per file (`--upload-max-bytes`, default 20 MiB);
-- write atomik;
+- write atomik dan tercatat di riwayat **Changes** dengan `source: webui`;
 - nama file harus nama polos (tanpa `/`, `\`, `..`).
 
 Status: file yang sudah ada dibalas `409` kecuali `overwrite=true`, terlalu besar

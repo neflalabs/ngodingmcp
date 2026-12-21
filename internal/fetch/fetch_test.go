@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"ngodingmcp/internal/changehistory"
 	"ngodingmcp/internal/workspace"
 )
 
@@ -88,6 +89,37 @@ func TestDownloadSuccess(t *testing.T) {
 	got, _ := os.ReadFile(filepath.Join(root, "static", "images", "hero.webp"))
 	if string(got) != string(body) {
 		t.Fatal("content differs")
+	}
+}
+
+func TestDownloadRecordsHistory(t *testing.T) {
+	srv := fileServer([]byte("new"))
+	defer srv.Close()
+	ws, root := newWS(t)
+	buf, err := changehistory.New(changehistory.Options{Capacity: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws.SetChangeHistory(buf)
+	c := testClient(srv, 1024)
+	if _, err := c.Download(context.Background(), ws, srv.URL+"/file", "a.txt", false, ""); err != nil {
+		t.Fatalf("first download: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Download(context.Background(), ws, srv.URL+"/file", "a.txt", true, ""); err != nil {
+		t.Fatalf("overwrite download: %v", err)
+	}
+	changes := buf.List(10, "", "")
+	if len(changes) != 2 {
+		t.Fatalf("history entries = %d, want 2: %+v", len(changes), changes)
+	}
+	if c := changes[0]; c.Op != "edit" || c.Source != "mcp" || c.Path != "a.txt" {
+		t.Fatalf("newest change = %+v, want edit/mcp a.txt", c)
+	}
+	if c := changes[1]; c.Op != "create" || c.Source != "mcp" || c.Path != "a.txt" {
+		t.Fatalf("oldest change = %+v, want create/mcp a.txt", c)
 	}
 }
 

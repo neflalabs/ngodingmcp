@@ -163,30 +163,84 @@ func mapFiles[T any](files []string, fn func(fullPath string) T) []T {
 	return results
 }
 
-// mapFilesUntil is mapFiles with a per-chunk budget: fn receives the
-// remaining budget and returns both its result and how many budget units it
-// consumed (e.g. matches found, or 1 when the file matched). A chunk stops
-// once its budget is exhausted; files not reached keep the zero value. Bounds
-// both wasted work and produced values; output order is deterministic.
+// mapFilesUntil scans files concurrently under one shared global budget: fn
+// receives the remaining budget and returns both its result and how many
+// budget units it consumed (e.g. matches found, or 1 when the file matched).
+// Files are processed in lexical batches so early files keep priority, each
+// batch never runs more callbacks than the remaining budget, and scanning
+// stops as soon as the budget is exhausted. Output order is deterministic and
+// at most budget non-zero result entries are returned.
 func mapFilesUntil[T any](files []string, budget int, fn func(fullPath string, budget int) (T, int)) []T {
-	results := make([]T, len(files))
-	if budget <= 0 {
-		return results
-	}
-	var wg sync.WaitGroup
-	for _, r := range chunkRanges(len(files)) {
-		r := r
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			local := budget
-			for i := r[0]; i < r[1] && local > 0; i++ {
-				v, used := fn(files[i], local)
-				results[i] = v
-				local -= used
-			}
-		}()
-	}
-	wg.Wait()
+	results, _ := mapFilesUntilEx(files, budget, fn)
 	return results
+}
+
+// mapFilesUntilEx is mapFilesUntil and also reports whether scanning stopped
+// early with files still unprocessed (used for SearchReplace's truncated flag).
+func mapFilesUntilEx[T any](files []string, budget int, fn func(fullPath string, budget int) (T, int)) ([]T, bool) {
+	results := make([]T, len(files))
+	if budget <= 0 || len(files) == 0 {
+		return results, false
+	}
+	workers := runtime.NumCPU()
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > 16 {
+		workers = 16
+	}
+	usedAll := make([]int, len(files))
+	remaining := budget
+	truncated := false
+	for start := 0; start < len(files); {
+		if remaining <= 0 {
+			truncated = true
+			break
+		}
+		batch := workers
+		if batch > remaining {
+			batch = remaining
+		}
+		if batch > len(files)-start {
+			batch = len(files) - start
+		}
+		used := make([]int, batch)
+		var wg sync.WaitGroup
+		for k := 0; k < batch; k++ {
+			k, idx := k, start+k
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				v, n := fn(files[idx], remaining)
+				if n < 0 {
+					n = 0
+				}
+				results[idx] = v
+				used[k] = n
+			}()
+		}
+		wg.Wait()
+		for k, n := range used {
+			usedAll[start+k] = n
+			remaining -= n
+		}
+		start += batch
+	}
+	// Defensive cap: concurrent callbacks in a batch may over-generate when
+	// the final file(s) use more than one unit; keep at most budget non-zero
+	// entries in lexical order.
+	kept := 0
+	for i := range results {
+		if usedAll[i] == 0 {
+			continue
+		}
+		if kept >= budget {
+			var zero T
+			results[i] = zero
+			truncated = true
+			continue
+		}
+		kept++
+	}
+	return results, truncated
 }

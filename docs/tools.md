@@ -90,15 +90,25 @@ Perilaku umum:
   per baris (~300 byte di sekitar kecocokan), dan teks output dibatasi 64 KiB.
 - **Walker bulk berjalan paralel**: `search_text`, `search_and_replace`,
   `workspace_stats`, dan `count_tokens` memproses file dengan worker pool;
-  urutan output tetap deterministik.
+  urutan output tetap deterministik (lexical). Budget `max_results`/`max_files`
+  dibagi global lintas worker, tidak dikalikan jumlah worker, dan pencarian
+  berhenti lebih awal saat budget habis.
 - **`list_files` rekursif default dibatasi 300 entri** dan melewati direktori
   berat. `depth` membatasi kedalaman (implisit rekursif), `max_entries` menaikkan
   batas sampai 2000. Output yang terpotong ditandai `truncated: true` dan
-  menyertakan notice "listing truncated at N entries".
+  menyertakan notice "listing truncated at N entries". Mode flat dan rekursif
+  sama-sama menyembunyikan symlink yang keluar root atau menunjuk file sensitif.
 - **Write atomik**: setiap tulis memakai temp file lalu `rename`, jadi tidak ada
   file setengah jadi. Operasi tulis/editor (`replace_text`, `edit_file`,
   `search_and_replace`, upload) diserialisasi, jadi edit konkuren tak saling
   menimpa.
+- **`expected_hash` atomik**: `expected_hash` pada `write_file`, `replace_text`,
+  `edit_file`, `insert_text`, `delete_lines`, `replace_lines`, dan `delete_path`
+  diperiksa di bawah lock tulis workspace yang sama dengan mutasinya. Tulisan
+  Web UI/upload yang terjadi bersamaan membuat tool menolak dengan error hash
+  mismatch, bukan menimpa perubahan tersebut.
+- **Riwayat perubahan**: upload Web UI (`source: webui`) dan `download_file`
+  (`source: mcp`) ikut tercatat di riwayat Changes, termasuk create/edit.
 - **`search_and_replace` sebagian tak ditinggalkan**: kalau satu file gagal
   ditulis, semua file yang sudah berubah dikembalikan ke isi semula. Error
   menyebut jumlah file yang dikembalikan, atau file yang gagal dikembalikan

@@ -203,7 +203,9 @@ func New(cfg Config) (*Server, error) {
 	mcpClientScope := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		clientID, label, ok := authn.MatchClientHeader(r)
 		ctx := r.Context()
+		callerID := ""
 		if ok && clientID != "" {
+			callerID = clientID
 			ctx = mcpserver.WithSessionID(ctx, clientID)
 			if label != "" && logger != nil {
 				logger.Debug("mcp client token scoped", "client", label, "session", mcpserver.ShortSessionID(clientID))
@@ -211,10 +213,17 @@ func New(cfg Config) (*Server, error) {
 		} else if sid := oauth.SessionIDFromContext(ctx); sid != "" {
 			// OAuth access tokens approved with a per-client token carry
 			// that client's stable workspace session in their claims.
+			callerID = sid
 			ctx = mcpserver.WithSessionID(ctx, sid)
 		}
 		if r.Method == http.MethodDelete && wsManager.sessions != nil {
 			if sid := strings.TrimSpace(r.Header.Get("Mcp-Session-Id")); sid != "" {
+				// Only the owner of the session may remove it; a shared/main
+				// token has no stable session identity and cannot delete.
+				if callerID == "" || sid != callerID {
+					http.Error(w, "forbidden: session does not belong to caller", http.StatusForbidden)
+					return
+				}
 				wsManager.sessions.delete(sid)
 			}
 		}

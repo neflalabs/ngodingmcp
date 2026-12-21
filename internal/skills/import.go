@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -271,10 +272,21 @@ func ExtractSkillsFromZip(root string, archive []byte, repoName, subpath, nameOv
 		return nil, fmt.Errorf("multiple skills found (%s); specify path when using name override", strings.Join(selected, ", "))
 	}
 
-	var results []ImportResult
+	type preparedFile struct {
+		rel  string
+		data []byte
+	}
+	type preparedSkill struct {
+		name  string
+		files []preparedFile
+		bytes int64
+	}
+
+	// Validate and load every selected entry before touching the filesystem so
+	// any limit, zip, or validation error leaves the skills root unchanged.
+	var prepared []preparedSkill
 	var totalBytes int64
 	totalFiles := 0
-
 	for _, dir := range selected {
 		skillName := nameOverride
 		if skillName == "" {
@@ -311,7 +323,7 @@ func ExtractSkillsFromZip(root string, archive []byte, repoName, subpath, nameOv
 			return group[i].relPath < group[j].relPath
 		})
 
-		var skillBytes int64
+		ps := preparedSkill{name: skillName}
 		for _, item := range group {
 			totalFiles++
 			if totalFiles > maxExtractFiles {
@@ -334,17 +346,95 @@ func ExtractSkillsFromZip(root string, archive []byte, repoName, subpath, nameOv
 			if int64(len(content)) > remaining {
 				return nil, ErrArchiveTooBig
 			}
-			if _, err := WriteFile(root, skillName, item.relPath, string(content)); err != nil {
-				return nil, err
-			}
 			n := int64(len(content))
-			skillBytes += n
+			ps.files = append(ps.files, preparedFile{rel: item.relPath, data: content})
+			ps.bytes += n
 			totalBytes += n
 		}
+		prepared = append(prepared, ps)
+	}
+
+	// Stage every skill under one temporary directory in root, then swap them
+	// into place with backups so a failed commit can be rolled back.
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return nil, err
+	}
+	stageDir, err := os.MkdirTemp(root, ".import-stage-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(stageDir)
+
+	type swapAction struct {
+		target string
+		backup string
+		hadOld bool
+	}
+	var actions []swapAction
+	rollback := func() {
+		for i := len(actions) - 1; i >= 0; i-- {
+			a := actions[i]
+			if err := os.RemoveAll(a.target); err != nil {
+				continue
+			}
+			if a.hadOld {
+				_ = os.Rename(a.backup, a.target)
+			}
+		}
+	}
+
+	for i, sk := range prepared {
+		staged := filepath.Join(stageDir, fmt.Sprintf("skill-%d", i))
+		if err := os.Mkdir(staged, 0o755); err != nil {
+			rollback()
+			return nil, err
+		}
+		for _, f := range sk.files {
+			dest := filepath.Join(staged, filepath.FromSlash(f.rel))
+			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+				rollback()
+				return nil, err
+			}
+			if err := os.WriteFile(dest, f.data, 0o644); err != nil {
+				rollback()
+				return nil, err
+			}
+		}
+		target := filepath.Join(root, sk.name)
+		hadOld := false
+		if info, err := os.Lstat(target); err == nil {
+			if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+				rollback()
+				return nil, ErrInvalidSkill
+			}
+			hadOld = true
+		} else if !errors.Is(err, os.ErrNotExist) {
+			rollback()
+			return nil, err
+		}
+		backup := filepath.Join(stageDir, fmt.Sprintf("backup-%d", i))
+		if hadOld {
+			if err := os.Rename(target, backup); err != nil {
+				rollback()
+				return nil, err
+			}
+		}
+		if err := os.Rename(staged, target); err != nil {
+			if hadOld {
+				_ = os.Rename(backup, target)
+			}
+			rollback()
+			return nil, err
+		}
+		actions = append(actions, swapAction{target: target, backup: backup, hadOld: hadOld})
+	}
+
+	results := make([]ImportResult, 0, len(prepared))
+	for _, sk := range prepared {
 		results = append(results, ImportResult{
-			Name:  skillName,
-			Files: len(group),
-			Bytes: skillBytes,
+			Name:  sk.name,
+			Files: len(sk.files),
+			Bytes: sk.bytes,
 		})
 	}
 	return results, nil

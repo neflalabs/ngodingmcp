@@ -54,11 +54,11 @@ func TestCheckRejectsOutsidePaths(t *testing.T) {
 	}
 
 	blocked := [][]string{
-		{"gofmt", "-l", "/etc/passwd"},                   // would inspect a host file
-		{"go", "build", "-o", "/tmp/evil", "."},          // would write outside root
-		{"go", "build", "-o=/tmp/evil", "."},             // -flag=/abs bypass
+		{"gofmt", "-l", "/etc/passwd"},                     // would inspect a host file
+		{"go", "build", "-o", "/tmp/evil", "."},            // would write outside root
+		{"go", "build", "-o=/tmp/evil", "."},               // -flag=/abs bypass
 		{"go", "test", "-coverprofile=/tmp/evil.cov", "."}, // -flag=/abs bypass
-		{"go", "test", "-o=../outside.test", "."},        // relative escape
+		{"go", "test", "-o=../outside.test", "."},          // relative escape
 		{"git", "diff", "../../etc/passwd"},
 	}
 	for _, argv := range blocked {
