@@ -28,7 +28,10 @@
   ganti ke token ≥32 karakter disarankan.
 - `clientTokens` di `config.json` (dikelola dari **⚙ Settings**) berisi token
   tambahan per-client yang diterima di `/mcp` (Bearer atau X-API-Key) dan di
-  form consent OAuth, tetapi **tidak** untuk login Web UI. Token per-client
+  form consent OAuth, tetapi **tidak** untuk login Web UI. `GET /api/settings`
+  memasking token sebagai `"••••••••"`; nilai asli hanya dikirim on-demand
+  lewat `POST /api/settings/reveal-token` (`Cache-Control: no-store`) saat
+  tombol mata diklik. Token per-client
   dipetakan ke session ID stabil dari hash token (`tok-<hex>`), sehingga
   workspace tiap client terisolasi: client A bisa di workspace 1 sementara
   client B di workspace 2, atau keduanya di workspace 1 dengan lock tulis

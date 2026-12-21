@@ -12,12 +12,14 @@ Browser (Web UI) ──────────┘
 
 ## Fitur
 
-- **48 tool inti** yang selalu aktif: baca/tulis/list/pindah/hapus file, baca
-  per simbol (`outline`, `read_symbol`, `read_files`), edit presisi, search &
-  replace, statistik workspace, `validate_syntax`, `count_tokens`, git lokal &
-  remote, skills (`list_skills`, `read_skill`, `write_skill`, `import_skill`,
-  `delete_skill`, beserta alias `skills_list`/`skills_read`), serta manajemen
-  workspace (`list_workspaces`, `switch_workspace`, `session_info`).
+- **47 tool inti** yang selalu aktif: baca/tulis/list/pindah/hapus file
+  (`project_tree`, `list_history`, `undo_file`), baca per simbol (`outline`,
+  `read_symbol`, `read_files`), edit presisi (`replace_text`, `edit_file`,
+  `apply_patch`), search & replace, statistik workspace, `validate_syntax`,
+  `count_tokens`, git lokal & remote, serta skills (`list_skills`, `read_skill`,
+  `write_skill`, `import_skill`, `delete_skill`). Di server utama ditambah 3
+  tool switching workspace (`list_workspaces`, `switch_workspace`,
+  `session_info`).
 - **Edit atomik + diff**: `edit_file` menjalankan beberapa edit sekaligus (semua
   berhasil atau tidak ada yang ditulis) dan mengembalikan unified diff.
 - **Panduan proyek & skills untuk AI**: resource `ngodingmcp://agents` menyajikan
@@ -46,13 +48,17 @@ Browser (Web UI) ──────────┘
 - **Sandbox**: semua path dikunci di root workspace; file sensitif (`.env`,
   private key, `.git`) diblokir secara default.
 
-Jumlah tool: 48 secara default, 58 dengan `--allow-run` (+ `run_command`, 6
-tool proses, dan 3 tool inspeksi proses/port OS: `port_check`, `process_find`,
-`process_kill_pid`), 49 dengan `--allow-download` (+ `download_file`), atau 59
-kalau keduanya aktif. Modul `inspect`, `git_write`, dan `git_remote` bisa dimatikan
-dengan `--disable-tools`, `NGODINGMCP_DISABLE_TOOLS`, atau `disableTools` di
-`config.json` (profil minimal: 30 tool) supaya daftar tool yang dikirim ke
-model lebih hemat token. Daftar lengkap ada di [docs/tools.md](docs/tools.md).
+Jumlah tool: **47** tool inti (`mcpserver.New`), **50** di server utama
+(+ 3 tool workspace switching: `list_workspaces`, `switch_workspace`,
+`session_info`), **60** dengan `--allow-run` (+ `run_command`, 6 tool proses,
+dan 3 tool inspeksi proses/port OS: `port_check`, `process_find`,
+`process_kill_pid`), **51** dengan `--allow-download` (+ `download_file`), atau
+**61** kalau semua aktif (`tools.golden.json`). Modul `inspect`, `git_write`,
+dan `git_remote` bisa dimatikan lewat Web UI (**⚙ Settings → Tools &
+Security**), `--disable-tools`, `NGODINGMCP_DISABLE_TOOLS`, atau
+`disableTools` di `config.json` (profil minimal: **29** tool inti / **32**
+dengan workspace switching) supaya daftar tool yang dikirim ke model lebih hemat
+token. Daftar lengkap ada di [docs/tools.md](docs/tools.md).
 
 ## Requirements
 
@@ -126,10 +132,6 @@ Token statis tetap diterima sebagai alternatif.
 **Sesame AI** (custom MCP server): Awalnya NgodingMCP dibuat untuk menghubungkan salah satu AI dari Sesame AI agar dapat dipakai membantu *coding* di workspace lokal. Karena Sesame menyambung dari internet, NgodingMCP perlu diakses lewat HTTPS publik, misalnya di belakang reverse proxy TLS. Isi URL `https://<domain-kamu>/mcp`, lalu pilih autentikasi token (dikirim sebagai Bearer) atau API key dengan header `X-API-Key`. Alternatifnya: OAuth (lihat [docs/oauth.md](docs/oauth.md)) dengan `-public-url https://<domain-kamu>` (atau `-trusted-proxy` jika proxy dipercaya hanya untuk menurunkan scheme).
 
 **Kompatibilitas lain (Google, Claude, & ChatGPT):** Seiring perkembangannya, NgodingMCP diperluas agar mengikuti standar MCP (Streamable HTTP & OAuth 2.1) sehingga juga kompatibel untuk dihubungkan ke ekosistem **Google**, **Claude** dari **Anthropic**, serta **ChatGPT** (memerlukan paket **ChatGPT Plus** untuk dapat terhubung ke custom MCP server).
-`https://<domain-kamu>/mcp`, lalu pilih autentikasi token (dikirim sebagai
-Bearer) atau API key dengan header `X-API-Key`. Alternatifnya: OAuth (lihat
-[docs/oauth.md](docs/oauth.md)) dengan `-public-url https://<domain-kamu>` (atau `-trusted-proxy` jika
-proxy dipercaya hanya untuk menurunkan scheme).
 
 ## Konfigurasi
 

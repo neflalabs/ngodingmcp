@@ -7,10 +7,11 @@ tidak bisa keluar dari root.
 
 | Mode | Jumlah | Isi |
 |---|---|---|
-| Default | 48 | tool inti (file, edit, search, inspect, git, skills, workspaces) |
-| `--allow-run` | 58 | 48 inti + `run_command` + 6 tool proses + `port_check`, `process_find`, `process_kill_pid` |
-| `--allow-download` | 49 | 48 inti + `download_file` |
-| `--allow-run --allow-download` | 59 | semuanya |
+| Core (`mcpserver.New`) | 47 | tool inti (file, edit, search, inspect, git, skills) |
+| Default server (+ workspaces) | 50 | 47 inti + `list_workspaces`, `switch_workspace`, `session_info` |
+| `--allow-run` | 60 | 50 + `run_command` + 6 tool proses + `port_check`, `process_find`, `process_kill_pid` |
+| `--allow-download` | 51 | 50 + `download_file` |
+| `--allow-run --allow-download` | 61 | semuanya (sesuai `tools.golden.json`) |
 
 Daftar tool aktif bisa dicek di TUI (baris `tools: N active`). Kontrak semua tool
 (nama, deskripsi, anotasi, schema) dikunci di
@@ -28,9 +29,9 @@ tetap makan token. Tiga modul tool inti bisa dimatikan dengan `--disable-tools`,
 | `git_write` | `git_init`, `git_add`, `git_unstage`, `git_commit`, `git_create_branch`, `git_switch_branch` |
 | `git_remote` | `git_remote`, `git_fetch`, `git_pull`, `git_push`, `git_merge`, `git_github_*` |
 
-Tool file, edit, search, skills (`list_skills`, `read_skill`, `write_skill`, `import_skill`, `delete_skill`, `skills_list`, `skills_read`), workspaces (`list_workspaces`, `switch_workspace`, `session_info`), dan git read-only (`git_status`, `git_diff`, `git_log`)
-selalu aktif. Contoh profil paling kecil:
-`--disable-tools inspect,git_write,git_remote` (30 tool).
+Tool file, edit, search, skills (`list_skills`, `read_skill`, `write_skill`, `import_skill`, `delete_skill`), dan git read-only (`git_status`, `git_diff`, `git_log`)
+selalu aktif; tool workspaces (`list_workspaces`, `switch_workspace`, `session_info`) aktif saat `Options.Workspaces` diisi (selalu aktif di server utama). Contoh profil paling kecil:
+`--disable-tools inspect,git_write,git_remote` (**29** tool inti / **32** dengan workspace switching).
 
 ### Resource `AGENTS.md` dan Skills
 
@@ -41,7 +42,7 @@ Server menyediakan resource MCP on-demand (tidak masuk `tools/list`, jadi tidak 
 - `ngodingmcp://skills/{name}` (`text/markdown`): isi `SKILL.md` untuk skill tertentu.
 - `ngodingmcp://skills/{name}/{path}` (`text/plain`): file pendukung di dalam direktori skill.
 
-Untuk client yang hanya membaca tools, tersedia `list_skills`, `read_skill`, serta alias `skills_list` dan `skills_read`.
+Untuk client yang hanya membaca tools, tersedia `list_skills`, `read_skill`, `write_skill`, `delete_skill`, dan `import_skill`.
 
 ### Isi hasil tool
 
@@ -68,15 +69,15 @@ yang diteruskan ke model, jadi isi yang sama tidak dikirim dua kali:
 
 | Domain | Tool |
 |---|---|
-| File | `read_file`, `outline`, `read_symbol`, `read_files`, `write_file`, `list_files`, `file_info`, `mkdir_path`, `move_path`, `delete_path` |
-| Edit | `replace_text`, `edit_file`, `insert_text`, `delete_lines`, `replace_lines` |
+| File | `read_file`, `outline`, `read_symbol`, `read_files`, `write_file`, `list_files`, `project_tree`, `file_info`, `mkdir_path`, `move_path`, `delete_path`, `list_history`, `undo_file` |
+| Edit | `replace_text`, `edit_file`, `apply_patch`, `insert_text`, `delete_lines`, `replace_lines` |
 | Search | `search_text`, `search_and_replace` |
 | Inspect | `workspace_stats`, `validate_syntax`, `count_tokens` |
 | Git read | `git_status`, `git_diff`, `git_log` |
 | Git write | `git_init`, `git_add`, `git_unstage`, `git_commit`, `git_create_branch`, `git_switch_branch` |
 | Git remote | `git_remote`, `git_fetch`, `git_pull`, `git_push`, `git_merge`, `git_github_create_repo`, `git_github_runs`, `git_github_run_view`, `git_github_run_rerun` |
-| Skills | `list_skills`, `read_skill`, `skills_list`, `skills_read` |
-| Workspaces | `list_workspaces`, `switch_workspace`, `session_info` |
+| Skills | `list_skills`, `read_skill`, `write_skill`, `delete_skill`, `import_skill` |
+| Workspaces (`Options.Workspaces`) | `list_workspaces`, `switch_workspace`, `session_info` |
 
 Perilaku umum:
 

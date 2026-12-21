@@ -9,6 +9,7 @@
 | `ngodingmcp tui [flags]` | Buka control panel (`--root`, `--addr`, `--token` sebagai preset) |
 | `ngodingmcp -d` | Pasang/perbarui systemd user service lalu start (alias `--daemon`) |
 | `ngodingmcp status` / `logs` / `restart` / `stop` | Kelola service, lihat [service.md](service.md) |
+| `ngodingmcp key <create\|list\|revoke>` | Kelola API key di `keys.json` |
 | `ngodingmcp version` | Cetak versi, commit, dan waktu build (juga `-v`, `--version`) |
 | `ngodingmcp help` | Tampilkan bantuan (juga `-h`, `--help`) |
 
@@ -84,7 +85,10 @@ Lokasi: `~/.config/ngodingmcp/config.json`.
   `addr` (`host:port`), `token` (kosong = generate acak saat start), checkbox
   `runEnabled`, `runTier` (`read`/`build`/`ops`), `runCustomAllow`, `runCustomDeny`,
   `allowSensitive` (berlaku langsung, tanpa restart), `allowDownload`,
-  `publicUrl`, `trustedProxies`, `oauth`, dan daftar `clientTokens`.
+  `disableTools`, `publicUrl`, `trustedProxies`, `oauth`, dan daftar
+  `clientTokens`. `GET /api/settings` memasking token sebagai `"••••••••"`;
+  tombol mata di Web UI mengambil nilai asli secara on-demand lewat
+  `POST /api/settings/reveal-token` (`Cache-Control: no-store`).
 - Validasi server menolak `addr` tidak valid (`host:port`, port 1–65535) dan token
   yang memuat karakter berbahaya (`;`, `,`, `"`, `\`) atau karakter kontrol, atau
   lebih pendek dari 32 karakter (token kustom baru; kosong tetap berarti generate
@@ -117,8 +121,8 @@ Lokasi: `~/.config/ngodingmcp/config.json`.
   terikat ke session token tersebut.
 - Field `disableTools`: array nama modul tool inti yang tidak didaftarkan
   (`inspect`, `git_write`, `git_remote`), misalnya `["git_remote"]`. Nama yang
-  tidak dikenal membuat start gagal dengan daftar nama yang valid. Belum ada di
-  Web UI Settings; isi lewat file ini, env, atau flag.
+  tidak dikenal membuat start gagal dengan daftar nama yang valid. Bisa diatur
+  lewat Web UI (**⚙ Settings → Tools & Security**), file ini, env, atau flag.
 - Signing key, client OAuth terdaftar, dan hash refresh token disimpan di
   `~/.config/ngodingmcp/oauth.json` (bukan di `config.json`). Lihat [oauth.md](oauth.md).
 - Dipakai lagi pada run berikutnya, termasuk `ngodingmcp serve` tanpa flag.

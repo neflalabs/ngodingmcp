@@ -7,13 +7,16 @@ ngodingmcp/
 ├── main.go                     # entrypoint + routing subcommand: TUI (default), serve, tui,
 │                               #   version, help; -d/status/logs/restart/stop ke service_cmd.go
 ├── service_cmd.go              # subcommand -d, stop, restart, status, logs
+├── key_cmd.go                  # subcommand key (create, list, revoke)
 ├── AGENTS.md                   # panduan proyek, juga resource ngodingmcp://agents
 ├── Makefile                    # build, release, version, test, clean
 ├── docs/                       # dokumentasi detail (dirujuk dari README)
 ├── internal/
 │   ├── app/                    # wiring server bersama (dipakai CLI & TUI), workspace manager
 │   │   └── core.go             #   NewCore: inti MCP (workspace + tools) tanpa HTTP/auth/UI/TUI
+│   ├── audit/                  # JSONL audit logger (rotasi otomatis)
 │   ├── auth/                   # token auth (Bearer/X-API-Key) + session store UI (opaque)
+│   ├── logbuf/                 # ring buffer activity & connection logs untuk Web UI
 │   ├── oauth/                  # embedded OAuth 2.1 AS+RS untuk /mcp (MCP spec)
 │                               #   RFC 9728/8414 metadata, DCR (RFC 7591), PKCE,
 │                               #   ES256 access token, consent screen, `oauth.json`
@@ -38,23 +41,33 @@ ngodingmcp/
 │   │   ├── modules.go          #   modul tool inti yang bisa dimatikan (--disable-tools)
 │   │   ├── safe_error.go       #   scrub path host dari error, tahan workspace selama tool call
 │   │   ├── activity.go         #   log aktivitas per tool call
+│   │   ├── scope.go            #   middleware scope/permission
+│   │   ├── session.go          #   resolusi session ID
+│   │   ├── run_compact.go      #   pemadatan output run_command
 │   │   ├── resources.go        #   resource ngodingmcp://agents & ngodingmcp://skills (+ template)
-│   │   ├── tools_file.go       #   read/write/list/info/mkdir/move/delete
+│   │   ├── tools_file.go       #   read/write/list/info/mkdir/move/delete, project_tree, list_history, undo_file
 │   │   ├── tools_read.go       #   outline, read_symbol, read_files
-│   │   ├── tools_edit.go       #   replace_text, edit_file, insert/delete/replace_lines
+│   │   ├── tools_edit.go       #   replace_text, edit_file, apply_patch, insert/delete/replace_lines
 │   │   ├── tools_search.go     #   search_text, search_and_replace
 │   │   ├── tools_inspect.go    #   workspace_stats, validate_syntax, count_tokens
 │   │   ├── tools_git.go        #   git read-only + git write
 │   │   ├── tools_git_remote.go #   git remote/fetch/pull/push/merge, git_github_create_repo & actions
-│   │   ├── tools_skills.go     #   list_skills, read_skill, skills_list, skills_read
+│   │   ├── tools_skills.go     #   list_skills, read_skill, write_skill, delete_skill, import_skill
+│   │   ├── tools_workspace.go  #   list_workspaces, switch_workspace, session_info
 │   │   ├── tools_run.go        #   run_command (opt-in)
 │   │   ├── tools_process.go    #   background process tools (opt-in)
+│   │   ├── tools_sysproc.go    #   port_check, process_find, process_kill_pid (opt-in)
 │   │   ├── tools_download.go   #   download_file (opt-in)
-│   │   └── testdata/tools.golden.json  # kontrak semua 50 tool (TestToolContract)
-│   └── webui/                  # REST API (termasuk /api/upload, /api/workspaces) + embedded UI
-│       └── web/                # index.html, login.html, login.js, theme.js, style.css,
-│                               #   app.js, core.js, dialog.js, editor.js, icons.js,
-│                               #   markdown.js, processes.js, tabs.js, tools.js, tree.js, workspaces.js
+│   │   └── testdata/tools.golden.json  # kontrak semua 61 tool (TestToolContract)
+│   └── webui/                  # REST API (/api/*) + embedded UI
+│       ├── static.go           #   asset bundling (style.css, hljs.bundle.js), ETag, gzip, CSP
+│       ├── auth_handlers.go    #   /login, /logout, session cookie & login throttling
+│       ├── settings.go         #   GET/PUT /api/settings, POST /api/settings/reveal-token
+│       ├── assets_contract_test.go # tes bundle asset, cache-busting, & ikon SVG
+│       └── web/                # index.html, login.html, login.js, theme.js, css/, vendor/,
+│                               #   app.js, changes.js, core.js, dialog.js, editor.js, highlight.js,
+│                               #   icons.js, logs.js, markdown.js, processes.js, sw.js, tabs.js,
+│                               #   tools.js, tree.js, workspaces.js
 ├── main_test.go, service_cmd_test.go
 └── internal/*/*_test.go        # app, buildinfo, config, fetch, gitwrite, mcpserver, procman,
                                 #   oauth, runner, service, tui, webui, workspace
@@ -101,7 +114,7 @@ dinaikkan, ubah di kedua tempat.
 Build, versi, dan `make clean`: lihat [versioning.md](versioning.md).
 
 Nama, deskripsi, anotasi, dan schema semua tool dikunci oleh `TestToolContract`
-(`internal/mcpserver/testdata/tools.golden.json`, 50 tool dengan semua opt-in
+(`internal/mcpserver/testdata/tools.golden.json`, 61 tool dengan semua opt-in
 aktif). Kalau kontrak tool memang sengaja diubah, perbarui snapshot lalu review
 diff-nya:
 

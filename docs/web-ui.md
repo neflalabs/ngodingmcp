@@ -33,7 +33,8 @@ UI-nya bawaan (embedded di binary, tanpa dependency frontend):
   settings, dll.) memakai dialog UI sendiri, bukan `prompt`/`confirm`/`alert`
   bawaan browser; tombol **Cancel**, Escape, atau klik backdrop membatalkan;
 - workspace selector;
-- **⚙ Settings** — panel 4 tab (**General & Auth**, **Commands & Tier**, **Tools & Security**, **Network & OAuth**) yang tersimpan ke `config.json`: listen address, auth token, per-client tokens (`clientTokens`), `run_command` & processes (termasuk selector tier `read` / `build` / `ops`, editor `customAllow` / `customDeny`, catatan cakupan global, dan badge `Locked by flag/env` / `Overridden by allowlist`), sensitive files (applied live), `download_file`, plus OAuth Public URL, trusted proxies, dan OAuth toggle. Perubahan berlaku setelah server restart, kecuali toggle sensitive-files dan client tokens (berlaku pada request `/mcp` berikutnya). Lihat [run-and-processes.md](run-and-processes.md) dan [oauth.md](oauth.md);
+- **⚙ Settings** — panel 4 tab (**General & Auth**, **Commands & Tier**, **Tools & Security**, **Network & OAuth**) yang tersimpan ke `config.json`: listen address, auth token (dimasking di `GET /api/settings`; tombol mata memanggil `POST /api/settings/reveal-token` on-demand dengan `Cache-Control: no-store`), per-client tokens (`clientTokens`), `run_command` & processes (termasuk selector tier `read` / `build` / `ops`, editor `customAllow` / `customDeny`, catatan cakupan global, dan badge `Locked by flag/env` / `Overridden by allowlist`), sensitive files (applied live), `download_file`, `disableTools` (`inspect`, `git_write`, `git_remote`), plus OAuth Public URL, trusted proxies, dan OAuth toggle. Perubahan berlaku setelah server restart, kecuali toggle sensitive-files dan client tokens (berlaku pada request `/mcp` berikutnya). Lihat [run-and-processes.md](run-and-processes.md) dan [oauth.md](oauth.md);
+- aset statis di-bundle server-side dan di-cache dengan ETag/gzip: seluruh CSS digabung ke `/static/style.css`, sedangkan `highlight.js` core + 9 bahasa digabung ke `/static/hljs.bundle.js` (lihat `internal/webui/static.go`);
 - sidebar yang bisa di-collapse (tombol ☰ atau `Ctrl+B`; statusnya diingat browser);
 - responsif penuh: di layar ≤720px sidebar jadi overlay dengan backdrop, tombol-tombol
   topbar menyusut jadi ikon (ada breakpoint ekstra di ≤480px), tabel stats bisa
@@ -153,11 +154,16 @@ discovery dan flow OAuth (`/.well-known/...`, `/oauth/...`) terbuka.
 | `GET /api/info` | info server, termasuk `version` dan `built` |
 | `GET /api/events` | SSE: frame `hello` berisi `seq` revisions saat koneksi, event perubahan workspace (`seq`, `op`, `path`, `from`) secara berurutan, dan event `{"op":"sessions"}` saat daftar session MCP aktif berubah; heartbeat `: ping` tiap 25 detik |
 | `GET /api/tree` | file tree (`?recursive=1`: maks 2000 entri, direktori berat diskip, respons `truncated: true` bila terpotong) |
-| `GET /api/file`, `PUT /api/file`, `DELETE /api/file` | baca, simpan, hapus file |
+| `GET /api/file`, `PUT /api/file`, `DELETE /api/file`, `GET /api/raw` | baca, simpan, hapus file, dan raw file |
 | `POST /api/mkdir`, `POST /api/rename` | buat folder, rename/pindah |
 | `GET /api/search`, `POST /api/search-replace` | search, search & replace |
 | `GET /api/stats`, `GET /api/validate` | statistik workspace, cek sintaks |
 | `POST /api/upload?dir=…&overwrite=…` | upload file (lihat di atas) |
+| `GET /api/settings`, `PUT /api/settings` | baca (token dimasking) dan simpan setting ke `config.json` |
+| `POST /api/settings/reveal-token` | tampilkan nilai token asli secara on-demand (`Cache-Control: no-store`) |
+| `POST /api/restart` | jadwalkan restart service systemd |
+| `GET /api/logs`, `GET /api/logs/stream` | riwayat dan stream SSE activity & connection logs |
+| `GET /api/changes` | riwayat diff perubahan kode |
 | `GET /api/workspaces` | daftar workspace tersimpan |
 | `POST /api/workspaces` | tambah workspace |
 | `PUT /api/workspaces/{name}` | ubah nama/setelan |
@@ -167,6 +173,7 @@ discovery dan flow OAuth (`/.well-known/...`, `/oauth/...`) terbuka.
 | `GET /api/processes/{name}/logs?tail=200` atau `?after=<nextSeq>` | log proses |
 | `POST /api/processes/{name}/stop` | stop proses |
 | `POST /api/processes/{name}/restart` | restart proses |
+| `DELETE /api/processes/{name}`, `POST /api/processes/clear-exited` | hapus satu proses atau bersihkan semua proses yang sudah keluar |
 | `POST /api/processes/stop-all` | stop semua proses |
 
 Endpoint `/api/processes...` hanya ada kalau `--allow-run` aktif.
