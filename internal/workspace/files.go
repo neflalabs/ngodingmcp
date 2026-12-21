@@ -116,15 +116,23 @@ func (w *Workspace) ListFilesWithOptions(rel string, o ListOptions) ([]Entry, bo
 			if !d.IsDir() && !w.walkFileSafe(p, d) {
 				return nil // symlink escaping the root (or broken link)
 			}
-			di, err := d.Info()
-			if err != nil {
+			isDir := d.IsDir()
+			var size int64
+			if d.Type()&fs.ModeSymlink != 0 {
+				if fi, err := os.Stat(p); err == nil {
+					isDir = fi.IsDir()
+					size = fi.Size()
+				}
+			} else if di, err := d.Info(); err == nil {
+				size = di.Size()
+			} else {
 				return nil // skip unreadable entries instead of aborting the walk
 			}
 			entries = append(entries, Entry{
 				Name:  d.Name(),
 				Path:  w.relPath(p),
-				IsDir: d.IsDir(),
-				Size:  di.Size(),
+				IsDir: isDir,
+				Size:  size,
 			})
 			return nil
 		})
@@ -148,15 +156,23 @@ func (w *Workspace) ListFilesWithOptions(rel string, o ListOptions) ([]Entry, bo
 				truncated = true
 				break
 			}
-			di, err := d.Info()
-			if err != nil {
+			isDir := d.IsDir()
+			var size int64
+			if d.Type()&fs.ModeSymlink != 0 {
+				if fi, err := os.Stat(p); err == nil {
+					isDir = fi.IsDir()
+					size = fi.Size()
+				}
+			} else if di, err := d.Info(); err == nil {
+				size = di.Size()
+			} else {
 				continue
 			}
 			entries = append(entries, Entry{
 				Name:  d.Name(),
 				Path:  w.relPath(p),
-				IsDir: d.IsDir(),
-				Size:  di.Size(),
+				IsDir: isDir,
+				Size:  size,
 			})
 		}
 	}
@@ -206,7 +222,7 @@ func (w *Workspace) Stat(rel string) (Info, error) {
 	}
 	if !info.IsDir() && info.Size() <= w.MaxRead() {
 		if data, err := os.ReadFile(full); err == nil && !looksBinary(data) {
-			out.Lines = countLines(string(data))
+			out.Lines = countLinesBytes(data)
 		}
 	}
 	return out, nil

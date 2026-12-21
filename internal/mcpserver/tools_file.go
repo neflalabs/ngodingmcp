@@ -88,9 +88,6 @@ func addWriteFile(s *mcp.Server, ws Workspace) {
 		unlock := lockWrite(ctx)
 		defer unlock()
 		activeWS := resolveWorkspace(ctx, ws)
-		if err := activeWS.CheckHash(in.Path, in.ExpectedHash); err != nil {
-			return nil, writeFileOut{}, err
-		}
 		old, existed := "", false
 		if prev, err := activeWS.ReadFile(in.Path, 0, 0); err == nil {
 			old, existed = prev.Content, true
@@ -310,9 +307,6 @@ func addDeletePath(s *mcp.Server, ws Workspace) {
 		unlock := lockWrite(ctx)
 		defer unlock()
 		activeWS := resolveWorkspace(ctx, ws)
-		if err := activeWS.CheckHash(in.Path, in.ExpectedHash); err != nil {
-			return nil, deletePathOut{}, err
-		}
 		if err := activeWS.DeleteIfHash(in.Path, in.Recursive, in.ExpectedHash); err != nil {
 			return nil, deletePathOut{}, err
 		}

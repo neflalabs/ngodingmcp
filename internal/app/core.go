@@ -50,6 +50,16 @@ func newChangeHistoryCache() *changeHistoryCache {
 	return &changeHistoryCache{buffers: make(map[string]*changehistory.Buffer)}
 }
 
+func (c *changeHistoryCache) evict(root string) {
+	if c == nil || root == "" {
+		return
+	}
+	key := canonicalRoot(root)
+	c.mu.Lock()
+	delete(c.buffers, key)
+	c.mu.Unlock()
+}
+
 func canonicalRoot(root string) string {
 	abs, err := filepath.Abs(root)
 	if err != nil {
@@ -256,6 +266,7 @@ func NewCore(cfg Config) (*Core, error) {
 			stopForward: stopForward,
 		}, nil
 	})
+	pool.onEvict = historyCache.evict
 	// Do not seed the pool with ws/runner/procs: those pointers belong to
 	// the Web UI's active workspace and are mutated when the user switches
 	// workspace there. Each MCP session gets its own pool entry instead, so a

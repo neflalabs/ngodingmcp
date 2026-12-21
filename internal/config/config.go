@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 )
 
 // Config holds the fields remembered between TUI runs.
@@ -116,15 +118,38 @@ func Load() Config {
 	return c
 }
 
+var readOnlyCache struct {
+	mu      sync.Mutex
+	path    string
+	size    int64
+	modTime time.Time
+	cfg     Config
+	valid   bool
+}
+
 // LoadReadOnly reads the config without mutating the file on disk. It returns
 // an error when the file cannot be read or parsed (including os.ErrNotExist),
 // so callers that refresh state at runtime can keep their last good snapshot
 // instead of revoking tokens or moving a partially-written file aside.
+// Results are cached by path, size, and mtime to avoid re-reading and
+// unmarshaling unchanged config on every request.
 func LoadReadOnly() (Config, error) {
 	p, err := Path()
 	if err != nil {
 		return Config{}, err
 	}
+	fi, err := os.Stat(p)
+	if err != nil {
+		return Config{}, err
+	}
+	readOnlyCache.mu.Lock()
+	if readOnlyCache.valid && readOnlyCache.path == p && readOnlyCache.size == fi.Size() && readOnlyCache.modTime.Equal(fi.ModTime()) {
+		c := readOnlyCache.cfg
+		readOnlyCache.mu.Unlock()
+		return c, nil
+	}
+	readOnlyCache.mu.Unlock()
+
 	data, err := os.ReadFile(p)
 	if err != nil {
 		return Config{}, err
@@ -133,6 +158,13 @@ func LoadReadOnly() (Config, error) {
 	if err := json.Unmarshal(data, &c); err != nil {
 		return Config{}, err
 	}
+	readOnlyCache.mu.Lock()
+	readOnlyCache.path = p
+	readOnlyCache.size = fi.Size()
+	readOnlyCache.modTime = fi.ModTime()
+	readOnlyCache.cfg = c
+	readOnlyCache.valid = true
+	readOnlyCache.mu.Unlock()
 	return c, nil
 }
 

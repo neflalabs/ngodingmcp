@@ -162,7 +162,8 @@ func addProcessLogs(s *mcp.Server, mgr *procman.Manager) {
 		timestamps := in.Timestamps == nil || *in.Timestamps
 		var b strings.Builder
 		fmt.Fprintf(&b, "%s (%s, pid %d, %s)\n", info.Name, processStatus(info), info.PID, formatDuration(info.DurationMS))
-		if body := formatLogLines(logs, timestamps); body != "" {
+		body := formatLogLines(logs, timestamps)
+		if body != "" {
 			b.WriteString("\n")
 			b.WriteString(body)
 			b.WriteString("\n")
@@ -174,7 +175,7 @@ func addProcessLogs(s *mcp.Server, mgr *procman.Manager) {
 		fmt.Fprintf(&b, "next_seq: %d", logs.NextSeq)
 		return textResult(b.String()), processLogsOut{
 			Info:      info,
-			Logs:      formatLogLines(logs, timestamps),
+			Logs:      body,
 			Lines:     logs.Lines,
 			NextSeq:   logs.NextSeq,
 			Truncated: logs.Truncated,

@@ -218,9 +218,9 @@ func (w *Workspace) countOne(rel string) (TokenCount, error) {
 		sz := fi.Size()
 		var lines int
 		if sz <= w.MaxRead() {
-			data, err := io.ReadAll(f)
-			if err == nil && !looksBinary(data) {
-				lines = countLines(string(data))
+			data, err := io.ReadAll(io.LimitReader(f, w.MaxRead()+1))
+			if err == nil && int64(len(data)) <= w.MaxRead() && !looksBinary(data) {
+				lines = countLinesBytes(data)
 			}
 		}
 		_ = f.Close()
@@ -253,7 +253,7 @@ func (w *Workspace) countFile(full, relp string) (TokenCount, error) {
 	var lines int
 	if sz <= w.MaxRead() {
 		if data, err := os.ReadFile(full); err == nil && !looksBinary(data) {
-			lines = countLines(string(data))
+			lines = countLinesBytes(data)
 		}
 	}
 	return TokenCount{

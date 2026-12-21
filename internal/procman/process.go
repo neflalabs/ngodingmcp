@@ -10,11 +10,14 @@ import (
 
 // Process is one supervised child process.
 type Process struct {
-	name      string
-	argv      []string
-	dir       string
-	env       map[string]string
-	cmd       *exec.Cmd
+	name         string
+	argv         []string
+	dir          string
+	env          map[string]string
+	readyLog     string
+	readyPort    int
+	readyTimeout time.Duration
+	cmd          *exec.Cmd
 	tree      *processTree
 	logs      *logBuffer
 	startedAt time.Time

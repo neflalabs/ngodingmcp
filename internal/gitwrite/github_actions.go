@@ -300,7 +300,7 @@ func (g *Git) ViewGitHubRun(ctx context.Context, o GitHubRunViewOptions) (GitHub
 	}
 
 	if o.FailedLogs {
-		logsOut, logErr := g.gh(ctx, "run", "view", idStr, "--log-failed")
+		logsOut, truncated, logErr := g.ghTail(ctx, maxFailedLogBytes, "run", "view", idStr, "--log-failed")
 		if logErr != nil {
 			// If the run hasn't failed or has no failed logs yet, record note instead of failing whole view.
 			detail.FailedLogs = "(no failed step logs available: " + logErr.Error() + ")"
@@ -309,8 +309,9 @@ func (g *Git) ViewGitHubRun(ctx context.Context, o GitHubRunViewOptions) (GitHub
 			if len(logsOut) > maxFailedLogBytes {
 				// Keep the tail of failed logs because errors are usually at the bottom.
 				logsOut = logsOut[len(logsOut)-maxFailedLogBytes:]
-				detail.LogsTruncated = true
+				truncated = true
 			}
+			detail.LogsTruncated = truncated
 			detail.FailedLogs = logsOut
 		}
 	}

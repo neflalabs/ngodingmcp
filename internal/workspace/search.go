@@ -320,8 +320,13 @@ func (w *Workspace) attachContextLines(matches []Match, ctxLines int) {
 				cache[m.Path] = nil
 				continue
 			}
+			fi, err := os.Stat(full)
+			if err != nil || !fi.Mode().IsRegular() || fi.Size() > w.MaxRead() {
+				cache[m.Path] = nil
+				continue
+			}
 			data, err := os.ReadFile(full)
-			if err != nil {
+			if err != nil || looksBinary(data) {
 				cache[m.Path] = nil
 				continue
 			}
@@ -421,16 +426,15 @@ func (w *Workspace) SearchReplace(rel, pattern, replacement, glob string, dryRun
 		if put != nil {
 			defer put()
 		}
-		if !re.Match(data) {
-			return fileResult{}, 0
-		}
-		count := len(re.FindAllIndex(data, -1))
+		matches := re.FindAllIndex(data, -1)
+		count := len(matches)
 		if count == 0 {
 			return fileResult{}, 0
 		}
-		content := string(data)
-		fr := fileResult{matched: true, relpath: w.relPath(p), count: count, original: content}
+		fr := fileResult{matched: true, relpath: w.relPath(p), count: count}
 		if !dryRun {
+			content := string(data)
+			fr.original = content
 			fr.updated = re.ReplaceAllString(content, replacement)
 		}
 		return fr, 1

@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -128,7 +129,7 @@ func validateJSON(full, relp string) (SyntaxResult, error) {
 			if offset > len(data) {
 				offset = len(data)
 			}
-			line := 1 + strings.Count(string(data[:offset]), "\n")
+			line := 1 + bytes.Count(data[:offset], []byte("\n"))
 			se = SyntaxError{Line: line, Col: 0, Message: syntaxErr.Error()}
 		} else {
 			se = SyntaxError{Line: 0, Col: 0, Message: err.Error()}

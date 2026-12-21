@@ -409,11 +409,14 @@ func (r *Runner) checkOutsidePaths(argv []string) error {
 		if i := strings.IndexByte(value, '='); i >= 0 {
 			value = value[i+1:]
 		} else if strings.HasPrefix(tok, "-") && !strings.HasPrefix(tok, "--") && len(tok) > 2 {
-			// Guard glued short-flag values such as -o/tmp/out or -o../out.
+			// Guard glued short-flag values such as -o/tmp/out, -o../out, or -olink/out.yml.
 			attached := tok[2:]
 			pa := strings.ReplaceAll(attached, "\\", "/")
 			if filepath.IsAbs(attached) || strings.HasPrefix(pa, "/") || filepath.VolumeName(attached) != "" || strings.Contains(pa, "..") {
 				return fmt.Errorf("%w: argument %q references a path outside the workspace root", ErrNotAllowed, tok)
+			}
+			if err := checkSymlinkAncestors(root, tok, attached); err != nil {
+				return err
 			}
 		}
 		if value == "" {
@@ -428,24 +431,31 @@ func (r *Runner) checkOutsidePaths(argv []string) error {
 				return fmt.Errorf("%w: argument %q escapes the workspace root", ErrNotAllowed, tok)
 			}
 		}
-		full := filepath.Join(root, filepath.FromSlash(value))
-		for {
-			if _, err := os.Lstat(full); err == nil {
-				resolved, err := filepath.EvalSymlinks(full)
-				if err != nil {
-					return fmt.Errorf("resolve %q: %w", tok, err)
-				}
-				if pathOutside(root, resolved) {
-					return fmt.Errorf("%w: argument %q points outside the workspace root", ErrNotAllowed, tok)
-				}
-				break
-			}
-			parent := filepath.Dir(full)
-			if parent == full {
-				break
-			}
-			full = parent
+		if err := checkSymlinkAncestors(root, tok, value); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+func checkSymlinkAncestors(root, tok, relPath string) error {
+	full := filepath.Join(root, filepath.FromSlash(relPath))
+	for {
+		if _, err := os.Lstat(full); err == nil {
+			resolved, err := filepath.EvalSymlinks(full)
+			if err != nil {
+				return fmt.Errorf("resolve %q: %w", tok, err)
+			}
+			if pathOutside(root, resolved) {
+				return fmt.Errorf("%w: argument %q points outside the workspace root", ErrNotAllowed, tok)
+			}
+			break
+		}
+		parent := filepath.Dir(full)
+		if parent == full {
+			break
+		}
+		full = parent
 	}
 	return nil
 }

@@ -282,11 +282,14 @@ func ExtractSkillsFromZip(root string, archive []byte, repoName, subpath, nameOv
 		bytes int64
 	}
 
-	// Validate and load every selected entry before touching the filesystem so
-	// any limit, zip, or validation error leaves the skills root unchanged.
-	var prepared []preparedSkill
-	var totalBytes int64
-	totalFiles := 0
+	// Check for duplicate skill names before extracting anything, and stage
+	// directly to disk under root so large archives don't double-buffer in RAM.
+	type plannedSkill struct {
+		name  string
+		group []zipSkillFile
+	}
+	seenNames := make(map[string]string, len(selected))
+	planned := make([]plannedSkill, 0, len(selected))
 	for _, dir := range selected {
 		skillName := nameOverride
 		if skillName == "" {
@@ -299,6 +302,10 @@ func ExtractSkillsFromZip(root string, archive []byte, repoName, subpath, nameOv
 		if !isSafeSegment(skillName) {
 			return nil, ErrInvalidSkill
 		}
+		if prevDir, dup := seenNames[skillName]; dup {
+			return nil, fmt.Errorf("%w: duplicate skill name %q from %q and %q; specify path to import one", ErrInvalidSkill, skillName, prevDir, dir)
+		}
+		seenNames[skillName] = dir
 
 		prefix := ""
 		if dir != "" {
@@ -322,40 +329,9 @@ func ExtractSkillsFromZip(root string, archive []byte, repoName, subpath, nameOv
 		sort.Slice(group, func(i, j int) bool {
 			return group[i].relPath < group[j].relPath
 		})
-
-		ps := preparedSkill{name: skillName}
-		for _, item := range group {
-			totalFiles++
-			if totalFiles > maxExtractFiles {
-				return nil, fmt.Errorf("%w: too many files", ErrArchiveTooBig)
-			}
-			rc, err := item.file.Open()
-			if err != nil {
-				return nil, err
-			}
-			remaining := maxExtractBytes - totalBytes
-			if remaining < 0 {
-				_ = rc.Close()
-				return nil, ErrArchiveTooBig
-			}
-			content, err := io.ReadAll(io.LimitReader(rc, remaining+1))
-			_ = rc.Close()
-			if err != nil {
-				return nil, err
-			}
-			if int64(len(content)) > remaining {
-				return nil, ErrArchiveTooBig
-			}
-			n := int64(len(content))
-			ps.files = append(ps.files, preparedFile{rel: item.relPath, data: content})
-			ps.bytes += n
-			totalBytes += n
-		}
-		prepared = append(prepared, ps)
+		planned = append(planned, plannedSkill{name: skillName, group: group})
 	}
 
-	// Stage every skill under one temporary directory in root, then swap them
-	// into place with backups so a failed commit can be rolled back.
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return nil, err
 	}
@@ -364,6 +340,59 @@ func ExtractSkillsFromZip(root string, archive []byte, repoName, subpath, nameOv
 		return nil, err
 	}
 	defer os.RemoveAll(stageDir)
+
+	var totalBytes int64
+	totalFiles := 0
+	results := make([]ImportResult, 0, len(planned))
+	for i, sk := range planned {
+		staged := filepath.Join(stageDir, fmt.Sprintf("skill-%d", i))
+		if err := os.Mkdir(staged, 0o755); err != nil {
+			return nil, err
+		}
+		var skillBytes int64
+		for _, item := range sk.group {
+			totalFiles++
+			if totalFiles > maxExtractFiles {
+				return nil, fmt.Errorf("%w: too many files", ErrArchiveTooBig)
+			}
+			remaining := maxExtractBytes - totalBytes
+			if remaining < 0 {
+				return nil, ErrArchiveTooBig
+			}
+			dest := filepath.Join(staged, filepath.FromSlash(item.relPath))
+			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+				return nil, err
+			}
+			rc, err := item.file.Open()
+			if err != nil {
+				return nil, err
+			}
+			f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+			if err != nil {
+				_ = rc.Close()
+				return nil, err
+			}
+			n, copyErr := io.Copy(f, io.LimitReader(rc, remaining+1))
+			closeErr := f.Close()
+			_ = rc.Close()
+			if copyErr != nil {
+				return nil, copyErr
+			}
+			if closeErr != nil {
+				return nil, closeErr
+			}
+			if n > remaining {
+				return nil, ErrArchiveTooBig
+			}
+			skillBytes += n
+			totalBytes += n
+		}
+		results = append(results, ImportResult{
+			Name:  sk.name,
+			Files: len(sk.group),
+			Bytes: skillBytes,
+		})
+	}
 
 	type swapAction struct {
 		target string
@@ -383,23 +412,8 @@ func ExtractSkillsFromZip(root string, archive []byte, repoName, subpath, nameOv
 		}
 	}
 
-	for i, sk := range prepared {
+	for i, sk := range planned {
 		staged := filepath.Join(stageDir, fmt.Sprintf("skill-%d", i))
-		if err := os.Mkdir(staged, 0o755); err != nil {
-			rollback()
-			return nil, err
-		}
-		for _, f := range sk.files {
-			dest := filepath.Join(staged, filepath.FromSlash(f.rel))
-			if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-				rollback()
-				return nil, err
-			}
-			if err := os.WriteFile(dest, f.data, 0o644); err != nil {
-				rollback()
-				return nil, err
-			}
-		}
 		target := filepath.Join(root, sk.name)
 		hadOld := false
 		if info, err := os.Lstat(target); err == nil {
@@ -427,15 +441,6 @@ func ExtractSkillsFromZip(root string, archive []byte, repoName, subpath, nameOv
 			return nil, err
 		}
 		actions = append(actions, swapAction{target: target, backup: backup, hadOld: hadOld})
-	}
-
-	results := make([]ImportResult, 0, len(prepared))
-	for _, sk := range prepared {
-		results = append(results, ImportResult{
-			Name:  sk.name,
-			Files: len(sk.files),
-			Bytes: sk.bytes,
-		})
 	}
 	return results, nil
 }

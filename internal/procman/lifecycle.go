@@ -83,6 +83,9 @@ func (m *Manager) Restart(name string, grace time.Duration) (Info, error) {
 	argv := append([]string(nil), p.argv...)
 	dir := p.dir
 	env := copyEnv(p.env)
+	readyLog := p.readyLog
+	readyPort := p.readyPort
+	readyTimeout := p.readyTimeout
 
 	if _, err := m.Stop(name, grace, true); err != nil {
 		return Info{}, err
@@ -94,7 +97,15 @@ func (m *Manager) Restart(name string, grace time.Duration) (Info, error) {
 			rel = r
 		}
 	}
-	return m.StartWithOptions(StartOptions{Name: name, Argv: argv, Dir: rel, Env: env})
+	return m.StartWithOptions(StartOptions{
+		Name:         name,
+		Argv:         argv,
+		Dir:          rel,
+		Env:          env,
+		ReadyLog:     readyLog,
+		ReadyPort:    readyPort,
+		ReadyTimeout: readyTimeout,
+	})
 }
 
 // Shutdown stops every running process and marks the manager closed.

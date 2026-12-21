@@ -413,18 +413,24 @@ func (g *Git) prepareNetwork(ctx context.Context, remote string) error {
 	if err := g.requireRemote(ctx, remote); err != nil {
 		return err
 	}
+	if err := g.checkLocalConfig(ctx); err != nil {
+		return err
+	}
 	// A remote can be written straight into .git/config (for example by a
 	// clone). Recheck the stored URLs, not just the ones git_remote accepted.
 	for _, key := range []string{"remote." + remote + ".url", "remote." + remote + ".pushurl"} {
-		raw, _ := g.git(ctx, "", "config", "--get", key)
-		if strings.TrimSpace(raw) == "" {
-			continue
-		}
-		if err := g.checkRemoteURLHost(ctx, raw); err != nil {
-			return err
+		raw, _, _ := g.run(ctx, runOpts{noGuard: true}, "config", "--get-all", key)
+		for _, line := range strings.Split(raw, "\n") {
+			u := strings.TrimSpace(line)
+			if u == "" {
+				continue
+			}
+			if err := g.checkRemoteURLHost(ctx, u); err != nil {
+				return err
+			}
 		}
 	}
-	return g.checkLocalConfig(ctx)
+	return nil
 }
 
 // UntrustedLocalKeys is defined in internal/gitutil so gitread and gitwrite

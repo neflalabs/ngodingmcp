@@ -130,9 +130,21 @@ func (g *Git) CreateGitHubRepo(ctx context.Context, o GitHubRepoOptions) (GitHub
 // gh runs one gh command detached from any terminal, with prompts, pagers,
 // colours and the update check turned off, and returns stdout.
 func (g *Git) gh(ctx context.Context, args ...string) (string, error) {
+	out, _, err := g.ghWithOutput(ctx, nil, args...)
+	return out, err
+}
+
+// ghTail runs one gh command while keeping only the last maxBytes of stdout
+// (avoiding head-truncation before tail-slicing large logs).
+func (g *Git) ghTail(ctx context.Context, maxBytes int, args ...string) (string, bool, error) {
+	tb := &tailBuffer{max: maxBytes}
+	return g.ghWithOutput(ctx, tb, args...)
+}
+
+func (g *Git) ghWithOutput(ctx context.Context, tail *tailBuffer, args ...string) (string, bool, error) {
 	bin, err := exec.LookPath("gh")
 	if err != nil {
-		return "", ErrNoGH
+		return "", false, ErrNoGH
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -145,18 +157,27 @@ func (g *Git) gh(ctx context.Context, args ...string) (string, error) {
 		"GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "GH_PAGER=cat",
 		"NO_COLOR=1", "CLICOLOR=0", "GH_SPINNER_DISABLED=1", "BROWSER=false")
 	detach(cmd)
-	var stdout, stderr cappedBuffer
+	var stdout cappedBuffer
 	stdout.max = maxGHOutputBytes
+	var stderr cappedBuffer
 	stderr.max = maxGHOutputBytes
-	cmd.Stdout = &stdout
+	if tail != nil {
+		cmd.Stdout = tail
+	} else {
+		cmd.Stdout = &stdout
+	}
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
-			return "", fmt.Errorf("gh %s timed out after %s: %w", firstCommand(args), g.remoteTimeout, context.DeadlineExceeded)
+			return "", false, fmt.Errorf("gh %s timed out after %s: %w", firstCommand(args), g.remoteTimeout, context.DeadlineExceeded)
 		}
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
-			msg = strings.TrimSpace(stdout.String())
+			if tail != nil {
+				msg = strings.TrimSpace(tail.String())
+			} else {
+				msg = strings.TrimSpace(stdout.String())
+			}
 		}
 		if msg == "" {
 			msg = err.Error()
@@ -169,11 +190,47 @@ func (g *Git) gh(ctx context.Context, args ...string) (string, error) {
 		}
 		e := g.ws.SafeError(&scrubbedError{msg: ScrubCredentials(sub + ": " + msg), err: err})
 		if h := ghHint(msg); h != "" {
-			return "", &hintError{err: e, hint: h}
+			return "", false, &hintError{err: e, hint: h}
 		}
-		return "", e
+		return "", false, e
 	}
-	return g.ws.ScrubPaths(ScrubCredentials(stdout.String())), nil
+	if tail != nil {
+		return g.ws.ScrubPaths(ScrubCredentials(tail.String())), tail.truncated, nil
+	}
+	return g.ws.ScrubPaths(ScrubCredentials(stdout.String())), stdout.truncated, nil
+}
+
+// tailBuffer keeps only the trailing max bytes written to it.
+type tailBuffer struct {
+	max       int
+	buf       []byte
+	truncated bool
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	n := len(p)
+	if t.max <= 0 {
+		t.buf = append(t.buf, p...)
+		return n, nil
+	}
+	if len(p) >= t.max {
+		t.buf = append(t.buf[:0], p[len(p)-t.max:]...)
+		t.truncated = true
+		return n, nil
+	}
+	total := len(t.buf) + len(p)
+	if total > t.max {
+		drop := total - t.max
+		copy(t.buf, t.buf[drop:])
+		t.buf = t.buf[:len(t.buf)-drop]
+		t.truncated = true
+	}
+	t.buf = append(t.buf, p...)
+	return n, nil
+}
+
+func (t *tailBuffer) String() string {
+	return string(t.buf)
 }
 
 // maxGHOutputBytes caps stdout/stderr captured from a single gh invocation so

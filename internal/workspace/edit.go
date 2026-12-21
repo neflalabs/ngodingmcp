@@ -163,30 +163,31 @@ func diffMiddle(a, b []string) []diffOp {
 		}
 		return ops
 	}
-	// lcs[i][j] = LCS length of a[i:] and b[j:].
-	lcs := make([][]int, len(a)+1)
-	for i := range lcs {
-		lcs[i] = make([]int, len(b)+1)
-	}
+	// Flat 1D int32 table: lcs[i*cols+j] = LCS length of a[i:] and b[j:].
+	cols := len(b) + 1
+	lcs := make([]int32, (len(a)+1)*cols)
 	for i := len(a) - 1; i >= 0; i-- {
+		row := i * cols
+		nextRow := row + cols
 		for j := len(b) - 1; j >= 0; j-- {
 			if a[i] == b[j] {
-				lcs[i][j] = lcs[i+1][j+1] + 1
-			} else if lcs[i+1][j] >= lcs[i][j+1] {
-				lcs[i][j] = lcs[i+1][j]
+				lcs[row+j] = lcs[nextRow+j+1] + 1
+			} else if lcs[nextRow+j] >= lcs[row+j+1] {
+				lcs[row+j] = lcs[nextRow+j]
 			} else {
-				lcs[i][j] = lcs[i][j+1]
+				lcs[row+j] = lcs[row+j+1]
 			}
 		}
 	}
 	i, j := 0, 0
 	for i < len(a) && j < len(b) {
+		row := i * cols
 		switch {
 		case a[i] == b[j]:
 			ops = append(ops, diffOp{' ', a[i]})
 			i++
 			j++
-		case lcs[i+1][j] >= lcs[i][j+1]:
+		case lcs[row+cols+j] >= lcs[row+j+1]:
 			ops = append(ops, diffOp{'-', a[i]})
 			i++
 		default:

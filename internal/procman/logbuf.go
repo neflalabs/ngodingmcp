@@ -44,14 +44,23 @@ func (b *logBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.partial = append(b.partial, p...)
+	start := 0
 	for {
-		i := bytes.IndexByte(b.partial, '\n')
+		i := bytes.IndexByte(b.partial[start:], '\n')
 		if i < 0 {
 			break
 		}
-		line := string(b.partial[:i])
-		b.partial = b.partial[i+1:]
+		line := string(b.partial[start : start+i])
+		start += i + 1
 		b.addLineLocked(line)
+	}
+	if start > 0 {
+		if start >= len(b.partial) {
+			b.partial = b.partial[:0]
+		} else {
+			n := copy(b.partial, b.partial[start:])
+			b.partial = b.partial[:n]
+		}
 	}
 	if len(b.partial) > b.maxBytes {
 		b.partial = append([]byte(nil), b.partial[len(b.partial)-b.maxBytes:]...)
@@ -69,10 +78,19 @@ func (b *logBuffer) addLineLocked(line string) {
 	b.nextSeq++
 	b.lines = append(b.lines, LogLine{Seq: b.nextSeq, Time: time.Now(), Text: line})
 	b.bytes += len(line) + 1
-	for b.bytes > b.maxBytes && len(b.lines) > 1 {
-		b.bytes -= len(b.lines[0].Text) + 1
-		b.lines = b.lines[1:]
+	evicted := 0
+	for b.bytes > b.maxBytes && evicted < len(b.lines)-1 {
+		b.bytes -= len(b.lines[evicted].Text) + 1
+		b.lines[evicted] = LogLine{}
+		evicted++
 		b.dropped = true
+	}
+	if evicted > 0 {
+		remaining := copy(b.lines, b.lines[evicted:])
+		for i := remaining; i < len(b.lines); i++ {
+			b.lines[i] = LogLine{}
+		}
+		b.lines = b.lines[:remaining]
 	}
 }
 

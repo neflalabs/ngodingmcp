@@ -327,12 +327,16 @@ func parseFrontmatter(content string) (name, description, body string) {
 		return "", "", content
 	}
 	rest := normalized[4:]
-	idx := strings.Index(rest, "\n---\n")
-	if idx < 0 {
+	var frontmatter string
+	if idx := strings.Index(rest, "\n---\n"); idx >= 0 {
+		frontmatter = rest[:idx]
+		body = strings.TrimPrefix(rest[idx+5:], "\n")
+	} else if strings.HasSuffix(rest, "\n---") {
+		frontmatter = rest[:len(rest)-4]
+		body = ""
+	} else {
 		return "", "", content
 	}
-	frontmatter := rest[:idx]
-	body = strings.TrimPrefix(rest[idx+5:], "\n")
 	for _, line := range strings.Split(frontmatter, "\n") {
 		line = strings.TrimSpace(line)
 		if k, v, ok := strings.Cut(line, ":"); ok {

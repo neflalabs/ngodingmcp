@@ -382,7 +382,8 @@ func checkTierFlags(t Tier, argv []string) error {
 	if (t == TierRead || t == TierBuild) && cmd == "git" && len(argv) > 1 && argv[1] == "branch" {
 		for _, tok := range argv[2:] {
 			if tok == "-D" || tok == "--delete" || tok == "-d" ||
-				(strings.HasPrefix(tok, "-") && !strings.HasPrefix(tok, "--") && strings.ContainsAny(tok[1:], "Dd")) {
+				tok == "-M" || tok == "-C" || tok == "-f" || tok == "--force" ||
+				(strings.HasPrefix(tok, "-") && !strings.HasPrefix(tok, "--") && strings.ContainsAny(tok[1:], "DdMCf")) {
 				return fmt.Errorf("%w: blocked: %q requires tier %q (active: %q)", ErrNotAllowed, FormatArgv(argv), TierOps, t)
 			}
 		}

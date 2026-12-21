@@ -339,8 +339,13 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	// The sensitive-file guard is read on every file operation, so it can be
 	// applied live rather than only on restart.
-	if liveSensitive != nil && u.ws != nil {
-		u.ws.SetAllowSensitive(*liveSensitive)
+	if liveSensitive != nil {
+		if u.ws != nil {
+			u.ws.SetAllowSensitive(*liveSensitive)
+		}
+		if u.onAllowSensitive != nil {
+			u.onAllowSensitive(*liveSensitive)
+		}
 	}
 	writeJSON(w, http.StatusOK, u.settingsResponse(saved))
 }

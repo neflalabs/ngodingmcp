@@ -103,7 +103,9 @@ func compactGoTest(lines []string) (kept []string, ok bool) {
 		case strings.HasPrefix(t, "FAIL"):
 			changed = true
 			keep[i] = true
-			mode = 0
+			if mode != goTestPanic && mode != goTestBuildErrors {
+				mode = 0
+			}
 		case strings.HasPrefix(line, "# "):
 			changed = true
 			keep[i] = true

@@ -169,8 +169,13 @@ func addReadFiles(s *mcp.Server, ws Workspace) {
 			used += len(content)
 			lines := textLineCount(content)
 			writeReadBlockSeparator(&b)
-			fmt.Fprintf(&b, "== %s (lines %d-%d of %d, %d bytes, hash %s)\n",
-				res.Path, res.StartLine, res.StartLine+lines-1, res.TotalLines, res.Size, res.Hash)
+			if lines == 0 {
+				fmt.Fprintf(&b, "== %s (0 lines, %d bytes, hash %s)\n",
+					res.Path, res.Size, res.Hash)
+			} else {
+				fmt.Fprintf(&b, "== %s (lines %d-%d of %d, %d bytes, hash %s)\n",
+					res.Path, res.StartLine, res.StartLine+lines-1, res.TotalLines, res.Size, res.Hash)
+			}
 			b.WriteString(workspace.NumberLines(content, res.StartLine))
 			if truncated {
 				fmt.Fprintf(&b, "[batch budget %d bytes reached; file truncated]\n", budget)

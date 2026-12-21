@@ -48,9 +48,6 @@ func addReplaceText(s *mcp.Server, ws Workspace) {
 		unlock := lockWrite(ctx)
 		defer unlock()
 		activeWS := resolveWorkspace(ctx, ws)
-		if err := activeWS.CheckHash(in.Path, in.ExpectedHash); err != nil {
-			return nil, replaceTextOut{}, err
-		}
 		p, n, err := activeWS.ReplaceTextIfHash(in.Path, in.Old, in.New, in.ReplaceAll, in.ExpectedHash)
 		if err != nil {
 			return nil, replaceTextOut{}, err
@@ -84,9 +81,6 @@ func addEditFile(s *mcp.Server, ws Workspace) {
 			defer unlock()
 		}
 		activeWS := resolveWorkspace(ctx, ws)
-		if err := activeWS.CheckHash(in.Path, in.ExpectedHash); err != nil {
-			return nil, editFileOut{}, err
-		}
 		res, err := activeWS.EditFileIfHash(in.Path, in.Edits, in.DryRun, in.ExpectedHash)
 		if err != nil {
 			return nil, editFileOut{}, err
@@ -130,9 +124,6 @@ func addInsertText(s *mcp.Server, ws Workspace) {
 		unlock := lockWrite(ctx)
 		defer unlock()
 		activeWS := resolveWorkspace(ctx, ws)
-		if err := activeWS.CheckHash(in.Path, in.ExpectedHash); err != nil {
-			return nil, insertTextOut{}, err
-		}
 		p, err := activeWS.InsertTextIfHash(in.Path, in.Line, in.Text, in.ExpectedHash)
 		if err != nil {
 			return nil, insertTextOut{}, err
@@ -165,9 +156,6 @@ func addDeleteLines(s *mcp.Server, ws Workspace) {
 		unlock := lockWrite(ctx)
 		defer unlock()
 		activeWS := resolveWorkspace(ctx, ws)
-		if err := activeWS.CheckHash(in.Path, in.ExpectedHash); err != nil {
-			return nil, deleteLinesOut{}, err
-		}
 		p, remaining, err := activeWS.DeleteLinesIfHash(in.Path, in.From, in.To, in.ExpectedHash)
 		if err != nil {
 			return nil, deleteLinesOut{}, err
@@ -201,9 +189,6 @@ func addReplaceLines(s *mcp.Server, ws Workspace) {
 		unlock := lockWrite(ctx)
 		defer unlock()
 		activeWS := resolveWorkspace(ctx, ws)
-		if err := activeWS.CheckHash(in.Path, in.ExpectedHash); err != nil {
-			return nil, replaceLinesOut{}, err
-		}
 		p, total, err := activeWS.ReplaceLinesIfHash(in.Path, in.From, in.To, in.NewContent, in.ExpectedHash)
 		if err != nil {
 			return nil, replaceLinesOut{}, err

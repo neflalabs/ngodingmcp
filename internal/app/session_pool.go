@@ -377,6 +377,7 @@ type workspacePool struct {
 	entries map[string]*poolEntry
 	now     func() time.Time
 	factory func(settings workspace.Settings) (*poolEntry, error)
+	onEvict func(root string)
 }
 
 func newWorkspacePool(factory func(settings workspace.Settings) (*poolEntry, error)) *workspacePool {
@@ -395,6 +396,16 @@ func (p *workspacePool) seed(entry *poolEntry) {
 	defer p.mu.Unlock()
 	entry.lastUsed = p.now()
 	p.entries[entry.root] = entry
+}
+
+func (p *workspacePool) setAllowSensitive(allow bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, e := range p.entries {
+		if e != nil && e.ws != nil {
+			e.ws.SetAllowSensitive(allow)
+		}
+	}
 }
 
 func (p *workspacePool) get(root string) (*poolEntry, bool) {
@@ -449,6 +460,9 @@ func (p *workspacePool) sweepIdle(ttl time.Duration, hasSession func(root string
 			e.stopForward = nil
 		}
 		delete(p.entries, root)
+		if p.onEvict != nil {
+			p.onEvict(root)
+		}
 		evicted++
 	}
 	return evicted

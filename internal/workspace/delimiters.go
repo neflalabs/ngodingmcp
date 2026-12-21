@@ -24,7 +24,7 @@ func checkDelimiters(src string, jsLike bool) []SyntaxError {
 	// prev is the last significant (non-space, non-comment) byte, used to
 	// decide whether '/' starts a regex literal or is a division.
 	var prev byte
-	prevWord := ""
+	wordStart, wordEnd := -1, 0
 
 	errAt := func(l, c int, format string, args ...any) []SyntaxError {
 		return []SyntaxError{{Line: l, Col: c, Message: fmt.Sprintf(format, args...)}}
@@ -67,10 +67,16 @@ func checkDelimiters(src string, jsLike bool) []SyntaxError {
 				return errAt(sl, sc, "unterminated string starting with %c", c)
 			}
 			i, line, col = j, l2, c2
-			prev, prevWord = c, ""
+			prev = c
+			wordStart = -1
 			continue
 
-		case jsLike && c == '/' && regexAllowed(prev, prevWord):
+		case jsLike && c == '/' && regexAllowed(prev, func() string {
+			if wordStart >= 0 && wordEnd > wordStart {
+				return src[wordStart:wordEnd]
+			}
+			return ""
+		}()):
 			sl, sc := line, col
 			j, ok := skipRegex(src, i)
 			if !ok {
@@ -78,14 +84,23 @@ func checkDelimiters(src string, jsLike bool) []SyntaxError {
 			}
 			col += j - i
 			i = j
-			prev, prevWord = '/', ""
+			prev = '/'
+			wordStart = -1
 			continue
 
 		case c == '(' || c == '[' || c == '{':
 			stack = append(stack, open{c, line, col})
 
 		case c == ')' || c == ']' || c == '}':
-			want := map[byte]byte{')': '(', ']': '[', '}': '{'}[c]
+			var want byte
+			switch c {
+			case ')':
+				want = '('
+			case ']':
+				want = '['
+			case '}':
+				want = '{'
+			}
 			if len(stack) == 0 {
 				return errAt(line, col, "unexpected %c with no matching opener", c)
 			}
@@ -97,13 +112,13 @@ func checkDelimiters(src string, jsLike bool) []SyntaxError {
 		}
 
 		if isIdentByte(c) {
-			if isIdentByte(prev) && prevWord != "" {
-				prevWord += string(c)
+			if isIdentByte(prev) && wordStart >= 0 {
+				wordEnd = i + 1
 			} else {
-				prevWord = string(c)
+				wordStart, wordEnd = i, i+1
 			}
 		} else {
-			prevWord = ""
+			wordStart = -1
 		}
 		prev = c
 	}

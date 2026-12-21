@@ -188,6 +188,14 @@ func New(cfg Config) (*Server, error) {
 	}
 	ui.SetWorkspaces(wsManager)
 	ui.SetWorkspaceResolver(wsManager)
+	if len(cfg.TrustedProxies) > 0 {
+		if err := ui.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+			logger.Warn("trusted proxies ignored in web ui", "err", err)
+		}
+	}
+	if wsManager.pool != nil {
+		ui.SetOnAllowSensitive(wsManager.pool.setAllowSensitive)
+	}
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return core.MCPServer },
@@ -226,10 +234,15 @@ func New(cfg Config) (*Server, error) {
 		oauthServer.RegisterRoutes(mux)
 	}
 	mcpClientScope := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		clientID, label, ok := authn.MatchClientHeader(r)
 		ctx := r.Context()
 		callerID := ""
-		if ok && clientID != "" {
+		if p, hasP := auth.PrincipalFrom(ctx); hasP && strings.HasPrefix(p.ID, "tok-") {
+			callerID = p.ID
+			ctx = mcpserver.WithSessionID(ctx, p.ID)
+			if label := authn.ClientLabelForSession(p.ID); label != "" && logger != nil {
+				logger.Debug("mcp client token scoped", "client", label, "session", mcpserver.ShortSessionID(p.ID))
+			}
+		} else if clientID, label, ok := authn.MatchClientHeader(r); ok && clientID != "" {
 			callerID = clientID
 			ctx = mcpserver.WithSessionID(ctx, clientID)
 			if label != "" && logger != nil {

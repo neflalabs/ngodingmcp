@@ -262,11 +262,14 @@ func (m *Manager) StartWithOptions(opts StartOptions) (Info, error) {
 	}
 
 	p := &Process{
-		name:      name,
-		argv:      append([]string(nil), opts.Argv...),
-		dir:       dir,
-		env:       env,
-		logs:      newLogBuffer(MaxLogBytes),
+		name:         name,
+		argv:         append([]string(nil), opts.Argv...),
+		dir:          dir,
+		env:          env,
+		readyLog:     opts.ReadyLog,
+		readyPort:    opts.ReadyPort,
+		readyTimeout: opts.ReadyTimeout,
+		logs:         newLogBuffer(MaxLogBytes),
 		startedAt: time.Now(),
 		ready:     readyRE == nil && opts.ReadyPort == 0,
 		done:      make(chan struct{}),

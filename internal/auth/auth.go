@@ -33,9 +33,10 @@ type Authenticator struct {
 }
 
 type clientTokenEntry struct {
-	label string
-	token string
-	id    string
+	label  string
+	token  string
+	id     string
+	digest [32]byte
 }
 
 // New returns an Authenticator for token. cookieName is used by the web UI.
@@ -121,9 +122,10 @@ func (a *Authenticator) SetClientTokens(tokens []ClientToken) {
 		}
 		sum := sha256.Sum256([]byte(tok))
 		entries = append(entries, clientTokenEntry{
-			label: strings.TrimSpace(ct.Label),
-			token: tok,
-			id:    "tok-" + hex.EncodeToString(sum[:8]),
+			label:  strings.TrimSpace(ct.Label),
+			token:  tok,
+			id:     "tok-" + hex.EncodeToString(sum[:8]),
+			digest: sum,
 		})
 	}
 	a.mu.Lock()
@@ -147,8 +149,7 @@ func (a *Authenticator) MatchToken(token string) (clientID, label string, ok boo
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	for _, ct := range a.clients {
-		ch := sha256.Sum256([]byte(ct.token))
-		if subtle.ConstantTimeCompare(th[:], ch[:]) == 1 {
+		if subtle.ConstantTimeCompare(th[:], ct.digest[:]) == 1 {
 			return ct.id, ct.label, true
 		}
 	}

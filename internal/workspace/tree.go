@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io/fs"
+	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
@@ -74,8 +76,14 @@ func (w *Workspace) gitTreePaths(dir string) ([]string, bool) {
 			continue
 		}
 		s := string(p)
-		if w.blocked(filepath.Join(dir, filepath.FromSlash(s))) {
+		full := filepath.Join(dir, filepath.FromSlash(s))
+		if w.blocked(full) {
 			continue
+		}
+		if info, err := os.Lstat(full); err == nil && !info.IsDir() {
+			if !w.walkFileSafe(full, fs.FileInfoToDirEntry(info)) {
+				continue
+			}
 		}
 		paths = append(paths, s)
 	}

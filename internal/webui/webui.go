@@ -20,6 +20,7 @@ import (
 	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/buildinfo"
 	"ngodingmcp/internal/logbuf"
+	"ngodingmcp/internal/oauth"
 	"ngodingmcp/internal/procman"
 	"ngodingmcp/internal/workspace"
 	"os"
@@ -54,6 +55,8 @@ type UI struct {
 
 	runTierLocked          bool
 	runOverriddenAllowlist bool
+	trustedProxies         []*net.IPNet
+	onAllowSensitive       func(bool)
 
 	// uploadMax caps each uploaded file; logger receives upload activity.
 	uploadMax int64
@@ -109,6 +112,42 @@ func (u *UI) SetRestarter(fn func() (string, error)) { u.restarter = fn }
 func (u *UI) SetRunLockStatus(tierLocked, overriddenByAllowlist bool) {
 	u.runTierLocked = tierLocked
 	u.runOverriddenAllowlist = overriddenByAllowlist
+}
+
+// SetTrustedProxies configures the CIDRs/IPs allowed to set X-Forwarded-Proto.
+func (u *UI) SetTrustedProxies(list []string) error {
+	nets, err := oauth.ParseTrustedProxies(list)
+	if err != nil {
+		return err
+	}
+	u.trustedProxies = nets
+	return nil
+}
+
+// SetOnAllowSensitive registers a callback invoked whenever allowSensitive is
+// toggled live in Settings, so pooled workspaces stay in sync.
+func (u *UI) SetOnAllowSensitive(fn func(bool)) {
+	u.onAllowSensitive = fn
+}
+
+func (u *UI) peerTrusted(r *http.Request) bool {
+	if len(u.trustedProxies) == 0 {
+		return false
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	if ip == nil {
+		return false
+	}
+	for _, network := range u.trustedProxies {
+		if network.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 type cachedAsset struct {
@@ -212,6 +251,15 @@ func getStaticMeta() staticAssetMeta {
 				contentType: ct,
 			}
 		}
+		if swRaw, ok := rawAssets["sw.js"]; ok {
+			swBody := bytes.Replace(swRaw, []byte("ngodingmcp-static-v1"), []byte("ngodingmcp-static-"+version), 1)
+			sum := sha256.Sum256(swBody)
+			assets["sw.js"] = cachedAsset{
+				body:        swBody,
+				etag:        `"` + hex.EncodeToString(sum[:8]) + `"`,
+				contentType: "application/javascript; charset=utf-8",
+			}
+		}
 		staticMeta = staticAssetMeta{
 			sub:     sub,
 			version: version,
@@ -282,17 +330,25 @@ func (u *UI) PWAAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	meta := getStaticMeta()
-	data, err := fs.ReadFile(meta.sub, spec.file)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
+	var data []byte
+	var etag string
 	if spec.file == "sw.js" {
-		data = bytes.Replace(data, []byte("ngodingmcp-static-v1"), []byte("ngodingmcp-static-"+meta.version), 1)
-		sum := sha256.Sum256(data)
-		w.Header().Set("ETag", `"`+hex.EncodeToString(sum[:8])+`"`)
-	} else if tag, ok := meta.etags[spec.file]; ok {
-		w.Header().Set("ETag", tag)
+		if a, ok := meta.assets["sw.js"]; ok {
+			data = a.body
+			etag = a.etag
+		}
+	}
+	if data == nil {
+		var err error
+		data, err = fs.ReadFile(meta.sub, spec.file)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		etag = meta.etags[spec.file]
+	}
+	if etag != "" {
+		w.Header().Set("ETag", etag)
 	}
 	w.Header().Set("Content-Type", spec.contentType)
 	w.Header().Set("Cache-Control", "no-cache")
@@ -428,7 +484,7 @@ func (u *UI) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login?error=1", http.StatusSeeOther)
 		return
 	}
-	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	secure := r.TLS != nil || (strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") && u.peerTrusted(r))
 	remember := r.PostFormValue("remember") == "1" || strings.EqualFold(r.PostFormValue("remember"), "on")
 	sessionID, err := u.auth.StartSessionWithRemember(remember)
 	if err != nil {

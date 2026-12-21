@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 )
 
 var bulkBufPool = sync.Pool{
@@ -86,35 +87,50 @@ func (w *Workspace) readForBulkPooled(path string) ([]byte, fs.FileInfo, func(),
 	if err != nil {
 		return nil, nil, nil, false
 	}
-	if size == 0 {
-		_ = f.Close()
-		return nil, info, nil, true
+	if fi, serr := f.Stat(); serr == nil && fi.Mode().IsRegular() {
+		info = fi
+		size = fi.Size()
+		if size > w.MaxRead() {
+			_ = f.Close()
+			return nil, nil, nil, false
+		}
 	}
+	maxRead := w.MaxRead()
 	var buf []byte
 	var put func()
-	if size <= 32*1024 {
+	if size > 0 && size <= 32*1024 {
 		bp := bulkBufPool.Get().(*[]byte)
 		buf = (*bp)[:size]
 		put = func() { bulkBufPool.Put(bp) }
-	} else {
-		buf = make([]byte, size)
+		n, err := io.ReadFull(f, buf)
+		_ = f.Close()
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			put()
+			return nil, nil, nil, false
+		}
+		data := buf[:n]
+		if n == 0 {
+			put()
+			return nil, info, nil, true
+		}
+		if looksBinary(data) {
+			put()
+			return nil, nil, nil, false
+		}
+		return data, info, put, true
 	}
-	n, err := io.ReadFull(f, buf)
+	data, err := io.ReadAll(io.LimitReader(f, maxRead+1))
 	_ = f.Close()
-	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
-		if put != nil {
-			put()
-		}
+	if err != nil || int64(len(data)) > maxRead {
 		return nil, nil, nil, false
 	}
-	data := buf[:n]
+	if len(data) == 0 {
+		return nil, info, nil, true
+	}
 	if looksBinary(data) {
-		if put != nil {
-			put()
-		}
 		return nil, nil, nil, false
 	}
-	return data, info, put, true
+	return data, info, nil, true
 }
 
 // chunkRanges splits n items into contiguous ranges for a worker pool of at
@@ -189,43 +205,49 @@ func mapFilesUntilEx[T any](files []string, budget int, fn func(fullPath string,
 	if workers > 16 {
 		workers = 16
 	}
+	if workers > budget {
+		workers = budget
+	}
+	if workers > len(files) {
+		workers = len(files)
+	}
 	usedAll := make([]int, len(files))
-	remaining := budget
-	truncated := false
-	for start := 0; start < len(files); {
-		if remaining <= 0 {
-			truncated = true
-			break
-		}
-		batch := workers
-		if batch > remaining {
-			batch = remaining
-		}
-		if batch > len(files)-start {
-			batch = len(files) - start
-		}
-		used := make([]int, batch)
-		var wg sync.WaitGroup
-		for k := 0; k < batch; k++ {
-			k, idx := k, start+k
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				v, n := fn(files[idx], remaining)
+	var nextIdx atomic.Int64
+	var remBudget atomic.Int64
+	remBudget.Store(int64(budget))
+	var truncatedAtomic atomic.Bool
+
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for w := 0; w < workers; w++ {
+		go func() {
+			defer wg.Done()
+			for {
+				rem := int(remBudget.Load())
+				if rem <= 0 {
+					if int(nextIdx.Load()) < len(files) {
+						truncatedAtomic.Store(true)
+					}
+					return
+				}
+				idx := int(nextIdx.Add(1) - 1)
+				if idx >= len(files) {
+					return
+				}
+				v, n := fn(files[idx], rem)
 				if n < 0 {
 					n = 0
 				}
 				results[idx] = v
-				used[k] = n
-			}()
-		}
-		wg.Wait()
-		for k, n := range used {
-			usedAll[start+k] = n
-			remaining -= n
-		}
-		start += batch
+				usedAll[idx] = n
+				if n > 0 {
+					remBudget.Add(-int64(n))
+				}
+			}
+		}()
 	}
+	wg.Wait()
+	truncated := truncatedAtomic.Load()
 	// Defensive cap: concurrent callbacks in a batch may over-generate when
 	// the final file(s) use more than one unit; keep at most budget non-zero
 	// entries in lexical order.

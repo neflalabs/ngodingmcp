@@ -36,7 +36,20 @@ func (r stopProcessRequest) graceDuration() time.Duration {
 	return time.Duration(g) * time.Second
 }
 
+func (u *UI) requireProcs(w http.ResponseWriter, r *http.Request) *procman.Manager {
+	p := u.requestProcs(r)
+	if p == nil {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "process management is disabled (enable --allow-run)"})
+		return nil
+	}
+	return p
+}
+
 func (u *UI) handleStopProcess(w http.ResponseWriter, r *http.Request) {
+	p := u.requireProcs(w, r)
+	if p == nil {
+		return
+	}
 	name := r.PathValue("name")
 	if name == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing process name"})
@@ -49,7 +62,7 @@ func (u *UI) handleStopProcess(w http.ResponseWriter, r *http.Request) {
 	}
 	grace := req.graceDuration()
 	wait := req.Wait != nil && *req.Wait
-	info, err := u.requestProcs(r).Stop(name, grace, wait)
+	info, err := p.Stop(name, grace, wait)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -60,6 +73,10 @@ func (u *UI) handleStopProcess(w http.ResponseWriter, r *http.Request) {
 // handleProcessLogs returns a process's output. Pass after=<nextSeq> from the
 // previous response to receive only newer lines; tail limits the first read.
 func (u *UI) handleProcessLogs(w http.ResponseWriter, r *http.Request) {
+	p := u.requireProcs(w, r)
+	if p == nil {
+		return
+	}
 	name := r.PathValue("name")
 	q := r.URL.Query()
 	tail, err := queryInt(q.Get("tail"), 200)
@@ -75,7 +92,7 @@ func (u *UI) handleProcessLogs(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "after must be a non-negative integer"})
 		return
 	}
-	info, logs, err := u.requestProcs(r).Logs(name, tail, int64(after))
+	info, logs, err := p.Logs(name, tail, int64(after))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -87,12 +104,16 @@ func (u *UI) handleProcessLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (u *UI) handleRestartProcess(w http.ResponseWriter, r *http.Request) {
+	p := u.requireProcs(w, r)
+	if p == nil {
+		return
+	}
 	var req stopProcessRequest
 	if err := decodeOptionalJSON(r, &req); err != nil {
 		writeErr(w, err)
 		return
 	}
-	info, err := u.requestProcs(r).Restart(r.PathValue("name"), req.graceDuration())
+	info, err := p.Restart(r.PathValue("name"), req.graceDuration())
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -101,13 +122,17 @@ func (u *UI) handleRestartProcess(w http.ResponseWriter, r *http.Request) {
 }
 
 func (u *UI) handleStopAllProcesses(w http.ResponseWriter, r *http.Request) {
+	p := u.requireProcs(w, r)
+	if p == nil {
+		return
+	}
 	var req stopProcessRequest
 	if err := decodeOptionalJSON(r, &req); err != nil {
 		writeErr(w, err)
 		return
 	}
 	grace := req.graceDuration()
-	procs := u.requestProcs(r).StopAll(r.Context(), grace)
+	procs := p.StopAll(r.Context(), grace)
 	if procs == nil {
 		procs = []procman.Info{}
 	}
@@ -115,12 +140,16 @@ func (u *UI) handleStopAllProcesses(w http.ResponseWriter, r *http.Request) {
 }
 
 func (u *UI) handleRemoveProcess(w http.ResponseWriter, r *http.Request) {
+	p := u.requireProcs(w, r)
+	if p == nil {
+		return
+	}
 	name := r.PathValue("name")
 	if name == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing process name"})
 		return
 	}
-	if err := u.requestProcs(r).RemoveExited(name); err != nil {
+	if err := p.RemoveExited(name); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -128,6 +157,10 @@ func (u *UI) handleRemoveProcess(w http.ResponseWriter, r *http.Request) {
 }
 
 func (u *UI) handleClearExitedProcesses(w http.ResponseWriter, r *http.Request) {
-	removed := u.requestProcs(r).ClearExited()
+	p := u.requireProcs(w, r)
+	if p == nil {
+		return
+	}
+	removed := p.ClearExited()
 	writeJSON(w, http.StatusOK, map[string]int{"removed": removed})
 }

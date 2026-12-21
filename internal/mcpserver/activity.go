@@ -87,11 +87,11 @@ func activityMiddleware(logger *slog.Logger, namespace string) mcp.Middleware {
 			res, err := next(ctx, method, req)
 
 			name, target := "unknown", ""
-			var rawArgs json.RawMessage
+			var parsedArgs map[string]any
 			if r, ok := req.(*mcp.CallToolRequest); ok && r.Params != nil {
 				name = mayamcpapi.SanitizeTarget(r.Params.Name)
-				rawArgs = r.Params.Arguments
-				target = activityTarget(rawArgs)
+				parsedArgs = parseActivityArgs(r.Params.Arguments)
+				target = activityTargetFromMap(parsedArgs)
 			}
 			ok, detail := activityOutcomeWith(res, err, namespace)
 			line := ActivityLine(name, target, ok, detail, time.Since(started))
@@ -113,7 +113,7 @@ func activityMiddleware(logger *slog.Logger, namespace string) mcp.Middleware {
 			if detail != "" {
 				attrs = append(attrs, "detail", detail)
 			}
-			if summary := activityArgsSummary(rawArgs); len(summary) > 0 {
+			if summary := activityArgsSummaryFromMap(parsedArgs); len(summary) > 0 {
 				attrs = append(attrs, "args", summary)
 			}
 			if size, measured := mayamcpapi.MeasureActivity(res); measured {
@@ -156,19 +156,14 @@ func activityOutcomeWith(res mcp.Result, err error, namespace string) (bool, str
 	// run_command reports a failing command as a normal result with a
 	// non-zero exit code in _meta (see runMetaWith); surface that as a failure.
 	if len(r.Meta) > 0 {
-		if raw, mErr := json.Marshal(r.Meta); mErr == nil {
-			var meta map[string]any
-			if json.Unmarshal(raw, &meta) == nil {
-				exitKey, timedKey := metaKeys(namespace)
-				timed, _ := meta[timedKey].(bool)
-				code, hasCode := metaNumber(meta[exitKey])
-				switch {
-				case timed:
-					return false, "timed out"
-				case hasCode && code != 0:
-					return false, fmt.Sprintf("exit %d", code)
-				}
-			}
+		exitKey, timedKey := metaKeys(namespace)
+		timed, _ := r.Meta[timedKey].(bool)
+		code, hasCode := metaNumber(r.Meta[exitKey])
+		switch {
+		case timed:
+			return false, "timed out"
+		case hasCode && code != 0:
+			return false, fmt.Sprintf("exit %d", code)
 		}
 	}
 	return true, ""
@@ -195,11 +190,22 @@ func metaNumber(v any) (int, bool) {
 // source_url only the host is kept: signed URLs carry a token in the query.
 // A git remote url is never logged; git_remote shows only the remote name.
 func activityTarget(raw json.RawMessage) string {
+	return activityTargetFromMap(parseActivityArgs(raw))
+}
+
+func parseActivityArgs(raw json.RawMessage) map[string]any {
 	if len(raw) == 0 {
-		return ""
+		return nil
 	}
 	var args map[string]any
 	if json.Unmarshal(raw, &args) != nil {
+		return nil
+	}
+	return args
+}
+
+func activityTargetFromMap(args map[string]any) string {
+	if len(args) == 0 {
 		return ""
 	}
 	str := func(k string) string {
@@ -246,11 +252,11 @@ func activityTarget(raw json.RawMessage) string {
 // arguments so the Logs view can show what a tool call was doing (e.g. line
 // range, glob filter, branch) without leaking file contents or secrets.
 func activityArgsSummary(raw json.RawMessage) map[string]any {
-	if len(raw) == 0 {
-		return nil
-	}
-	var args map[string]any
-	if json.Unmarshal(raw, &args) != nil {
+	return activityArgsSummaryFromMap(parseActivityArgs(raw))
+}
+
+func activityArgsSummaryFromMap(args map[string]any) map[string]any {
+	if len(args) == 0 {
 		return nil
 	}
 	out := make(map[string]any)
