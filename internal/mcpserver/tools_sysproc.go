@@ -281,7 +281,9 @@ func findOSProcesses(query string, cwdOnly bool, wsRoot string, limit int) []OSP
 			if err != nil {
 				continue
 			}
-			if !strings.HasPrefix(link, resolvedRoot) {
+			cleanRoot := filepath.Clean(resolvedRoot)
+			cleanLink := filepath.Clean(link)
+			if cleanLink != cleanRoot && !strings.HasPrefix(cleanLink, cleanRoot+string(filepath.Separator)) {
 				continue
 			}
 			cwd = link

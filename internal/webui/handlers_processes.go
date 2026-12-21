@@ -28,7 +28,9 @@ type stopProcessRequest struct {
 
 func (r stopProcessRequest) graceDuration() time.Duration {
 	g := r.GraceSeconds
-	if g > maxGraceSeconds {
+	if g < 0 {
+		g = 0
+	} else if g > maxGraceSeconds {
 		g = maxGraceSeconds
 	}
 	return time.Duration(g) * time.Second

@@ -397,7 +397,7 @@ func (r *Runner) checkOutsidePaths(argv []string) error {
 	}
 	for _, tok := range argv[1:] {
 		p := strings.ReplaceAll(tok, "\\", "/")
-		if filepath.IsAbs(tok) || strings.HasPrefix(p, "/") {
+		if filepath.IsAbs(tok) || strings.HasPrefix(p, "/") || filepath.VolumeName(tok) != "" {
 			return fmt.Errorf("%w: argument %q is an absolute path", ErrNotAllowed, tok)
 		}
 		for _, seg := range strings.Split(p, "/") {
@@ -408,6 +408,13 @@ func (r *Runner) checkOutsidePaths(argv []string) error {
 		value := strings.TrimLeft(tok, "-")
 		if i := strings.IndexByte(value, '='); i >= 0 {
 			value = value[i+1:]
+		} else if strings.HasPrefix(tok, "-") && !strings.HasPrefix(tok, "--") && len(tok) > 2 {
+			// Guard glued short-flag values such as -o/tmp/out or -o../out.
+			attached := tok[2:]
+			pa := strings.ReplaceAll(attached, "\\", "/")
+			if filepath.IsAbs(attached) || strings.HasPrefix(pa, "/") || filepath.VolumeName(attached) != "" || strings.Contains(pa, "..") {
+				return fmt.Errorf("%w: argument %q references a path outside the workspace root", ErrNotAllowed, tok)
+			}
 		}
 		if value == "" {
 			continue
@@ -564,7 +571,10 @@ func validateTokens(tokens []string) error {
 var secretEnvMarkers = []string{
 	"TOKEN", "SECRET", "PASSWORD", "PASSWD", "PASSPHRASE",
 	"APIKEY", "API_KEY", "ACCESS_KEY", "PRIVATE_KEY",
+	"SIGNING_KEY", "ENCRYPTION_KEY", "MASTER_KEY", "JWT_KEY",
 	"CREDENTIAL", "CREDENTIALS", "AUTH_TOKEN", "AUTH_HEADER",
+	"DATABASE_URL", "REDIS_URL", "MONGO_URI", "POSTGRES_URL",
+	"_PAT", "AUTHORIZATION", "DOCKER_AUTH_CONFIG",
 }
 
 // CleanEnv returns env with secret-bearing variables removed. Everything

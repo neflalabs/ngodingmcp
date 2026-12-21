@@ -52,7 +52,7 @@ func (w *Workspace) ProjectTree(rel string, maxDepth, maxEntries int) (string, e
 
 	sort.Strings(paths)
 	rootLabel := w.relPath(full)
-	if rootLabel == "." {
+	if rootLabel == "" {
 		rootLabel = "."
 	}
 	return formatTree(rootLabel, paths, maxDepth, maxEntries), nil

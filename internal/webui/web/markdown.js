@@ -34,11 +34,17 @@ export function resolveRelativePath(basePath, rawHref) {
   const combined = baseParts.concat(cleanHref.replace(/^\/+/, "").split("/"));
   const resolved = [];
   for (const seg of combined) {
-    if (!seg || seg === ".") continue;
-    if (seg === "..") {
+    let decoded = seg;
+    try {
+      decoded = decodeURIComponent(seg);
+    } catch {
+      return "";
+    }
+    if (!decoded || decoded === ".") continue;
+    if (decoded === "..") {
       if (resolved.length) resolved.pop();
-    } else {
-      resolved.push(decodeURIComponent(seg));
+    } else if (!decoded.includes("/") && !decoded.includes("\\")) {
+      resolved.push(decoded);
     }
   }
   return resolved.join("/");
@@ -49,8 +55,8 @@ export function resolveRelativePath(basePath, rawHref) {
  * Blocks javascript:, data:, vbscript:, etc.
  */
 export function sanitizeUrl(raw) {
-  const url = String(raw || "").trim();
-  if (!url) return "";
+  const url = String(raw || "").replace(/[\u0000-\u001f\u007f]+/g, "").trim();
+  if (!url || url.startsWith("//")) return "";
   if (url.startsWith("#") || url.startsWith("/") || url.startsWith("./") || url.startsWith("../")) {
     return url;
   }
@@ -80,14 +86,16 @@ function renderInline(rawText) {
 
   // Images: ![alt](url)
   text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;[^&]*&quot;)?\)/g, (_, alt, rawUrl) => {
-    const url = sanitizeUrl(rawUrl);
+    const unescaped = rawUrl.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+    const url = sanitizeUrl(unescaped);
     if (!url) return alt;
     return `<img src="${escapeHtml(url)}" alt="${alt}" loading="lazy">`;
   });
 
   // Links: [label](url)
   text = text.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+&quot;[^&]*&quot;)?\)/g, (_, label, rawUrl) => {
-    const url = sanitizeUrl(rawUrl);
+    const unescaped = rawUrl.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+    const url = sanitizeUrl(unescaped);
     if (!url) return label;
     const isExt = /^https?:\/\//i.test(url);
     const extra = isExt ? ` target="_blank" rel="noopener noreferrer"` : "";

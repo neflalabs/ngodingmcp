@@ -71,7 +71,8 @@ var envTemplates = map[string]bool{
 // IsSensitive reports whether the slash-separated relative path rel names a
 // secret-bearing file or lives inside a blocked directory.
 func IsSensitive(rel string) bool {
-	rel = strings.Trim(path.Clean(filepath.ToSlash(rel)), "/")
+	rel = strings.ReplaceAll(rel, "\\", "/")
+	rel = strings.Trim(path.Clean(rel), "/")
 	if rel == "" || rel == "." {
 		return false
 	}

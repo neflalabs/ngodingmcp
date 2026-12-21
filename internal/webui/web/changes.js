@@ -206,16 +206,23 @@ function renderDiffView(detail) {
   diffEl.appendChild(pre);
 }
 
+let changeDetailSeq = 0;
+let changesLoadSeq = 0;
+let changesRefreshTimer = null;
+
 async function selectChange(id) {
+  const seq = ++changeDetailSeq;
   selectedId = id;
   renderTimeline();
   const split = $("changesSplit");
   if (split) split.classList.add("has-selection");
   try {
     const detail = await api("/changes/" + encodeURIComponent(id));
+    if (seq !== changeDetailSeq || selectedId !== id) return;
     selectedDetail = detail;
     renderDiffView(detail);
   } catch (err) {
+    if (seq !== changeDetailSeq || selectedId !== id) return;
     selectedDetail = null;
     renderDiffView(null);
     setStatus("changes: " + err.message, true);
@@ -223,9 +230,11 @@ async function selectChange(id) {
 }
 
 export async function loadChanges() {
+  const seq = ++changesLoadSeq;
   try {
     const opParam = activeFilter && activeFilter !== "all" ? `&op=${encodeURIComponent(activeFilter)}` : "";
     const data = await api(`/changes?limit=100${opParam}`);
+    if (seq !== changesLoadSeq) return;
     changesList = Array.isArray(data.changes) ? data.changes : [];
     renderTimeline();
     if (selectedId && !changesList.some((c) => c.id === selectedId)) {
@@ -237,6 +246,7 @@ export async function loadChanges() {
       await selectChange(changesList[0].id);
     }
   } catch (err) {
+    if (seq !== changesLoadSeq) return;
     setStatus("changes: " + err.message, true);
   }
 }
@@ -244,7 +254,7 @@ export async function loadChanges() {
 export function notifyWorkspaceChangeEvent(ev) {
   if (!ev || !ev.path) return;
   if (ev.op === "write") {
-    recentFileBadges.set(ev.path, recentFileBadges.has(ev.path) ? "M" : "M");
+    recentFileBadges.set(ev.path, "M");
   } else if (ev.op === "delete") {
     recentFileBadges.delete(ev.path);
   } else if (ev.op === "rename" && (ev.from || ev.oldPath)) {
@@ -254,7 +264,11 @@ export function notifyWorkspaceChangeEvent(ev) {
 
   const modal = $("changesModal");
   if (modal && modal.open) {
-    loadChanges();
+    clearTimeout(changesRefreshTimer);
+    changesRefreshTimer = setTimeout(() => {
+      changesRefreshTimer = null;
+      loadChanges();
+    }, 250);
   } else {
     unreadCount++;
     updateUnreadBadge();

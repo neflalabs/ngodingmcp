@@ -12,6 +12,7 @@ import {
   countLinesFast,
   ctx,
   iconEl,
+  getActiveWorkspace,
 } from "./core.js";
 import { isMarkdownPath, renderMarkdown, resolveRelativePath } from "./markdown.js";
 import { updateHighlight, syncHighlightScroll } from "./highlight.js";
@@ -35,6 +36,7 @@ function syncImageView() {
   if (!isImg) {
     imgBox.classList.add("hidden");
     imgEl.removeAttribute("src");
+    imgEl.removeAttribute("data-path");
     if (metaEl) metaEl.textContent = "";
     return false;
   }
@@ -46,9 +48,11 @@ function syncImageView() {
   lineNumbers.classList.add("hidden");
   imgBox.classList.remove("hidden");
 
-  const src = "/api/raw?path=" + encodeURIComponent(state.currentPath);
-  if (imgEl.getAttribute("data-path") !== state.currentPath) {
-    imgEl.setAttribute("data-path", state.currentPath);
+  const ws = getActiveWorkspace();
+  const key = (ws || "") + ":" + state.currentPath;
+  const src = "/api/raw?path=" + encodeURIComponent(state.currentPath) + (ws ? "&ws=" + encodeURIComponent(ws) : "");
+  if (imgEl.getAttribute("data-path") !== key) {
+    imgEl.setAttribute("data-path", key);
     imgEl.alt = state.currentPath;
     if (metaEl) metaEl.textContent = state.currentPath;
     imgEl.onload = () => {

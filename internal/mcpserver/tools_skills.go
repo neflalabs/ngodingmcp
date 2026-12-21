@@ -199,7 +199,7 @@ func addImportSkill(s *mcp.Server) {
 			Ref:  in.Ref,
 		})
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, skillError(in.Name, err)
 		}
 		var b strings.Builder
 		for _, r := range results {

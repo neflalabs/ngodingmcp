@@ -137,8 +137,9 @@ type Manager struct {
 	maxProcesses int
 	statePath    string
 
-	mu     sync.Mutex
-	procs  map[string]*Process
+	mu      sync.Mutex
+	stateMu sync.Mutex
+	procs   map[string]*Process
 	order  []string
 	seq    int
 	closed bool

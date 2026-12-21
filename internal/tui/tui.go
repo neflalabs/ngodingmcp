@@ -291,14 +291,16 @@ func (m *Model) start() {
 	m.logs.Add("server listening on " + srv.BaseURL())
 	// Update keeps the saved workspaces of the Web UI selector.
 	addr := strings.TrimSpace(m.inputs[fieldAddr].Value())
-	_ = config.Update(func(c *config.Config) {
+	if err := config.Update(func(c *config.Config) {
 		c.Root = srv.Root()
 		c.Addr = addr
 		c.Token = srv.Token()
-		c.Run = config.RunConfig{Enabled: m.runEnabled}
+		c.Run.Enabled = m.runEnabled
 		c.AllowSensitive = m.allowSensitive
 		c.AllowDownload = m.allowDownload
-	})
+	}); err != nil {
+		m.logs.Add("save config failed: " + err.Error())
+	}
 }
 
 // syncRoot shows a workspace switched from the Web UI in the root field,

@@ -147,7 +147,7 @@ func New(cfg Config) (*Server, error) {
 		}
 	}
 	if cfgDir, err := os.UserConfigDir(); err == nil {
-		sessPath := filepath.Join(cfgDir, "ngodingmcp", "sessions.json")
+		sessPath := filepath.Join(cfgDir, "ngodingmcp", "ui-sessions.json")
 		if err := authn.Sessions().EnablePersistence(sessPath); err != nil {
 			logger.Warn("persistent sessions disabled: load failed", "err", err)
 		}

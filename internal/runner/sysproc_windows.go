@@ -13,6 +13,9 @@ func ConfigureProcessGroup(cmd *exec.Cmd) {}
 
 // TerminateProcessGroup stops the process.
 func TerminateProcessGroup(pid int) error {
+	if pid <= 0 {
+		return nil
+	}
 	p, err := os.FindProcess(pid)
 	if err != nil {
 		return err

@@ -82,8 +82,11 @@ export function jumpToLine(lineNum) {
   syncEditorScroll();
 }
 
+let openFileSeq = 0;
+
 export async function openFile(path, lineNum = null, options = {}) {
   const { force = false, preserveScroll = false } = options;
+  const seq = ++openFileSeq;
   if (!force && state.currentPath === path) {
     const current = ctx.getTab(path);
     if (lineNum) {
@@ -143,6 +146,7 @@ export async function openFile(path, lineNum = null, options = {}) {
       return;
     }
     const data = await api("/file?path=" + encodeURIComponent(path));
+    if (seq !== openFileSeq) return;
     const tab = ctx.ensureTab(data.path, {
       content: data.content,
       savedContent: data.content,

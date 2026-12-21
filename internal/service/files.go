@@ -148,8 +148,10 @@ const envHeader = `# NgodingMCP background service settings (read by systemd, se
 var plainEnvValue = regexp.MustCompile(`^[A-Za-z0-9._~+/=:@,-]+$`)
 
 // envLine renders KEY=value, quoting the value when systemd would otherwise
-// split or reinterpret it.
+// split or reinterpret it. Control characters (CR, LF, NUL) are stripped to
+// prevent EnvironmentFile line injection.
 func envLine(key, value string) string {
+	value = strings.NewReplacer("\r", "", "\n", "", "\x00", "").Replace(value)
 	if plainEnvValue.MatchString(value) {
 		return key + "=" + value + "\n"
 	}

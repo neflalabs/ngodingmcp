@@ -261,15 +261,16 @@ function noteProcLog(text) {
 
 export async function pollProcLogs() {
   const name = procLogs.name;
-  if (!name || procLogs.busy || document.hidden) return;
+  if (!name || document.hidden) return;
+  const seq = (procLogs.pollSeq || 0) + 1;
+  procLogs.pollSeq = seq;
   clearTimeout(procLogs.timer);
   procLogs.timer = null;
-  procLogs.busy = true;
   let nextDelay = 0;
   try {
     const q = procLogs.after > 0 ? "?after=" + procLogs.after : "?tail=500";
     const data = await api("/processes/" + encodeURIComponent(name) + "/logs" + q);
-    if (procLogs.name !== name) return; // switched while waiting
+    if (procLogs.name !== name || procLogs.pollSeq !== seq) return; // switched while waiting
     const p = data.process || {};
     const logs = data.logs || {};
 
@@ -295,13 +296,12 @@ export async function pollProcLogs() {
     $("btnProcLogsStop").disabled = !p.running || !!p.stopping;
     if (p.running) nextDelay = PROC_LOG_POLL_ACTIVE_MS;
   } catch (err) {
-    if (procLogs.name === name) {
+    if (procLogs.name === name && procLogs.pollSeq === seq) {
       $("procLogsMeta").textContent = "error: " + err.message;
       nextDelay = PROC_LOG_POLL_ERROR_MS;
     }
   } finally {
-    procLogs.busy = false;
-    if (procLogs.name === name && nextDelay > 0) {
+    if (procLogs.name === name && procLogs.pollSeq === seq && nextDelay > 0) {
       procLogs.timer = setTimeout(pollProcLogs, nextDelay);
     }
   }

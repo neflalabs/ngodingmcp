@@ -199,7 +199,7 @@ func NewCore(cfg Config) (*Core, error) {
 
 	sessions := newSessionRegistry()
 	if cfgPath, err := config.Path(); err == nil {
-		sessions.setStorePath(filepath.Join(filepath.Dir(cfgPath), "sessions.json"))
+		sessions.setStorePath(filepath.Join(filepath.Dir(cfgPath), "mcp-sessions.json"))
 		if err := sessions.load(); err != nil && logger != nil {
 			logger.Warn("load sessions store", "err", err)
 		}

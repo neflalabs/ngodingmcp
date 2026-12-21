@@ -184,9 +184,10 @@ func parseDiffPath(raw string) string {
 	if p == "/dev/null" {
 		return p
 	}
-	p = strings.TrimPrefix(p, "a/")
-	p = strings.TrimPrefix(p, "b/")
-	return p
+	if strings.HasPrefix(p, "a/") {
+		return strings.TrimPrefix(p, "a/")
+	}
+	return strings.TrimPrefix(p, "b/")
 }
 
 func parseHunkHeader(line string) (PatchHunk, error) {

@@ -177,6 +177,9 @@ func (b *Buffer) RecordWithSnapshot(c Change, preImage []byte) Change {
 }
 
 func (b *Buffer) saveSnapshotLocked(id string, data []byte) bool {
+	if id == "" || strings.ContainsAny(id, `/\.`) {
+		return false
+	}
 	if b.snapshotDir != "" {
 		if err := os.MkdirAll(b.snapshotDir, 0o700); err != nil {
 			return false
@@ -184,6 +187,20 @@ func (b *Buffer) saveSnapshotLocked(id string, data []byte) bool {
 		p := filepath.Join(b.snapshotDir, id+".bak")
 		if err := os.WriteFile(p, data, 0o600); err != nil {
 			return false
+		}
+		// Evict snapshot files no longer referenced by the ring buffer.
+		if ents, err := os.ReadDir(b.snapshotDir); err == nil && len(ents) > b.capacity {
+			keep := make(map[string]bool, b.count+1)
+			keep[id+".bak"] = true
+			start := (b.head - b.count + b.capacity) % b.capacity
+			for i := 0; i < b.count; i++ {
+				keep[b.entries[(start+i)%b.capacity].ID+".bak"] = true
+			}
+			for _, ent := range ents {
+				if !ent.IsDir() && strings.HasSuffix(ent.Name(), ".bak") && !keep[ent.Name()] {
+					_ = os.Remove(filepath.Join(b.snapshotDir, ent.Name()))
+				}
+			}
 		}
 		return true
 	}
@@ -287,6 +304,17 @@ func (b *Buffer) Clear() error {
 	b.count = 0
 	b.fileEntries = 0
 	b.fileBytes = 0
+	b.snapshots = make(map[string][]byte)
+
+	if b.snapshotDir != "" {
+		if ents, err := os.ReadDir(b.snapshotDir); err == nil {
+			for _, ent := range ents {
+				if !ent.IsDir() && strings.HasSuffix(ent.Name(), ".bak") {
+					_ = os.Remove(filepath.Join(b.snapshotDir, ent.Name()))
+				}
+			}
+		}
+	}
 
 	if b.path == "" {
 		return nil

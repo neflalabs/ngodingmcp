@@ -14,6 +14,8 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+
+	"ngodingmcp/internal/gitutil"
 )
 
 // ErrNoGH is returned when the gh binary is not installed.
@@ -139,7 +141,7 @@ func (g *Git) gh(ctx context.Context, args ...string) (string, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = g.ws.Root()
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(gitutil.SanitizeEnv(os.Environ()),
 		"GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "GH_PAGER=cat",
 		"NO_COLOR=1", "CLICOLOR=0", "GH_SPINNER_DISABLED=1", "BROWSER=false")
 	detach(cmd)

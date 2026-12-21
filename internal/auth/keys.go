@@ -179,8 +179,13 @@ func (ks *KeyStore) Revoke(idOrPrefix string) error {
 			if ks.keys[i].RevokedAt != nil {
 				return nil
 			}
+			prev := ks.keys[i].RevokedAt
 			ks.keys[i].RevokedAt = &now
-			return ks.saveLocked()
+			if err := ks.saveLocked(); err != nil {
+				ks.keys[i].RevokedAt = prev
+				return err
+			}
+			return nil
 		}
 	}
 	return fmt.Errorf("api key %q not found", idOrPrefix)

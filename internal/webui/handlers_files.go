@@ -1,10 +1,14 @@
 package webui
 
 import (
+	"fmt"
 	"net/http"
+	"path/filepath"
+	"strings"
+	"time"
+
 	"ngodingmcp/internal/buildinfo"
 	"ngodingmcp/internal/workspace"
-	"time"
 )
 
 func (u *UI) handleStats(w http.ResponseWriter, r *http.Request) {
@@ -109,7 +113,16 @@ func (u *UI) handleGetRawFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	_ = rel
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	switch strings.ToLower(filepath.Ext(rel)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".avif", ".ico":
+		// Safe raster images may render inline for the Web UI preview.
+	default:
+		name := strings.ReplaceAll(filepath.Base(rel), `"`, "")
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, name))
+	}
 	http.ServeFile(w, r, full)
 }
 

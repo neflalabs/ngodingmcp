@@ -6,10 +6,12 @@ package gitutil
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 )
 
 // MaxOutputBytes caps what one git command may contribute to a tool reply.
@@ -103,6 +105,8 @@ func CheckLocalConfig(ctx context.Context, root string) error {
 	}
 	cmd := exec.CommandContext(ctx, bin, "config", "--local", "--name-only", "--list")
 	cmd.Dir = root
+	cmd.Env = append(SanitizeEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+	cmd.WaitDelay = 5 * time.Second
 	out, err := cmd.Output()
 	if err != nil {
 		// Not a repository yet (Init), no local values at all, or an

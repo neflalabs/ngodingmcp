@@ -66,7 +66,10 @@ func (l *Logger) Record(e Entry) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	_, err = f.Write(line)
-	return err
+	_, werr := f.Write(line)
+	cerr := f.Close()
+	if werr != nil {
+		return werr
+	}
+	return cerr
 }

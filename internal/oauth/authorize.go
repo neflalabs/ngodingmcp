@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"ngodingmcp/internal/auth"
 )
 
 type consentData struct {
@@ -337,9 +339,14 @@ func (s *Server) handleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 	s.renderRedirect(w, u.String(), "Authorization complete. Returning to the application…")
 }
 
-// hasSession reports whether the request carries a valid login session.
+// hasSession reports whether the request carries a valid admin login session.
+// Read-only sessions or read-only API keys cannot approve OAuth consent grants.
 func (s *Server) hasSession(r *http.Request) bool {
-	return s.auth != nil && s.auth.Check(r)
+	if s.auth == nil {
+		return false
+	}
+	p, ok := s.auth.AuthenticateRequest(r)
+	return ok && p.Has(auth.ScopeAdmin)
 }
 
 // consentCSP builds the Content-Security-Policy for the consent page.

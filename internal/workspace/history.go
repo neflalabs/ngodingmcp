@@ -1,8 +1,6 @@
 package workspace
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -159,8 +157,7 @@ func (w *Workspace) UndoFile(rel, changeID string) (UndoResult, error) {
 		if _, _, err := w.writeFileLocked(relp, string(snap)); err != nil {
 			return UndoResult{}, err
 		}
-		sum := sha256.Sum256(snap)
-		return UndoResult{Path: relp, ChangeID: target.ID, Op: "restored", Hash: hex.EncodeToString(sum[:])}, nil
+		return UndoResult{Path: relp, ChangeID: target.ID, Op: "restored", Hash: contentHash(string(snap))}, nil
 	default:
 		return UndoResult{}, fmt.Errorf("cannot undo operation %q for %s", target.Op, relp)
 	}

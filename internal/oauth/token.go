@@ -244,15 +244,9 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	// Consume whether valid or not; a reused token is evidence of theft.
-	delete(s.refresh, key)
-	// Keep the marker for as long as the successor can be used. The
-	// presented token may expire much earlier than the token about to be
-	// issued, and a sweep must not forget the replay before then.
-	s.consumed[key] = consumedGrant{grant: rt.grant, exp: now.Add(refreshTokenTTL)}
-	s.saveTokensLocked("rotate")
-
 	if now.After(rt.expiresAt) {
+		delete(s.refresh, key)
+		s.saveTokensLocked("expire")
 		s.mu.Unlock()
 		writeTokenError(w, http.StatusBadRequest, "invalid_grant", "refresh token expired")
 		return
@@ -263,14 +257,32 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 			"refresh token was not issued to this client")
 		return
 	}
+	if rt.sessionID != "" && (s.auth == nil || !s.auth.HasClientSession(rt.sessionID)) {
+		delete(s.refresh, key)
+		s.saveTokensLocked("revoke")
+		s.mu.Unlock()
+		writeTokenError(w, http.StatusBadRequest, "invalid_grant",
+			"refresh token session is no longer valid")
+		return
+	}
+
+	// Consume on rotation; a reused token is evidence of theft.
+	delete(s.refresh, key)
+	// Keep the marker for as long as the successor can be used. The
+	// presented token may expire much earlier than the token about to be
+	// issued, and a sweep must not forget the replay before then.
+	s.consumed[key] = consumedGrant{grant: rt.grant, exp: now.Add(refreshTokenTTL)}
+
 	access, err := issueAccessToken(s.key, issuer, rt.scope, resource, rt.sessionID)
 	if err != nil {
+		s.saveTokensLocked("rotate")
 		s.mu.Unlock()
 		writeTokenError(w, http.StatusInternalServerError, "server_error", "could not issue token")
 		return
 	}
 	nextRefresh, err := randomSecret()
 	if err != nil {
+		s.saveTokensLocked("rotate")
 		s.mu.Unlock()
 		writeTokenError(w, http.StatusInternalServerError, "server_error", "could not issue token")
 		return

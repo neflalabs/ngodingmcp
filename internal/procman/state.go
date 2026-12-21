@@ -25,6 +25,8 @@ func (m *Manager) saveState() {
 	if m.statePath == "" {
 		return
 	}
+	m.stateMu.Lock()
+	defer m.stateMu.Unlock()
 	m.mu.Lock()
 	procs := make([]*Process, 0, len(m.order))
 	for _, name := range m.order {
@@ -56,14 +58,28 @@ func (m *Manager) saveState() {
 	if err != nil {
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(m.statePath), 0o755); err != nil {
+	dir := filepath.Dir(m.statePath)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return
 	}
-	tmp := m.statePath + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	tmp, err := os.CreateTemp(dir, ".processes-*.tmp")
+	if err != nil {
 		return
 	}
-	_ = os.Rename(tmp, m.statePath)
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return
+	}
+	_ = os.Chmod(tmpName, 0o600)
+	if err := os.Rename(tmpName, m.statePath); err != nil {
+		_ = os.Remove(tmpName)
+	}
 }
 
 func (m *Manager) loadState() {

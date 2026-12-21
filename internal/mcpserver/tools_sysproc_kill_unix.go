@@ -51,8 +51,11 @@ func addProcessKillPID(s *mcp.Server, mgr *procman.Manager) {
 		if err != nil {
 			return nil, processKillPIDOut{}, fmt.Errorf("cannot inspect cwd for pid %d: %w", in.PID, err)
 		}
-		if resolvedRoot == "" || !strings.HasPrefix(cwd, resolvedRoot) {
-			return nil, processKillPIDOut{}, fmt.Errorf("refusing to kill pid %d: cwd %q is outside workspace %q", in.PID, cwd, resolvedRoot)
+		cleanRoot := filepath.Clean(resolvedRoot)
+		cleanCwd := filepath.Clean(cwd)
+		inWS := cleanRoot != "" && (cleanCwd == cleanRoot || strings.HasPrefix(cleanCwd, cleanRoot+string(filepath.Separator)))
+		if !inWS {
+			return nil, processKillPIDOut{}, fmt.Errorf("refusing to kill pid %d: process cwd is outside active workspace", in.PID)
 		}
 
 		proc, err := os.FindProcess(in.PID)
@@ -73,16 +76,26 @@ func addProcessKillPID(s *mcp.Server, mgr *procman.Manager) {
 			return nil, processKillPIDOut{}, fmt.Errorf("term pid %d: %w", in.PID, err)
 		}
 
-		wait := seconds(in.TimeoutSeconds)
-		if wait <= 0 {
-			wait = 5 * time.Second
+		waitSec := in.TimeoutSeconds
+		if waitSec <= 0 {
+			waitSec = 5
+		} else if waitSec > 60 {
+			waitSec = 60
 		}
+		wait := seconds(waitSec)
 		deadline := time.Now().Add(wait)
+		timer := time.NewTimer(100 * time.Millisecond)
+		defer timer.Stop()
 		for time.Now().Before(deadline) {
 			if !pidAlive(in.PID) {
 				return textResult(fmt.Sprintf("stopped pid %d with SIGTERM", in.PID)), processKillPIDOut{PID: in.PID, Signal: sigName, Alive: false}, nil
 			}
-			time.Sleep(100 * time.Millisecond)
+			timer.Reset(100 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				return nil, processKillPIDOut{}, ctx.Err()
+			case <-timer.C:
+			}
 		}
 
 		_ = proc.Signal(syscall.SIGKILL)

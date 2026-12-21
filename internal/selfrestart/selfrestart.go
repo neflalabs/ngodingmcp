@@ -16,7 +16,9 @@
 package selfrestart
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -59,7 +61,17 @@ func New(logger *slog.Logger) *Restarter {
 		delay:  DefaultDelay,
 		inUnit: func() bool { return InUnit("/proc/self/cgroup", Unit) },
 		run: func(name string, args ...string) error {
-			return exec.Command(name, args...).Run()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+			if err != nil {
+				msg := strings.TrimSpace(string(out))
+				if msg != "" {
+					return fmt.Errorf("%w: %s", err, msg)
+				}
+				return err
+			}
+			return nil
 		},
 		after:  func(d time.Duration, f func()) { time.AfterFunc(d, f) },
 		logger: logger,

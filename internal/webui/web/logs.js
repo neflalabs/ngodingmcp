@@ -297,6 +297,7 @@ async function openLogsModal() {
       list.append(empty);
     }
   }
+  if (!modal.open) return;
   renderLogs();
   connectLogsStream();
 }
