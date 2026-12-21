@@ -104,6 +104,9 @@ func TestServer_CoreToolsRegisteredAndSchemas(t *testing.T) {
 		"import_skill":           {isReadOnly: false, isDestructive: boolPtr(true)},
 		"skills_list":            {isReadOnly: true, isDestructive: nil},
 		"skills_read":            {isReadOnly: true, isDestructive: nil},
+		"project_tree":           {isReadOnly: true, isDestructive: nil},
+		"list_history":           {isReadOnly: true, isDestructive: nil},
+		"undo_file":              {isReadOnly: false, isDestructive: boolPtr(true)},
 	}
 	if len(res.Tools) != len(expectedTools) {
 		t.Fatalf("expected %d tools registered, got %d", len(expectedTools), len(res.Tools))

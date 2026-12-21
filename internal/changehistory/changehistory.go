@@ -28,18 +28,19 @@ const (
 
 // Change represents a single recorded workspace mutation.
 type Change struct {
-	ID        string    `json:"id"`
-	Seq       uint64    `json:"seq"`
-	Time      time.Time `json:"time"`
-	Op        string    `json:"op"`               // create, edit, delete, rename, mkdir
-	Source    string    `json:"source,omitempty"` // mcp, webui
-	Path      string    `json:"path"`
-	OldPath   string    `json:"oldPath,omitempty"`
-	Added     int       `json:"added"`
-	Removed   int       `json:"removed"`
-	Diff      string    `json:"diff,omitempty"`
-	Binary    bool      `json:"binary,omitempty"`
-	Truncated bool      `json:"truncated,omitempty"`
+	ID          string    `json:"id"`
+	Seq         uint64    `json:"seq"`
+	Time        time.Time `json:"time"`
+	Op          string    `json:"op"`               // create, edit, delete, rename, mkdir
+	Source      string    `json:"source,omitempty"` // mcp, webui
+	Path        string    `json:"path"`
+	OldPath     string    `json:"oldPath,omitempty"`
+	Added       int       `json:"added"`
+	Removed     int       `json:"removed"`
+	Diff        string    `json:"diff,omitempty"`
+	Binary      bool      `json:"binary,omitempty"`
+	Truncated   bool      `json:"truncated,omitempty"`
+	HasSnapshot bool      `json:"hasSnapshot,omitempty"`
 }
 
 // Summary returns a shallow copy without the Diff payload for lightweight list endpoints.
@@ -52,6 +53,7 @@ func (c Change) Summary() Change {
 type Options struct {
 	Capacity       int
 	Path           string // optional JSONL persistence file path
+	SnapshotDir    string // optional directory for pre-edit undo snapshots
 	MaxFileEntries int
 	MaxFileBytes   int64
 }
@@ -65,6 +67,8 @@ type Buffer struct {
 	capacity       int
 	nextSeq        uint64
 	path           string
+	snapshotDir    string
+	snapshots      map[string][]byte // in-memory fallback when snapshotDir == ""
 	maxFileEntries int
 	maxFileBytes   int64
 	fileEntries    int
@@ -86,6 +90,21 @@ func DefaultHistoryPath(workspaceRoot string) (string, error) {
 	return filepath.Join(cfgDir, "ngodingmcp", "history", name), nil
 }
 
+// DefaultSnapshotDir returns ~/.config/ngodingmcp/snapshots/<sha256(root)[:16]>.
+func DefaultSnapshotDir(workspaceRoot string) (string, error) {
+	cfgDir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	abs, err := filepath.Abs(workspaceRoot)
+	if err != nil {
+		abs = workspaceRoot
+	}
+	sum := sha256.Sum256([]byte(abs))
+	name := hex.EncodeToString(sum[:8])
+	return filepath.Join(cfgDir, "ngodingmcp", "snapshots", name), nil
+}
+
 // New creates a Buffer and loads existing entries from opts.Path if configured.
 func New(opts Options) (*Buffer, error) {
 	capVal := opts.Capacity
@@ -104,6 +123,8 @@ func New(opts Options) (*Buffer, error) {
 		entries:        make([]Change, capVal),
 		capacity:       capVal,
 		path:           opts.Path,
+		snapshotDir:    opts.SnapshotDir,
+		snapshots:      make(map[string][]byte),
 		maxFileEntries: maxEntries,
 		maxFileBytes:   maxBytes,
 	}
@@ -118,6 +139,11 @@ func New(opts Options) (*Buffer, error) {
 // Record assigns a monotonic Seq and ID, appends c to the ring buffer, and
 // persists it to the JSONL file if configured.
 func (b *Buffer) Record(c Change) Change {
+	return b.RecordWithSnapshot(c, nil)
+}
+
+// RecordWithSnapshot records c and stores preImage (when non-nil) for undo.
+func (b *Buffer) RecordWithSnapshot(c Change, preImage []byte) Change {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -132,6 +158,11 @@ func (b *Buffer) Record(c Change) Change {
 	if c.Source == "" {
 		c.Source = "mcp"
 	}
+	if preImage != nil && (c.Op == "edit" || c.Op == "delete") {
+		if b.saveSnapshotLocked(c.ID, preImage) {
+			c.HasSnapshot = true
+		}
+	}
 
 	b.entries[b.head] = c
 	b.head = (b.head + 1) % b.capacity
@@ -143,6 +174,56 @@ func (b *Buffer) Record(c Change) Change {
 		b.appendLocked(c)
 	}
 	return c
+}
+
+func (b *Buffer) saveSnapshotLocked(id string, data []byte) bool {
+	if b.snapshotDir != "" {
+		if err := os.MkdirAll(b.snapshotDir, 0o700); err != nil {
+			return false
+		}
+		p := filepath.Join(b.snapshotDir, id+".bak")
+		if err := os.WriteFile(p, data, 0o600); err != nil {
+			return false
+		}
+		return true
+	}
+	cp := make([]byte, len(data))
+	copy(cp, data)
+	b.snapshots[id] = cp
+	if len(b.snapshots) > b.capacity {
+		// Evict oldest snapshot not in current ring buffer.
+		keep := make(map[string]bool, b.count)
+		start := (b.head - b.count + b.capacity) % b.capacity
+		for i := 0; i < b.count; i++ {
+			keep[b.entries[(start+i)%b.capacity].ID] = true
+		}
+		for k := range b.snapshots {
+			if !keep[k] {
+				delete(b.snapshots, k)
+			}
+		}
+	}
+	return true
+}
+
+// LoadSnapshot returns the pre-edit bytes for change id, if available.
+func (b *Buffer) LoadSnapshot(id string) ([]byte, bool) {
+	b.mu.RLock()
+	dir := b.snapshotDir
+	mem, ok := b.snapshots[id]
+	b.mu.RUnlock()
+	if ok {
+		cp := make([]byte, len(mem))
+		copy(cp, mem)
+		return cp, true
+	}
+	if dir != "" && !strings.ContainsAny(id, "/\\.") {
+		data, err := os.ReadFile(filepath.Join(dir, id+".bak"))
+		if err == nil {
+			return data, true
+		}
+	}
+	return nil, false
 }
 
 // List returns up to limit recent changes in reverse-chronological (newest first)

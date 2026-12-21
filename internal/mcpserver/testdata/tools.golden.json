@@ -898,6 +898,28 @@
       "idempotentHint": false,
       "readOnlyHint": true
     },
+    "description": "List recent workspace file changes.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "description": "max entries (default 20)",
+          "type": "integer"
+        },
+        "path": {
+          "description": "optional file path filter",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_history"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
     "description": "List this session's background processes: status, readiness, PID, exit code, runtime.",
     "inputSchema": {
       "additionalProperties": false,
@@ -1043,8 +1065,12 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "expected_hash": {
+          "description": "optional hash from read_file",
+          "type": "string"
+        },
         "from": {
-          "description": "source file or directory path, relative to workspace root",
+          "description": "source path",
           "type": "string"
         },
         "to": {
@@ -1200,6 +1226,32 @@
       "type": "object"
     },
     "name": "process_logs"
+  },
+  {
+    "annotations": {
+      "idempotentHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Compact directory tree honoring .gitignore.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "max_depth": {
+          "description": "max depth (default 4)",
+          "type": "integer"
+        },
+        "max_entries": {
+          "description": "max entries (default 200)",
+          "type": "integer"
+        },
+        "path": {
+          "description": "directory (default root)",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "project_tree"
   },
   {
     "annotations": {
@@ -1540,12 +1592,20 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "context": {
+          "description": "context lines before/after match",
+          "type": "integer"
+        },
         "glob": {
           "description": "glob filter on relative paths, e.g. *.go or **/*.go",
           "type": "string"
         },
         "max_results": {
           "description": "maximum number of matches to return (default 30, max 1000)",
+          "type": "integer"
+        },
+        "offset": {
+          "description": "match offset for pagination",
           "type": "integer"
         },
         "path": {
@@ -1739,6 +1799,32 @@
       "type": "object"
     },
     "name": "switch_workspace"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Restore a file to its pre-edit snapshot.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "change_id": {
+          "description": "optional history ID",
+          "type": "string"
+        },
+        "path": {
+          "description": "file path to restore",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "undo_file"
   },
   {
     "annotations": {

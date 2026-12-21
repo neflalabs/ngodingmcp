@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+
+	"ngodingmcp/internal/auth"
 )
 
 type sessionIDKey struct{}
@@ -33,13 +35,17 @@ func withSessionID(ctx context.Context, id string) context.Context {
 // resource_metadata challenge so MCP clients can discover and use OAuth.
 func (s *Server) MCP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		outcome, sessionID := s.acceptMCP(r)
+		outcome, sessionID, principal := s.acceptMCP(r)
 		switch outcome {
 		case mcpAccepted:
+			ctx := r.Context()
 			if sessionID != "" {
-				r = r.WithContext(withSessionID(r.Context(), sessionID))
+				ctx = withSessionID(ctx, sessionID)
 			}
-			next.ServeHTTP(w, r)
+			if principal != nil {
+				ctx = auth.WithPrincipal(ctx, *principal)
+			}
+			next.ServeHTTP(w, r.WithContext(ctx))
 		case mcpRejectedInvalid:
 			s.unauthorized(w, r, "invalid_token", "access token is invalid or expired")
 		default:
@@ -56,33 +62,41 @@ const (
 	mcpRejectedInvalid
 )
 
-func (s *Server) acceptMCP(r *http.Request) (mcpOutcome, string) {
+func (s *Server) acceptMCP(r *http.Request) (mcpOutcome, string, *auth.Principal) {
 	// Machine credentials only: the UI session cookie is not accepted,
 	// so a leaked browser cookie cannot be replayed against /mcp.
-	if s.auth != nil && s.auth.CheckHeader(r) {
-		return mcpAccepted, ""
+	if s.auth != nil {
+		if p, ok := s.auth.AuthenticateHeader(r); ok {
+			return mcpAccepted, "", &p
+		}
 	}
 	h := r.Header.Get("Authorization")
 	if h == "" {
-		return mcpUnauthenticated, ""
+		return mcpUnauthenticated, "", nil
 	}
 	if len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
 		token := strings.TrimSpace(h[7:])
 		if token == "" {
-			return mcpRejectedInvalid, ""
+			return mcpRejectedInvalid, "", nil
 		}
 		claims, err := verifyAccessToken(token, s.key.Public(), s.Issuer(r))
 		if err != nil {
-			return mcpRejectedInvalid, ""
+			return mcpRejectedInvalid, "", nil
 		}
 		// A token approved with a per-client credential stops working when
 		// that credential is removed from config.
 		if claims.SessionID != "" && (s.auth == nil || !s.auth.HasClientSession(claims.SessionID)) {
-			return mcpRejectedInvalid, ""
+			return mcpRejectedInvalid, "", nil
 		}
-		return mcpAccepted, claims.SessionID
+		p := auth.Principal{
+			ID:     "oauth:" + claims.Subject,
+			Name:   claims.Subject,
+			Method: "oauth",
+			Scopes: auth.MapOAuthScope(claims.Scope),
+		}
+		return mcpAccepted, claims.SessionID, &p
 	}
-	return mcpUnauthenticated, ""
+	return mcpUnauthenticated, "", nil
 }
 
 // unauthorized writes the 401 JSON body with the RFC 9728 / RFC 6750 challenge

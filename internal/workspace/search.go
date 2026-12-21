@@ -46,9 +46,25 @@ func globToRegexp(glob string) (*regexp.Regexp, error) {
 
 // Match is a single search hit.
 type Match struct {
-	Path string `json:"path"`
-	Line int    `json:"line"`
-	Text string `json:"text"`
+	Path   string   `json:"path"`
+	Line   int      `json:"line"`
+	Text   string   `json:"text"`
+	Before []string `json:"before,omitempty"`
+	After  []string `json:"after,omitempty"`
+}
+
+// SearchOptions configures paginated, contextual search.
+type SearchOptions struct {
+	MaxResults int
+	Offset     int
+	Context    int
+}
+
+// SearchResult holds paginated matches and the next cursor offset if truncated.
+type SearchResult struct {
+	Matches    []Match `json:"matches"`
+	NextOffset int     `json:"next_offset,omitempty"`
+	Truncated  bool    `json:"truncated,omitempty"`
 }
 
 // MaxMatchTextBytes caps the text of a single search hit. Minified bundles and
@@ -250,6 +266,86 @@ func (w *Workspace) SearchText(rel, pattern, glob string, maxResults int) ([]Mat
 		return fileMatchResult{matches: kept}, len(kept)
 	})
 	return collectMatches(results, maxResults), nil
+}
+
+// SearchTextWithOptions runs SearchText with offset pagination and optional
+// before/after context lines.
+func (w *Workspace) SearchTextWithOptions(rel, pattern, glob string, opts SearchOptions) (SearchResult, error) {
+	limit := opts.MaxResults
+	if limit <= 0 {
+		limit = 30
+	}
+	offset := opts.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	all, err := w.SearchText(rel, pattern, glob, offset+limit+1)
+	if err != nil {
+		return SearchResult{}, err
+	}
+	if offset >= len(all) {
+		return SearchResult{}, nil
+	}
+	end := offset + limit
+	truncated := false
+	nextOffset := 0
+	if len(all) > end {
+		truncated = true
+		nextOffset = end
+	} else {
+		end = len(all)
+	}
+	kept := append([]Match(nil), all[offset:end]...)
+	if opts.Context > 0 {
+		w.attachContextLines(kept, opts.Context)
+	}
+	return SearchResult{
+		Matches:    kept,
+		NextOffset: nextOffset,
+		Truncated:  truncated,
+	}, nil
+}
+
+func (w *Workspace) attachContextLines(matches []Match, ctxLines int) {
+	if ctxLines > 10 {
+		ctxLines = 10
+	}
+	cache := make(map[string][]string)
+	for i := range matches {
+		m := &matches[i]
+		lines, ok := cache[m.Path]
+		if !ok {
+			full, err := w.resolve(m.Path)
+			if err != nil || w.blocked(full) {
+				cache[m.Path] = nil
+				continue
+			}
+			data, err := os.ReadFile(full)
+			if err != nil {
+				cache[m.Path] = nil
+				continue
+			}
+			lines = strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+			cache[m.Path] = lines
+		}
+		if len(lines) == 0 || m.Line <= 0 || m.Line > len(lines) {
+			continue
+		}
+		start := m.Line - 1 - ctxLines
+		if start < 0 {
+			start = 0
+		}
+		if start < m.Line-1 {
+			m.Before = append([]string(nil), lines[start:m.Line-1]...)
+		}
+		end := m.Line + ctxLines
+		if end > len(lines) {
+			end = len(lines)
+		}
+		if m.Line < end {
+			m.After = append([]string(nil), lines[m.Line:end]...)
+		}
+	}
 }
 
 // SearchReplaceFileResult holds the result for one file in a SearchReplace operation.

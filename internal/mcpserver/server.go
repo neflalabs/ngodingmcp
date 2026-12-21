@@ -13,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	mayamcpapi "github.com/neflalabs/mayamcp/api"
 
+	"ngodingmcp/internal/audit"
 	"ngodingmcp/internal/fetch"
 	"ngodingmcp/internal/procman"
 	"ngodingmcp/internal/runner"
@@ -56,6 +57,8 @@ type Options struct {
 	// Logger, when non-nil, receives one concise activity line per tool call
 	// (tool, target, ✓/✗, duration). Contents and secrets are never logged.
 	Logger *slog.Logger
+	// Audit, when non-nil, receives one JSONL entry per tool call.
+	Audit *audit.Logger
 	// Name and Title override the MCP implementation identity. Empty keeps
 	// the defaults, so existing clients see no change.
 	Name  string
@@ -166,11 +169,15 @@ func NewWithOptions(ws Workspace, version string, opts Options) *mcp.Server {
 	// Middleware: scrub host absolute paths from every failed tool result,
 	// hold the workspace for the whole call (a Web UI switch waits for it),
 	// then (optionally) log one activity line per call.
+	s.AddReceivingMiddleware(ScopeMiddleware())
 	s.AddReceivingMiddleware(safeErrorMiddleware(ws))
 	s.AddReceivingMiddleware(holdWorkspaceMiddleware(ws))
+	_, _, _, namespace, _ := ResolveDefaults(opts)
 	if opts.Logger != nil {
-		_, _, _, namespace, _ := ResolveDefaults(opts)
 		s.AddReceivingMiddleware(activityMiddleware(opts.Logger, namespace))
+	}
+	if opts.Audit != nil {
+		s.AddReceivingMiddleware(AuditMiddleware(opts.Audit, namespace))
 	}
 
 	return s

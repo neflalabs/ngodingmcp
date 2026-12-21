@@ -107,6 +107,8 @@ func main() {
 		runServerOrDie(args[1:])
 	case "tui":
 		runTUIOrDie(args[1:])
+	case "key":
+		os.Exit(runKeyCommand(args[1:], os.Stdout, os.Stderr))
 	case "-d", "--daemon", "stop", "restart", "status", "logs":
 		os.Exit(runServiceCommand(args[0], args[1:], os.Stdout, os.Stderr))
 	case "version", "-version", "--version", "-v":
@@ -185,6 +187,10 @@ type serverOptions struct {
 	trustedProxies string
 	// Core tool modules left out of tools/list (comma-separated).
 	disableTools string
+	authMode     string
+	keysFile     string
+	uiReadOnly   bool
+	auditFile    string
 }
 
 func parseServerFlags(args []string) (*serverOptions, error) {
@@ -225,6 +231,10 @@ func parseServerFlags(args []string) (*serverOptions, error) {
 	fs.StringVar(&opts.trustedProxies, "trusted-proxy", s.TrustedProxies, "comma-separated peers whose X-Forwarded-Proto header is honored when deriving the OAuth issuer behind a TLS-terminating proxy (default \"loopback\"); keywords: loopback, private, none; otherwise CIDR blocks or IPs")
 
 	fs.StringVar(&opts.disableTools, "disable-tools", s.DisableTools, "comma-separated core tool modules to leave out of tools/list: "+strings.Join(mcpserver.ModuleNames(), ", "))
+	fs.StringVar(&opts.authMode, "auth-mode", os.Getenv("NGODINGMCP_AUTH_MODE"), "accepted auth methods: mixed (default), token, apikey, oauth")
+	fs.StringVar(&opts.keysFile, "keys-file", os.Getenv("NGODINGMCP_KEYS_FILE"), "path to API keys JSON file")
+	fs.BoolVar(&opts.uiReadOnly, "ui-read-only", false, "restrict Web UI sessions to workspace:read")
+	fs.StringVar(&opts.auditFile, "audit-file", os.Getenv("NGODINGMCP_AUDIT_FILE"), "path to audit JSONL file (\"off\" to disable)")
 
 	if err := fs.Parse(args); err != nil {
 		return nil, err
@@ -304,6 +314,10 @@ func runServer(opts *serverOptions) error {
 		OAuthDisabled:      !opts.oauth,
 		TrustedProxies:     config.SplitList(opts.trustedProxies),
 		DisableTools:       config.SplitList(opts.disableTools),
+		AuthMode:           opts.authMode,
+		KeysFile:           opts.keysFile,
+		UIReadOnly:         opts.uiReadOnly,
+		AuditFile:          opts.auditFile,
 		Version:            buildinfo.Version(),
 		Logger:             logger,
 	})

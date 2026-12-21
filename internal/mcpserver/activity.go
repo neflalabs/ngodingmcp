@@ -11,6 +11,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	mayamcpapi "github.com/neflalabs/mayamcp/api"
+
+	"ngodingmcp/internal/audit"
+	"ngodingmcp/internal/auth"
 )
 
 // maxTargetLen is kept for the internal truncation test; the actual bound is
@@ -29,6 +32,46 @@ func ActivityLine(tool, target string, ok bool, detail string, d time.Duration) 
 // ActivityMiddleware is the exported form used by the app-level C-lite wrapper.
 func ActivityMiddleware(logger *slog.Logger, namespace string) mcp.Middleware {
 	return activityMiddleware(logger, namespace)
+}
+
+// AuditMiddleware writes one JSONL audit entry per tools/call when l is non-nil.
+func AuditMiddleware(l *audit.Logger, namespace string) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if l == nil || method != "tools/call" {
+				return next(ctx, method, req)
+			}
+			res, err := next(ctx, method, req)
+			name, target := "unknown", ""
+			if r, ok := req.(*mcp.CallToolRequest); ok && r.Params != nil {
+				name = mayamcpapi.SanitizeTarget(r.Params.Name)
+				target = activityTarget(r.Params.Arguments)
+			}
+			ok, detail := activityOutcomeWith(res, err, namespace)
+			result := "ok"
+			if !ok {
+				result = "error"
+			}
+			entry := audit.Entry{
+				Tool:   name,
+				Path:   target,
+				Result: result,
+				Error:  detail,
+			}
+			if p, hasP := auth.PrincipalFrom(ctx); hasP {
+				entry.PrincipalID = p.ID
+				entry.AuthMethod = p.Method
+			}
+			if sid := SessionIDFromContext(ctx); sid != "" {
+				entry.Session = ShortSessionID(sid)
+			}
+			if sc := SessionContextFromContext(ctx); sc != nil && sc.Name != "" {
+				entry.Workspace = sc.Name
+			}
+			_ = l.Record(entry)
+			return res, err
+		}
+	}
 }
 
 // activityMiddleware logs one concise line per tools/call. Byte/token

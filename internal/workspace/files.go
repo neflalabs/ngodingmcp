@@ -241,6 +241,22 @@ func (w *Workspace) Rename(from, to string) (string, error) {
 
 // RenameFrom is Rename tagged with a mutation source ("mcp" or "webui").
 func (w *Workspace) RenameFrom(source, from, to string) (string, error) {
+	w.writeMu.Lock()
+	defer w.writeMu.Unlock()
+	return w.renameFromLocked(source, from, to)
+}
+
+// RenameIfHash validates expected on from and renames from to to under writeMu.
+func (w *Workspace) RenameIfHash(from, to, expected string) (string, error) {
+	w.writeMu.Lock()
+	defer w.writeMu.Unlock()
+	if err := w.CheckHash(from, expected); err != nil {
+		return "", err
+	}
+	return w.renameFromLocked("mcp", from, to)
+}
+
+func (w *Workspace) renameFromLocked(source, from, to string) (string, error) {
 	src, err := w.resolve(from)
 	if err != nil {
 		return "", err

@@ -73,6 +73,16 @@ type Config struct {
 	// OAuthDisabled turns off the embedded OAuth authorization server. The
 	// static token still works; MCP clients must then authenticate with it.
 	OAuthDisabled bool
+	// AuthMode selects accepted auth methods: "mixed" (default), "token",
+	// "apikey", or "oauth".
+	AuthMode string
+	// KeysFile overrides the path to keys.json (defaults to ~/.config/ngodingmcp/keys.json).
+	KeysFile string
+	// UIReadOnly restricts Web UI sessions to workspace:read.
+	UIReadOnly bool
+	// AuditFile overrides the path to audit.jsonl (defaults to ~/.config/ngodingmcp/audit.jsonl).
+	// Set to "off" to disable audit logging.
+	AuditFile string
 	// DisableTools names core tool modules left out of tools/list (see
 	// mcpserver.ModuleNames). An unknown name fails New.
 	DisableTools []string
@@ -121,6 +131,21 @@ func New(cfg Config) (*Server, error) {
 	}
 
 	authn := auth.New(token, sessionCookie)
+	authn.SetAuthMode(cfg.AuthMode)
+	authn.SetUIReadOnly(cfg.UIReadOnly)
+	keysPath := cfg.KeysFile
+	if keysPath == "" {
+		if p, kerr := auth.DefaultKeysPath(); kerr == nil {
+			keysPath = p
+		}
+	}
+	if keysPath != "" {
+		if ks, kerr := auth.NewKeyStore(keysPath); kerr == nil {
+			authn.SetKeyStore(ks)
+		} else {
+			logger.Warn("api key store disabled: load failed", "err", kerr)
+		}
+	}
 	if cfgDir, err := os.UserConfigDir(); err == nil {
 		sessPath := filepath.Join(cfgDir, "ngodingmcp", "sessions.json")
 		if err := authn.Sessions().EnablePersistence(sessPath); err != nil {

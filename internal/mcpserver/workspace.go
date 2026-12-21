@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"io"
 
+	"ngodingmcp/internal/changehistory"
 	"ngodingmcp/internal/workspace"
 )
 
@@ -34,9 +35,14 @@ type Workspace interface {
 	Stat(rel string) (workspace.Info, error)
 	Mkdir(rel string) (string, error)
 	Rename(from, to string) (string, error)
+	RenameIfHash(from, to, expected string) (string, error)
 	Delete(rel string, recursive ...bool) error
 	DeleteIfHash(rel string, recursive bool, expected string) error
+	ListHistory(rel string, limit int) ([]changehistory.Change, error)
+	UndoFile(rel, changeID string) (workspace.UndoResult, error)
+	ProjectTree(rel string, maxDepth, maxEntries int) (string, error)
 	SearchText(rel, pattern, glob string, maxResults int) ([]workspace.Match, error)
+	SearchTextWithOptions(rel, pattern, glob string, opts workspace.SearchOptions) (workspace.SearchResult, error)
 	SearchReplace(rel, pattern, replacement, glob string, dryRun bool, maxFiles int) (workspace.SearchReplaceResult, error)
 	Stats() (workspace.WorkspaceStats, error)
 	ValidateSyntax(rel string) (workspace.SyntaxResult, error)

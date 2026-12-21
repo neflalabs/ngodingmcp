@@ -40,10 +40,13 @@ type searchTextArgs struct {
 	Path       string `json:"path,omitempty" jsonschema:"directory to search; omit for the workspace root"`
 	Glob       string `json:"glob,omitempty" jsonschema:"glob filter on relative paths, e.g. *.go or **/*.go"`
 	MaxResults int    `json:"max_results,omitempty" jsonschema:"maximum number of matches to return (default 30, max 1000)"`
+	Offset     int    `json:"offset,omitempty" jsonschema:"match offset for pagination"`
+	Context    int    `json:"context,omitempty" jsonschema:"context lines before/after match"`
 }
 
 type searchTextOut struct {
-	Matches []workspace.Match `json:"matches"`
+	Matches    []workspace.Match `json:"matches"`
+	NextOffset int               `json:"next_offset,omitempty"`
 }
 
 func addSearchText(s *mcp.Server, ws Workspace) {
@@ -59,18 +62,22 @@ func addSearchText(s *mcp.Server, ws Workspace) {
 		if limit > MaxSearchResults {
 			limit = MaxSearchResults
 		}
-		matches, err := resolveWorkspace(ctx, ws).SearchText(in.Path, in.Pattern, in.Glob, limit)
+		res, err := resolveWorkspace(ctx, ws).SearchTextWithOptions(in.Path, in.Pattern, in.Glob, workspace.SearchOptions{
+			MaxResults: limit,
+			Offset:     in.Offset,
+			Context:    in.Context,
+		})
 		if err != nil {
 			return nil, searchTextOut{}, err
 		}
-		text, byteCapped := formatSearchMatches(matches)
+		text, byteCapped := formatSearchMatches(res.Matches)
 		switch {
 		case byteCapped:
 			text += fmt.Sprintf("[output truncated at %d KiB; narrow with path or glob]\n", maxSearchOutputBytes/1024)
-		case len(matches) >= limit:
-			text += fmt.Sprintf("[limit %d matches reached; raise max_results or narrow with path/glob]\n", limit)
+		case res.Truncated:
+			text += fmt.Sprintf("[limit %d matches reached; next_offset=%d]\n", limit, res.NextOffset)
 		}
-		return textResult(text), searchTextOut{Matches: matches}, nil
+		return textResult(text), searchTextOut{Matches: res.Matches, NextOffset: res.NextOffset}, nil
 	})
 }
 
@@ -99,7 +106,15 @@ func formatSearchMatches(matches []workspace.Match) (text string, byteCapped boo
 			if b.Len() >= maxSearchOutputBytes {
 				return b.String(), true
 			}
+			for bi, bline := range matches[i].Before {
+				ln := matches[i].Line - len(matches[i].Before) + bi
+				fmt.Fprintf(&b, "  %d- %s\n", ln, bline)
+			}
 			fmt.Fprintf(&b, "  %d: %s\n", matches[i].Line, matches[i].Text)
+			for ai, aline := range matches[i].After {
+				ln := matches[i].Line + 1 + ai
+				fmt.Fprintf(&b, "  %d+ %s\n", ln, aline)
+			}
 		}
 	}
 	return b.String(), false

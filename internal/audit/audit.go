@@ -1,0 +1,72 @@
+// Package audit records an append-only JSONL trail of MCP tool calls with
+// principal identity and outcome. Secrets and file contents are never logged.
+package audit
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+// Entry represents a single line in audit.jsonl.
+type Entry struct {
+	TS          time.Time `json:"ts"`
+	PrincipalID string    `json:"principal_id,omitempty"`
+	AuthMethod  string    `json:"auth_method,omitempty"`
+	Session     string    `json:"session,omitempty"`
+	Workspace   string    `json:"workspace,omitempty"`
+	Tool        string    `json:"tool"`
+	Path        string    `json:"path,omitempty"`
+	Result      string    `json:"result"` // "ok" or "error"
+	Error       string    `json:"error,omitempty"`
+}
+
+// Logger writes JSONL audit entries safely from concurrent goroutines.
+type Logger struct {
+	mu   sync.Mutex
+	path string
+}
+
+// DefaultAuditPath returns ~/.config/ngodingmcp/audit.jsonl.
+func DefaultAuditPath() (string, error) {
+	cfgDir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(cfgDir, "ngodingmcp", "audit.jsonl"), nil
+}
+
+// New returns an audit Logger writing to path.
+func New(path string) *Logger {
+	return &Logger{path: path}
+}
+
+// Record appends e as a single JSON line.
+func (l *Logger) Record(e Entry) error {
+	if l == nil || l.path == "" {
+		return nil
+	}
+	if e.TS.IsZero() {
+		e.TS = time.Now().UTC()
+	}
+	line, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	line = append(line, '\n')
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := os.MkdirAll(filepath.Dir(l.path), 0o700); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.Write(line)
+	return err
+}

@@ -24,6 +24,9 @@ func addFileTools(s *mcp.Server, ws Workspace) {
 	addMkdirPath(s, ws)
 	addMovePath(s, ws)
 	addDeletePath(s, ws)
+	addProjectTree(s, ws)
+	addListHistory(s, ws)
+	addUndoFile(s, ws)
 }
 
 // --- read_file -------------------------------------------------------------
@@ -254,8 +257,9 @@ func addMkdirPath(s *mcp.Server, ws Workspace) {
 // --- move_path -------------------------------------------------------------
 
 type movePathArgs struct {
-	From string `json:"from" jsonschema:"source file or directory path, relative to workspace root"`
-	To   string `json:"to" jsonschema:"destination path"`
+	From         string `json:"from" jsonschema:"source path"`
+	To           string `json:"to" jsonschema:"destination path"`
+	ExpectedHash string `json:"expected_hash,omitempty" jsonschema:"optional hash from read_file"`
 }
 
 type movePathOut struct {
@@ -270,7 +274,14 @@ func addMovePath(s *mcp.Server, ws Workspace) {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in movePathArgs) (*mcp.CallToolResult, movePathOut, error) {
 		unlock := lockWrite(ctx)
 		defer unlock()
-		p, err := resolveWorkspace(ctx, ws).Rename(in.From, in.To)
+		activeWS := resolveWorkspace(ctx, ws)
+		var p string
+		var err error
+		if in.ExpectedHash != "" {
+			p, err = activeWS.RenameIfHash(in.From, in.To, in.ExpectedHash)
+		} else {
+			p, err = activeWS.Rename(in.From, in.To)
+		}
 		if err != nil {
 			return nil, movePathOut{}, err
 		}
@@ -306,5 +317,92 @@ func addDeletePath(s *mcp.Server, ws Workspace) {
 			return nil, deletePathOut{}, err
 		}
 		return textResult(fmt.Sprintf("deleted %s", in.Path)), deletePathOut{Path: in.Path}, nil
+	})
+}
+
+// --- project_tree ----------------------------------------------------------
+
+type projectTreeArgs struct {
+	Path       string `json:"path,omitempty" jsonschema:"directory (default root)"`
+	MaxDepth   int    `json:"max_depth,omitempty" jsonschema:"max depth (default 4)"`
+	MaxEntries int    `json:"max_entries,omitempty" jsonschema:"max entries (default 200)"`
+}
+
+type projectTreeOut struct {
+	Tree string `json:"tree"`
+}
+
+func addProjectTree(s *mcp.Server, ws Workspace) {
+	addTextTool(s, &mcp.Tool{
+		Name:        "project_tree",
+		Description: "Compact directory tree honoring .gitignore.",
+		Annotations: readOnly(),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in projectTreeArgs) (*mcp.CallToolResult, projectTreeOut, error) {
+		tree, err := resolveWorkspace(ctx, ws).ProjectTree(in.Path, in.MaxDepth, in.MaxEntries)
+		if err != nil {
+			return nil, projectTreeOut{}, err
+		}
+		return textResult(tree), projectTreeOut{Tree: tree}, nil
+	})
+}
+
+// --- list_history & undo_file ----------------------------------------------
+
+type listHistoryArgs struct {
+	Path  string `json:"path,omitempty" jsonschema:"optional file path filter"`
+	Limit int    `json:"limit,omitempty" jsonschema:"max entries (default 20)"`
+}
+
+type listHistoryOut struct {
+	Count int `json:"count"`
+}
+
+func addListHistory(s *mcp.Server, ws Workspace) {
+	addTextTool(s, &mcp.Tool{
+		Name:        "list_history",
+		Description: "List recent workspace file changes.",
+		Annotations: readOnly(),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listHistoryArgs) (*mcp.CallToolResult, listHistoryOut, error) {
+		entries, err := resolveWorkspace(ctx, ws).ListHistory(in.Path, in.Limit)
+		if err != nil {
+			return nil, listHistoryOut{}, err
+		}
+		if len(entries) == 0 {
+			return textResult("no history\n"), listHistoryOut{Count: 0}, nil
+		}
+		var b strings.Builder
+		for _, e := range entries {
+			snap := ""
+			if e.HasSnapshot || e.Op == "create" {
+				snap = " [undoable]"
+			}
+			fmt.Fprintf(&b, "%s  %s  %s  +%d/-%d%s\n", e.ID, e.Op, e.Path, e.Added, e.Removed, snap)
+		}
+		return textResult(b.String()), listHistoryOut{Count: len(entries)}, nil
+	})
+}
+
+type undoFileArgs struct {
+	Path     string `json:"path" jsonschema:"file path to restore"`
+	ChangeID string `json:"change_id,omitempty" jsonschema:"optional history ID"`
+}
+
+type undoFileOut struct {
+	workspace.UndoResult
+}
+
+func addUndoFile(s *mcp.Server, ws Workspace) {
+	addUntypedTool(s, &mcp.Tool{
+		Name:        "undo_file",
+		Description: "Restore a file to its pre-edit snapshot.",
+		Annotations: destructive(),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in undoFileArgs) (*mcp.CallToolResult, undoFileOut, error) {
+		unlock := lockWrite(ctx)
+		defer unlock()
+		res, err := resolveWorkspace(ctx, ws).UndoFile(in.Path, in.ChangeID)
+		if err != nil {
+			return nil, undoFileOut{}, err
+		}
+		return textResult(fmt.Sprintf("%s %s (from %s)", res.Op, res.Path, res.ChangeID)), undoFileOut{UndoResult: res}, nil
 	})
 }

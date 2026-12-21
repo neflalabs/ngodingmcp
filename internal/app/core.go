@@ -14,6 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	mayamcpapi "github.com/neflalabs/mayamcp/api"
 
+	"ngodingmcp/internal/audit"
 	"ngodingmcp/internal/changehistory"
 	"ngodingmcp/internal/config"
 	"ngodingmcp/internal/fetch"
@@ -75,7 +76,8 @@ func attachChangeHistory(cache *changeHistoryCache, ws *workspace.Workspace, log
 	if err != nil {
 		return
 	}
-	chBuf, err := changehistory.New(changehistory.Options{Path: histPath})
+	snapDir, _ := changehistory.DefaultSnapshotDir(key)
+	chBuf, err := changehistory.New(changehistory.Options{Path: histPath, SnapshotDir: snapDir})
 	if err != nil {
 		if logger != nil {
 			logger.Warn("change history disabled: load failed", "err", err)
@@ -271,6 +273,18 @@ func NewCore(cfg Config) (*Core, error) {
 		historyCache: historyCache,
 	}
 
+	var auditLogger *audit.Logger
+	if cfg.AuditFile != "off" && cfg.AuditFile != "none" {
+		auditPath := cfg.AuditFile
+		if auditPath == "" {
+			if p, aerr := audit.DefaultAuditPath(); aerr == nil {
+				auditPath = p
+			}
+		}
+		if auditPath != "" {
+			auditLogger = audit.New(auditPath)
+		}
+	}
 	toolOpts := mcpserver.Options{
 		Runner:     cmdRunner,
 		Processes:  procMgr,
@@ -278,6 +292,7 @@ func NewCore(cfg Config) (*Core, error) {
 		Workspaces: wsManager,
 		Disabled:   disabled,
 		Logger:     logger,
+		Audit:      auditLogger,
 	}
 	name, title, _, _, instructions := mcpserver.ResolveDefaults(toolOpts)
 	_, _, _, namespace, _ := mcpserver.ResolveDefaults(toolOpts)
@@ -302,10 +317,12 @@ func NewCore(cfg Config) (*Core, error) {
 		// Hold must precede SafeError: path scrubbing then happens while the
 		// workspace is still held and cannot race with a switch.
 		Middleware: []mcp.Middleware{
+			mcpserver.ScopeMiddleware(),
 			mcpserver.SessionMiddleware(wsManager),
 			mcpserver.HoldWorkspaceMiddleware(ws),
 			mcpserver.SafeErrorMiddleware(ws),
 			mcpserver.ActivityMiddleware(logger, namespace),
+			mcpserver.AuditMiddleware(auditLogger, namespace),
 		},
 	})
 	mcpServer := mayamcpCore.Server

@@ -20,13 +20,16 @@ type ClientToken struct {
 }
 
 // Authenticator validates a shared secret for both UI and machine endpoints,
-// plus optional per-client machine tokens for /mcp.
+// plus optional per-client machine tokens and API keys for /mcp.
 type Authenticator struct {
 	token      string
 	cookieName string
 	sessions   *SessionStore
 	mu         sync.RWMutex
 	clients    []clientTokenEntry
+	keys       *KeyStore
+	uiReadOnly bool
+	authMode   string // "mixed" (default), "token", "apikey", "oauth"
 }
 
 type clientTokenEntry struct {
@@ -45,6 +48,48 @@ func (a *Authenticator) CookieName() string { return a.cookieName }
 
 // Sessions returns the session store backing the UI cookie.
 func (a *Authenticator) Sessions() *SessionStore { return a.sessions }
+
+// SetKeyStore attaches an API KeyStore to the Authenticator.
+func (a *Authenticator) SetKeyStore(ks *KeyStore) {
+	a.mu.Lock()
+	a.keys = ks
+	a.mu.Unlock()
+}
+
+// KeyStore returns the attached API KeyStore, or nil.
+func (a *Authenticator) KeyStore() *KeyStore {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.keys
+}
+
+// SetUIReadOnly restricts UI session cookie principals to workspace:read.
+func (a *Authenticator) SetUIReadOnly(readOnly bool) {
+	a.mu.Lock()
+	a.uiReadOnly = readOnly
+	a.mu.Unlock()
+}
+
+// SetAuthMode configures the accepted auth methods ("mixed", "token", "apikey", "oauth").
+func (a *Authenticator) SetAuthMode(mode string) {
+	a.mu.Lock()
+	a.authMode = strings.ToLower(strings.TrimSpace(mode))
+	a.mu.Unlock()
+}
+
+func (a *Authenticator) allowsToken() bool {
+	a.mu.RLock()
+	m := a.authMode
+	a.mu.RUnlock()
+	return m == "" || m == "mixed" || m == "token"
+}
+
+func (a *Authenticator) allowsAPIKey() bool {
+	a.mu.RLock()
+	m := a.authMode
+	a.mu.RUnlock()
+	return m == "" || m == "mixed" || m == "apikey"
+}
 
 // Validate reports whether the given token is correct.
 func (a *Authenticator) Validate(token string) bool { return a.equal(token) }
@@ -176,19 +221,74 @@ func (a *Authenticator) MatchClientHeader(r *http.Request) (clientID, label stri
 // deliberately NOT accepted here, so a leaked cookie cannot be replayed
 // against /mcp.
 func (a *Authenticator) CheckHeader(r *http.Request) bool {
-	_, _, ok := a.MatchClientHeader(r)
+	_, ok := a.AuthenticateHeader(r)
 	return ok
+}
+
+// AuthenticateHeader validates machine header credentials (Bearer / X-API-Key)
+// and returns the resolved Principal.
+func (a *Authenticator) AuthenticateHeader(r *http.Request) (Principal, bool) {
+	var got string
+	if h := r.Header.Get("Authorization"); h != "" {
+		if len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
+			got = strings.TrimSpace(h[7:])
+		}
+	}
+	if got == "" {
+		got = r.Header.Get("X-API-Key")
+	}
+	if got == "" {
+		return Principal{}, false
+	}
+	if strings.HasPrefix(got, APIKeyPrefix) {
+		if !a.allowsAPIKey() {
+			return Principal{}, false
+		}
+		if ks := a.KeyStore(); ks != nil {
+			if p, ok := ks.Authenticate(got); ok {
+				return p, true
+			}
+		}
+		return Principal{}, false
+	}
+	if !a.allowsToken() {
+		return Principal{}, false
+	}
+	if cid, label, ok := a.MatchToken(got); ok {
+		if cid != "" {
+			name := label
+			if name == "" {
+				name = cid
+			}
+			return AdminPrincipal(cid, name, "client_token"), true
+		}
+		return AdminPrincipal("shared", "shared", "shared_token"), true
+	}
+	return Principal{}, false
+}
+
+// AuthenticateRequest validates either machine headers or the UI session cookie
+// and returns the resolved Principal.
+func (a *Authenticator) AuthenticateRequest(r *http.Request) (Principal, bool) {
+	if p, ok := a.AuthenticateHeader(r); ok {
+		return p, true
+	}
+	if c, err := r.Cookie(a.cookieName); err == nil && a.sessions.Valid(c.Value) {
+		a.mu.RLock()
+		ro := a.uiReadOnly
+		a.mu.RUnlock()
+		if ro {
+			return ReadOnlyPrincipal("ui", "ui", "ui_session"), true
+		}
+		return AdminPrincipal("ui", "ui", "ui_session"), true
+	}
+	return Principal{}, false
 }
 
 // Check reports whether the request carries a valid credential.
 func (a *Authenticator) Check(r *http.Request) bool {
-	if a.CheckHeader(r) {
-		return true
-	}
-	if c, err := r.Cookie(a.cookieName); err == nil && a.sessions.Valid(c.Value) {
-		return true
-	}
-	return false
+	_, ok := a.AuthenticateRequest(r)
+	return ok
 }
 
 func (a *Authenticator) equal(got string) bool {
@@ -206,20 +306,20 @@ func (a *Authenticator) equal(got string) bool {
 // UI session cookie are accepted. Unauthorized requests get a JSON 401 with a
 // Bearer challenge.
 func (a *Authenticator) API(next http.Handler) http.Handler {
-	return a.guard(next, a.Check)
+	return a.guard(next, a.AuthenticateRequest)
 }
 
 // Machine protects machine endpoints such as /mcp. Only static header
 // credentials are accepted; the UI session cookie is deliberately rejected,
 // so a leaked browser cookie cannot be replayed as an MCP credential.
 func (a *Authenticator) Machine(next http.Handler) http.Handler {
-	return a.guard(next, a.CheckHeader)
+	return a.guard(next, a.AuthenticateHeader)
 }
 
-func (a *Authenticator) guard(next http.Handler, check func(*http.Request) bool) http.Handler {
+func (a *Authenticator) guard(next http.Handler, authn func(*http.Request) (Principal, bool)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if check(r) {
-			next.ServeHTTP(w, r)
+		if p, ok := authn(r); ok {
+			next.ServeHTTP(w, r.WithContext(WithPrincipal(r.Context(), p)))
 			return
 		}
 		w.Header().Set("WWW-Authenticate", `Bearer realm="ngodingmcp"`)

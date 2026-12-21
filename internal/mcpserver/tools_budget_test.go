@@ -17,8 +17,8 @@ const (
 // long description or schema, or a typed outputSchema coming back, fails
 // here. Raise a budget only on purpose, together with tools.golden.json.
 const (
-	budgetAllBytes  = 31600 // includes skills_list/skills_read aliases + write_skill/delete_skill/import_skill + port_check/process_find/process_kill_pid + expected_hash + apply_patch
-	budgetCoreBytes = 24150 // includes skills_list/skills_read aliases + write_skill/delete_skill/import_skill + expected_hash + apply_patch
+	budgetAllBytes  = 33100 // includes project_tree, list_history, undo_file, search_text pagination, move_path expected_hash
+	budgetCoreBytes = 25600 // includes project_tree, list_history, undo_file, search_text pagination, move_path expected_hash
 )
 
 func TestToolsListBudget(t *testing.T) {
