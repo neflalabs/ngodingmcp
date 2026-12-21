@@ -118,6 +118,14 @@ func (u *UI) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, u.settingsResponse(config.Load()))
 }
 
+// handleRevealSettingsToken returns the plaintext auth token on explicit user
+// request (eye toggle) so GET /api/settings can keep returning the masked
+// placeholder by default.
+func (u *UI) handleRevealSettingsToken(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]string{"token": config.Load().Token})
+}
+
 func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	var in settingsRequest
 	if err := decodeJSON(r, &in); err != nil {

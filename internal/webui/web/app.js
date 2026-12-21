@@ -531,6 +531,9 @@ function bindSettingsUI() {
   }
 }
 
+const MASKED_TOKEN = "••••••••";
+let settingsRevealedToken = null;
+
 function setSettingsTokenVisible(visible) {
   setTokenInputVisible("settingsToken", "btnToggleSettingsToken", visible);
 }
@@ -540,6 +543,7 @@ async function openSettingsModal() {
     const s = await api("/settings");
     $("settingsAddr").value = s.addr || "";
     $("settingsToken").value = s.token || "";
+    settingsRevealedToken = null;
     setSettingsTokenVisible(false);
     settingsClientTokens = Array.isArray(s.clientTokens)
       ? s.clientTokens.map((ct) => ({ label: ct.label || "", token: ct.token || "" }))
@@ -715,8 +719,25 @@ if ($("btnExternalDismiss")) {
 }
 
 $("btnSettings").addEventListener("click", openSettingsModal);
-$("btnToggleSettingsToken").addEventListener("click", () => {
-  setSettingsTokenVisible($("settingsToken").type === "password");
+$("btnToggleSettingsToken").addEventListener("click", async () => {
+  const input = $("settingsToken");
+  const show = input.type === "password";
+  if (show && input.value === MASKED_TOKEN) {
+    try {
+      const res = await api("/settings/reveal-token", { method: "POST" });
+      if (res && typeof res.token === "string") {
+        settingsRevealedToken = res.token;
+        input.value = res.token;
+      }
+    } catch (err) {
+      setStatus("reveal token: " + err.message, true);
+      return;
+    }
+  } else if (!show && settingsRevealedToken !== null && input.value === settingsRevealedToken) {
+    input.value = MASKED_TOKEN;
+    settingsRevealedToken = null;
+  }
+  setSettingsTokenVisible(show);
 });
 if ($("btnToggleNewClientToken")) {
   $("btnToggleNewClientToken").addEventListener("click", () => {

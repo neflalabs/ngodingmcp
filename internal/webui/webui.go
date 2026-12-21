@@ -154,6 +154,7 @@ func (u *UI) addSettingsRoutes(mux *http.ServeMux) {
 	// the workspace gate and then asks for a write lock deadlocks.
 	mux.HandleFunc("GET /settings", u.handleGetSettings)
 	mux.HandleFunc("PUT /settings", u.handlePutSettings)
+	mux.HandleFunc("POST /settings/reveal-token", u.handleRevealSettingsToken)
 	mux.HandleFunc("POST /restart", u.handleRestart)
 }
 
