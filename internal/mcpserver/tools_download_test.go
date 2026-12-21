@@ -56,9 +56,9 @@ func TestDownloadFileToolOptIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 26 base tools (incl. project_tree, list_history, undo_file) + 6 core git
-	// write tools + 9 git remote & GitHub tools + 7 skill tools + 1? = 49.
-	if base != 49 {
-		t.Fatalf("default tool count = %d, want 49 (download_file must be opt-in)", base)
+	// write tools + 9 git remote & GitHub tools + 5 skill tools + 1 = 47.
+	if base != 47 {
+		t.Fatalf("default tool count = %d, want 47 (download_file must be opt-in)", base)
 	}
 	withDL, err := mcpserver.CountTools(ctx, mcpserver.NewWithOptions(ws, "test", mcpserver.Options{Downloader: fetch.New(fetch.Options{})}))
 	if err != nil {
