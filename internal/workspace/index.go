@@ -29,7 +29,8 @@ type workspaceIndex struct {
 }
 
 type indexSnapshot struct {
-	files []cachedFile
+	files    []cachedFile
+	overflow []string // regular files beyond maxIndexCacheBytes, read on-demand
 }
 
 func (w *Workspace) clearIndex() {
@@ -170,17 +171,25 @@ func (w *Workspace) getIndex() (*indexSnapshot, error) {
 		}
 	}
 	files := make([]cachedFile, 0, len(rawFiles))
+	var overflow []string
+	var snapBytes int64
 	for i, cf := range slots {
-		if haveSlot[i] {
+		if !haveSlot[i] {
+			continue
+		}
+		if snapBytes+cf.size <= maxIndexCacheBytes {
 			files = append(files, cf)
+			snapBytes += cf.size
+		} else {
+			overflow = append(overflow, cf.full)
 		}
 	}
 
-	if len(toLoad) == 0 && w.idx.snap != nil && len(rawFiles) == len(old) && len(w.idx.snap.files) == len(old) {
+	if len(toLoad) == 0 && len(overflow) == 0 && w.idx.snap != nil && len(rawFiles) == len(old) && len(w.idx.snap.files) == len(old) {
 		return w.idx.snap, nil
 	}
 	w.idx.cache = next
-	snap := &indexSnapshot{files: files}
+	snap := &indexSnapshot{files: files, overflow: overflow}
 	w.idx.snap = snap
 	return snap, nil
 }

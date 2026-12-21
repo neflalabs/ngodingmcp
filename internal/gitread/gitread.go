@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"ngodingmcp/internal/gitutil"
@@ -146,10 +147,28 @@ func (g *Git) paths(rel string) ([]string, error) {
 // as an option or a range with side effects (see internal/gitutil).
 func validRef(ref string) error { return gitutil.ValidRef(ref) }
 
+var (
+	gitBinOnce sync.Once
+	gitBinPath string
+	gitBinErr  error
+)
+
+func lookPathGit() (string, error) {
+	gitBinOnce.Do(func() {
+		bin, err := exec.LookPath("git")
+		if err != nil {
+			gitBinErr = ErrNoGit
+			return
+		}
+		gitBinPath = bin
+	})
+	return gitBinPath, gitBinErr
+}
+
 func (g *Git) run(ctx context.Context, args, paths []string) (Result, error) {
-	bin, err := exec.LookPath("git")
+	bin, err := lookPathGit()
 	if err != nil {
-		return Result{}, ErrNoGit
+		return Result{}, err
 	}
 	if ctx == nil {
 		ctx = context.Background()

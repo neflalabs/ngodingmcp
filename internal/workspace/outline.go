@@ -10,6 +10,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -63,23 +64,57 @@ func (w *Workspace) Outline(rel string) (Outline, error) {
 }
 
 // ReadSymbol reads just the declaration named name, using the same ranges as
-// Outline.
+// Outline, without re-reading or re-hashing the file.
 func (w *Workspace) ReadSymbol(rel, name string) (ReadResult, Symbol, error) {
-	out, err := w.Outline(rel)
+	full, content, err := w.readAll(rel)
 	if err != nil {
 		return ReadResult{}, Symbol{}, err
 	}
-	for _, s := range out.Symbols {
-		if s.Name != name {
-			continue
-		}
-		res, err := w.ReadFile(rel, s.Start, s.End-s.Start+1)
+	info, err := os.Stat(full)
+	if err != nil {
+		return ReadResult{}, Symbol{}, err
+	}
+	lang := sourceLanguage(full)
+	var syms []Symbol
+	switch lang {
+	case "go":
+		syms, err = goOutline(full, content)
 		if err != nil {
 			return ReadResult{}, Symbol{}, err
 		}
-		return res, s, nil
+	case "javascript", "typescript":
+		syms = jsOutline(content)
 	}
-	return ReadResult{}, Symbol{}, fmt.Errorf("symbol %q not found in %s; call outline to list symbols", name, out.Path)
+	relPath := w.relPath(full)
+	for _, s := range syms {
+		if s.Name != name {
+			continue
+		}
+		total := countLines(content)
+		startLine := s.Start
+		if startLine < 1 {
+			startLine = 1
+		}
+		endLine := s.End
+		if endLine > total {
+			endLine = total
+		}
+		start := lineStartOffset(content, startLine)
+		end := lineStartOffset(content, endLine+1)
+		if end == -1 {
+			end = len(content)
+		}
+		return ReadResult{
+			Path:       relPath,
+			Content:    content[start:end],
+			StartLine:  startLine,
+			EndLine:    endLine,
+			TotalLines: total,
+			Size:       info.Size(),
+			Hash:       contentHash(content),
+		}, s, nil
+	}
+	return ReadResult{}, Symbol{}, fmt.Errorf("symbol %q not found in %s; call outline to list symbols", name, relPath)
 }
 
 func sourceLanguage(name string) string {

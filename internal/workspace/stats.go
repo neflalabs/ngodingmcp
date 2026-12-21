@@ -99,11 +99,43 @@ func aggregateStats(entries []statsEntry) WorkspaceStats {
 // It skips .git/, binary files, and files exceeding maxRead.
 func (w *Workspace) Stats() (WorkspaceStats, error) {
 	if idx, err := w.getIndex(); err == nil {
-		entries := make([]statsEntry, 0, len(idx.files))
+		entries := make([]statsEntry, 0, len(idx.files)+len(idx.overflow))
 		for _, cf := range idx.files {
 			entries = append(entries, statsEntry{
 				rel: cf.rel, ext: cf.ext, lines: cf.lines, size: cf.size, mod: cf.modTime,
 			})
+		}
+		if len(idx.overflow) > 0 {
+			type orec struct {
+				ok    bool
+				entry statsEntry
+			}
+			orecs := mapFiles(idx.overflow, func(p string) orec {
+				data, fi, put, ok := w.readForBulkPooled(p)
+				if !ok {
+					return orec{}
+				}
+				lines := countLinesBytes(data)
+				if put != nil {
+					put()
+				}
+				rel := w.relPath(p)
+				ext := filepath.Ext(rel)
+				if ext == "" {
+					ext = "(no ext)"
+				}
+				return orec{
+					ok: true,
+					entry: statsEntry{
+						rel: rel, ext: ext, lines: lines, size: fi.Size(), mod: fi.ModTime(),
+					},
+				}
+			})
+			for _, r := range orecs {
+				if r.ok {
+					entries = append(entries, r.entry)
+				}
+			}
 		}
 		return aggregateStats(entries), nil
 	}

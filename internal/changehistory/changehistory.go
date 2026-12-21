@@ -61,6 +61,7 @@ type Options struct {
 // Buffer is a thread-safe FIFO ring buffer of Changes with optional JSONL persistence.
 type Buffer struct {
 	mu             sync.RWMutex
+	ioMu           sync.Mutex // serializes disk snapshot/append/compaction I/O without holding mu
 	entries        []Change
 	head           int
 	count          int
@@ -143,10 +144,10 @@ func (b *Buffer) Record(c Change) Change {
 }
 
 // RecordWithSnapshot records c and stores preImage (when non-nil) for undo.
+// Disk I/O (snapshot writes, eviction, JSONL append/compaction) runs without
+// holding b.mu so concurrent readers and writers are never blocked on disk.
 func (b *Buffer) RecordWithSnapshot(c Change, preImage []byte) Change {
 	b.mu.Lock()
-	defer b.mu.Unlock()
-
 	b.nextSeq++
 	c.Seq = b.nextSeq
 	if c.ID == "" {
@@ -158,51 +159,48 @@ func (b *Buffer) RecordWithSnapshot(c Change, preImage []byte) Change {
 	if c.Source == "" {
 		c.Source = "mcp"
 	}
-	if preImage != nil && (c.Op == "edit" || c.Op == "delete") {
-		if b.saveSnapshotLocked(c.ID, preImage) {
+	snapshotDir := b.snapshotDir
+	logPath := b.path
+	capacity := b.capacity
+	wantSnap := preImage != nil && (c.Op == "edit" || c.Op == "delete")
+	var keep map[string]bool
+	if wantSnap && snapshotDir == "" {
+		if b.saveSnapshotMemLocked(c.ID, preImage) {
+			c.HasSnapshot = true
+		}
+	} else if wantSnap && snapshotDir != "" && c.ID != "" && !strings.ContainsAny(c.ID, `/\.`) {
+		keep = make(map[string]bool, b.count+1)
+		keep[c.ID+".bak"] = true
+		start := (b.head - b.count + b.capacity) % b.capacity
+		for i := 0; i < b.count; i++ {
+			keep[b.entries[(start+i)%b.capacity].ID+".bak"] = true
+		}
+	}
+	b.mu.Unlock()
+
+	if wantSnap && snapshotDir != "" && keep != nil {
+		if b.writeSnapshotFile(snapshotDir, c.ID, preImage, capacity, keep) {
 			c.HasSnapshot = true
 		}
 	}
 
+	b.mu.Lock()
 	b.entries[b.head] = c
 	b.head = (b.head + 1) % b.capacity
 	if b.count < b.capacity {
 		b.count++
 	}
+	b.mu.Unlock()
 
-	if b.path != "" {
-		b.appendLocked(c)
+	if logPath != "" {
+		b.appendAndMaybeCompact(logPath, c)
 	}
 	return c
 }
 
-func (b *Buffer) saveSnapshotLocked(id string, data []byte) bool {
+func (b *Buffer) saveSnapshotMemLocked(id string, data []byte) bool {
 	if id == "" || strings.ContainsAny(id, `/\.`) {
 		return false
-	}
-	if b.snapshotDir != "" {
-		if err := os.MkdirAll(b.snapshotDir, 0o700); err != nil {
-			return false
-		}
-		p := filepath.Join(b.snapshotDir, id+".bak")
-		if err := os.WriteFile(p, data, 0o600); err != nil {
-			return false
-		}
-		// Evict snapshot files no longer referenced by the ring buffer.
-		if ents, err := os.ReadDir(b.snapshotDir); err == nil && len(ents) > b.capacity {
-			keep := make(map[string]bool, b.count+1)
-			keep[id+".bak"] = true
-			start := (b.head - b.count + b.capacity) % b.capacity
-			for i := 0; i < b.count; i++ {
-				keep[b.entries[(start+i)%b.capacity].ID+".bak"] = true
-			}
-			for _, ent := range ents {
-				if !ent.IsDir() && strings.HasSuffix(ent.Name(), ".bak") && !keep[ent.Name()] {
-					_ = os.Remove(filepath.Join(b.snapshotDir, ent.Name()))
-				}
-			}
-		}
-		return true
 	}
 	cp := make([]byte, len(data))
 	copy(cp, data)
@@ -217,6 +215,27 @@ func (b *Buffer) saveSnapshotLocked(id string, data []byte) bool {
 		for k := range b.snapshots {
 			if !keep[k] {
 				delete(b.snapshots, k)
+			}
+		}
+	}
+	return true
+}
+
+func (b *Buffer) writeSnapshotFile(snapshotDir, id string, data []byte, capacity int, keep map[string]bool) bool {
+	b.ioMu.Lock()
+	defer b.ioMu.Unlock()
+	if err := os.MkdirAll(snapshotDir, 0o700); err != nil {
+		return false
+	}
+	p := filepath.Join(snapshotDir, id+".bak")
+	if err := os.WriteFile(p, data, 0o600); err != nil {
+		return false
+	}
+	// Evict snapshot files no longer referenced by the ring buffer.
+	if ents, err := os.ReadDir(snapshotDir); err == nil && len(ents) > capacity {
+		for _, ent := range ents {
+			if !ent.IsDir() && strings.HasSuffix(ent.Name(), ".bak") && !keep[ent.Name()] {
+				_ = os.Remove(filepath.Join(snapshotDir, ent.Name()))
 			}
 		}
 	}
@@ -370,17 +389,20 @@ func (b *Buffer) load() error {
 	return nil
 }
 
-func (b *Buffer) appendLocked(c Change) {
-	if err := os.MkdirAll(filepath.Dir(b.path), 0o700); err != nil {
-		return
-	}
+func (b *Buffer) appendAndMaybeCompact(path string, c Change) {
 	data, err := json.Marshal(c)
 	if err != nil {
 		return
 	}
 	data = append(data, '\n')
 
-	f, err := os.OpenFile(b.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	b.ioMu.Lock()
+	defer b.ioMu.Unlock()
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return
 	}
@@ -389,32 +411,47 @@ func (b *Buffer) appendLocked(c Change) {
 	if werr != nil || cerr != nil {
 		return
 	}
+
+	b.mu.Lock()
 	b.fileEntries++
 	b.fileBytes += int64(n)
+	needCompact := b.fileEntries > b.maxFileEntries || b.fileBytes > b.maxFileBytes
+	var snap []Change
+	if needCompact {
+		snap = make([]Change, b.count)
+		start := (b.head - b.count + b.capacity) % b.capacity
+		for i := 0; i < b.count; i++ {
+			snap[i] = b.entries[(start+i)%b.capacity]
+		}
+	}
+	b.mu.Unlock()
 
-	if b.fileEntries > b.maxFileEntries || b.fileBytes > b.maxFileBytes {
-		_ = b.compactLocked()
+	if needCompact {
+		if written, ok := b.compactEntries(path, snap); ok {
+			b.mu.Lock()
+			b.fileEntries = len(snap)
+			b.fileBytes = written
+			b.mu.Unlock()
+		}
 	}
 }
 
-func (b *Buffer) compactLocked() error {
-	dir := filepath.Dir(b.path)
+func (b *Buffer) compactEntries(path string, entries []Change) (int64, bool) {
+	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, ".history-*.tmp")
 	if err != nil {
-		return err
+		return 0, false
 	}
 	tmpName := tmp.Name()
 	if err := tmp.Chmod(0o600); err != nil {
 		_ = tmp.Close()
 		_ = os.Remove(tmpName)
-		return err
+		return 0, false
 	}
 
 	w := bufio.NewWriter(tmp)
 	var written int64
-	start := (b.head - b.count + b.capacity) % b.capacity
-	for i := 0; i < b.count; i++ {
-		c := b.entries[(start+i)%b.capacity]
+	for _, c := range entries {
 		line, err := json.Marshal(c)
 		if err != nil {
 			continue
@@ -426,17 +463,15 @@ func (b *Buffer) compactLocked() error {
 	if err := w.Flush(); err != nil {
 		_ = tmp.Close()
 		_ = os.Remove(tmpName)
-		return err
+		return 0, false
 	}
 	if err := tmp.Close(); err != nil {
 		_ = os.Remove(tmpName)
-		return err
+		return 0, false
 	}
-	if err := os.Rename(tmpName, b.path); err != nil {
+	if err := os.Rename(tmpName, path); err != nil {
 		_ = os.Remove(tmpName)
-		return err
+		return 0, false
 	}
-	b.fileEntries = b.count
-	b.fileBytes = written
-	return nil
+	return written, true
 }

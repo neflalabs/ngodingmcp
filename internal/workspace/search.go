@@ -244,7 +244,35 @@ func (w *Workspace) SearchText(rel, pattern, glob string, maxResults int) ([]Mat
 		!strings.Contains(pattern, `\A`) && !strings.Contains(pattern, `\z`)
 	if rel == "" || rel == "." {
 		if idx, idxErr := w.getIndex(); idxErr == nil {
-			return searchIndex(idx, re, globRe, matchFullPath, allowPrefilter, maxResults), nil
+			res := searchIndex(idx, re, globRe, matchFullPath, allowPrefilter, maxResults)
+			if len(idx.overflow) == 0 || len(res) >= maxResults {
+				return res, nil
+			}
+			overflowFiles := make([]string, 0, len(idx.overflow))
+			for _, p := range idx.overflow {
+				if globFilter(matchFullPath, globRe)(p) {
+					overflowFiles = append(overflowFiles, p)
+				}
+			}
+			if len(overflowFiles) == 0 {
+				return res, nil
+			}
+			rem := maxResults - len(res)
+			mapped := mapFilesUntil(overflowFiles, rem, func(p string, budget int) (fileMatchResult, int) {
+				data, _, put, ok := w.readForBulkPooled(p)
+				if !ok {
+					return fileMatchResult{}, 0
+				}
+				if put != nil {
+					defer put()
+				}
+				if allowPrefilter && !re.Match(data) {
+					return fileMatchResult{}, 0
+				}
+				kept := searchLines(re, w.relPath(p), data, budget)
+				return fileMatchResult{matches: kept}, len(kept)
+			})
+			return append(res, collectMatches(mapped, rem)...), nil
 		}
 	}
 	files, err := w.walkFiltered(full, globFilter(matchFullPath, globRe))

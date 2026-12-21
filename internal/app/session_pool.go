@@ -59,6 +59,7 @@ type persistedSession struct {
 // sessionRegistry maps Mcp-Session-Id values to each client's active workspace.
 type sessionRegistry struct {
 	mu       sync.RWMutex
+	saveMu   sync.Mutex // serializes atomic file writes without holding mu
 	sessions map[string]*sessionState
 	subs     map[chan struct{}]struct{}
 	now      func() time.Time
@@ -112,11 +113,11 @@ func (r *sessionRegistry) load() error {
 	return nil
 }
 
-// saveLocked atomically writes the current session map to r.filePath.
+// snapshotLocked copies the current session map for off-lock persistence.
 // Caller must hold r.mu.
-func (r *sessionRegistry) saveLocked() error {
+func (r *sessionRegistry) snapshotLocked() (string, map[string]persistedSession) {
 	if r.filePath == "" {
-		return nil
+		return "", nil
 	}
 	out := make(map[string]persistedSession, len(r.sessions))
 	for id, st := range r.sessions {
@@ -128,14 +129,24 @@ func (r *sessionRegistry) saveLocked() error {
 			LastSeen: time.Unix(0, st.lastSeen.Load()),
 		}
 	}
+	return r.filePath, out
+}
+
+// writeSnapshot atomically writes out to path without holding r.mu.
+func (r *sessionRegistry) writeSnapshot(path string, out map[string]persistedSession) error {
+	if path == "" || out == nil {
+		return nil
+	}
+	r.saveMu.Lock()
+	defer r.saveMu.Unlock()
 	data, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(r.filePath), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(r.filePath), ".sessions-*.tmp")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".sessions-*.tmp")
 	if err != nil {
 		return err
 	}
@@ -153,7 +164,7 @@ func (r *sessionRegistry) saveLocked() error {
 		_ = os.Remove(tmpPath)
 		return err
 	}
-	if err := os.Rename(tmpPath, r.filePath); err != nil {
+	if err := os.Rename(tmpPath, path); err != nil {
 		_ = os.Remove(tmpPath)
 		return err
 	}
@@ -214,8 +225,11 @@ func (r *sessionRegistry) set(id, root, name, label string, explicit bool) {
 	if id == "" {
 		return
 	}
+	var (
+		savePath string
+		snap     map[string]persistedSession
+	)
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	prev, exists := r.sessions[id]
 	changed := !exists || prev.root != root || prev.name != name || prev.label != label || prev.explicit != explicit
 	st := &sessionState{
@@ -227,8 +241,12 @@ func (r *sessionRegistry) set(id, root, name, label string, explicit bool) {
 	st.lastSeen.Store(r.now().UnixNano())
 	r.sessions[id] = st
 	if changed {
-		_ = r.saveLocked()
+		savePath, snap = r.snapshotLocked()
 		r.notifyLocked()
+	}
+	r.mu.Unlock()
+	if changed {
+		_ = r.writeSnapshot(savePath, snap)
 	}
 }
 
@@ -239,8 +257,11 @@ func (r *sessionRegistry) rebindUnbound(root, name string) {
 	if root == "" {
 		return
 	}
+	var (
+		savePath string
+		snap     map[string]persistedSession
+	)
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	changed := false
 	for _, st := range r.sessions {
 		if st.explicit {
@@ -253,8 +274,12 @@ func (r *sessionRegistry) rebindUnbound(root, name string) {
 		}
 	}
 	if changed {
-		_ = r.saveLocked()
+		savePath, snap = r.snapshotLocked()
 		r.notifyLocked()
+	}
+	r.mu.Unlock()
+	if changed {
+		_ = r.writeSnapshot(savePath, snap)
 	}
 }
 
@@ -274,13 +299,15 @@ func (r *sessionRegistry) delete(id string) {
 		return
 	}
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if _, exists := r.sessions[id]; !exists {
+		r.mu.Unlock()
 		return
 	}
 	delete(r.sessions, id)
-	_ = r.saveLocked()
+	savePath, snap := r.snapshotLocked()
 	r.notifyLocked()
+	r.mu.Unlock()
+	_ = r.writeSnapshot(savePath, snap)
 }
 
 func (r *sessionRegistry) hasRoot(root string) bool {
@@ -337,8 +364,11 @@ func (r *sessionRegistry) list() []ActiveSession {
 func (r *sessionRegistry) sweepIdle(ttl time.Duration) int {
 	cutoff := r.now().Add(-ttl)
 	removed := 0
+	var (
+		savePath string
+		snap     map[string]persistedSession
+	)
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	for id, st := range r.sessions {
 		if time.Unix(0, st.lastSeen.Load()).Before(cutoff) {
 			delete(r.sessions, id)
@@ -346,8 +376,12 @@ func (r *sessionRegistry) sweepIdle(ttl time.Duration) int {
 		}
 	}
 	if removed > 0 {
-		_ = r.saveLocked()
+		savePath, snap = r.snapshotLocked()
 		r.notifyLocked()
+	}
+	r.mu.Unlock()
+	if removed > 0 {
+		_ = r.writeSnapshot(savePath, snap)
 	}
 	return removed
 }
