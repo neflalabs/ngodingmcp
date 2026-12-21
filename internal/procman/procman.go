@@ -140,9 +140,9 @@ type Manager struct {
 	mu      sync.Mutex
 	stateMu sync.Mutex
 	procs   map[string]*Process
-	order  []string
-	seq    int
-	closed bool
+	order   []string
+	seq     int
+	closed  bool
 }
 
 // New builds a Manager. Runner defines the command allowlist and must not be
