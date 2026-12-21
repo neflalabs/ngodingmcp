@@ -412,6 +412,15 @@ func (r *Runner) checkOutsidePaths(argv []string) error {
 		if value == "" {
 			continue
 		}
+		pv := strings.ReplaceAll(value, "\\", "/")
+		if filepath.IsAbs(value) || strings.HasPrefix(pv, "/") || filepath.VolumeName(value) != "" {
+			return fmt.Errorf("%w: argument %q is an absolute path", ErrNotAllowed, tok)
+		}
+		for _, seg := range strings.Split(pv, "/") {
+			if seg == ".." {
+				return fmt.Errorf("%w: argument %q escapes the workspace root", ErrNotAllowed, tok)
+			}
+		}
 		full := filepath.Join(root, filepath.FromSlash(value))
 		for {
 			if _, err := os.Lstat(full); err == nil {

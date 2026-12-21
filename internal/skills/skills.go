@@ -134,6 +134,93 @@ func ReadFile(root, name, relPath string) (string, error) {
 	return string(data), nil
 }
 
+// WriteFile atomically writes SKILL.md (when relPath is empty) or a supporting file inside a skill directory.
+func WriteFile(root, name, relPath, content string) (string, error) {
+	if strings.TrimSpace(root) == "" || !isSafeSegment(name) {
+		return "", ErrInvalidSkill
+	}
+	skillDir := filepath.Join(root, name)
+	if err := os.MkdirAll(skillDir, 0o755); err != nil {
+		return "", err
+	}
+	if err := ensureContained(root, skillDir); err != nil {
+		return "", err
+	}
+	cleanedRel := "SKILL.md"
+	if strings.TrimSpace(relPath) != "" {
+		cleanedRel = filepath.Clean(filepath.FromSlash(relPath))
+		if cleanedRel == "." || cleanedRel == "" || filepath.IsAbs(cleanedRel) || strings.HasPrefix(cleanedRel, ".."+string(filepath.Separator)) || cleanedRel == ".." {
+			return "", ErrInvalidSkill
+		}
+	}
+	target := filepath.Join(skillDir, cleanedRel)
+	parentDir := filepath.Dir(target)
+	if err := os.MkdirAll(parentDir, 0o755); err != nil {
+		return "", err
+	}
+	if err := ensureContained(skillDir, parentDir); err != nil && !errors.Is(err, ErrInvalidSkill) {
+		return "", err
+	}
+	// Verify parentDir is either skillDir itself or strictly inside it.
+	resolvedSkill, err := filepath.EvalSymlinks(skillDir)
+	if err != nil {
+		resolvedSkill = filepath.Clean(skillDir)
+	}
+	resolvedParent, err := filepath.EvalSymlinks(parentDir)
+	if err != nil {
+		return "", err
+	}
+	if resolvedParent != resolvedSkill {
+		rel, err := filepath.Rel(resolvedSkill, resolvedParent)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return "", ErrInvalidSkill
+		}
+	}
+	tmp, err := os.CreateTemp(parentDir, ".skill-tmp-*")
+	if err != nil {
+		return "", err
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.WriteString(content); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	if err := os.Chmod(tmpPath, 0o644); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	if err := os.Rename(tmpPath, target); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	return filepath.ToSlash(cleanedRel), nil
+}
+
+// Delete removes a supporting file inside a skill directory, or the entire skill directory when relPath is empty.
+func Delete(root, name, relPath string) error {
+	skillDir, err := resolveSkillDir(root, name)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(relPath) == "" {
+		return os.RemoveAll(skillDir)
+	}
+	cleanedRel := filepath.Clean(filepath.FromSlash(relPath))
+	if cleanedRel == "." || cleanedRel == "" || filepath.IsAbs(cleanedRel) || strings.HasPrefix(cleanedRel, ".."+string(filepath.Separator)) || cleanedRel == ".." {
+		return ErrInvalidSkill
+	}
+	target := filepath.Join(skillDir, cleanedRel)
+	if err := ensureContained(skillDir, target); err != nil {
+		return err
+	}
+	return os.Remove(target)
+}
+
 func resolveSkillDir(root, name string) (string, error) {
 	if strings.TrimSpace(root) == "" || !isSafeSegment(name) {
 		return "", ErrInvalidSkill

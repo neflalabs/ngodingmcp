@@ -24,12 +24,42 @@ type ReadResult struct {
 	Hash string `json:"hash"`
 }
 
+// ErrHashMismatch is returned when a mutation's expected_hash does not match
+// the file's current digest.
+var ErrHashMismatch = errors.New("file hash mismatch")
+
 // contentHash is the first 16 hex characters of the file's SHA-256. That is
 // plenty for change detection and much cheaper to repeat in a header than the
 // full digest.
 func contentHash(content string) string {
 	sum := sha256.Sum256([]byte(content))
 	return hex.EncodeToString(sum[:8])
+}
+
+// FileHash returns the short SHA-256 digest of rel, matching ReadResult.Hash.
+func (w *Workspace) FileHash(rel string) (string, error) {
+	_, content, err := w.readAll(rel)
+	if err != nil {
+		return "", err
+	}
+	return contentHash(content), nil
+}
+
+// CheckHash verifies that rel's current digest matches expected. An empty
+// expected string is a no-op so the precondition stays optional.
+func (w *Workspace) CheckHash(rel, expected string) error {
+	expected = strings.TrimSpace(expected)
+	if expected == "" {
+		return nil
+	}
+	actual, err := w.FileHash(rel)
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(actual, expected) {
+		return fmt.Errorf("%w: got %s, expected %s (file changed since read)", ErrHashMismatch, actual, expected)
+	}
+	return nil
 }
 
 // ReadFile reads a file, optionally slicing by 1-based line offset/limit.

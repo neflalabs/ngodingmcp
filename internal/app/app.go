@@ -128,7 +128,13 @@ func New(cfg Config) (*Server, error) {
 		}
 	}
 	syncClientTokens := func() {
-		persisted := config.Load()
+		persisted, err := config.LoadReadOnly()
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				authn.SetClientTokens(nil)
+			}
+			return
+		}
 		tokens := make([]auth.ClientToken, 0, len(persisted.ClientTokens))
 		for _, ct := range persisted.ClientTokens {
 			tokens = append(tokens, auth.ClientToken{Label: ct.Label, Token: ct.Token})

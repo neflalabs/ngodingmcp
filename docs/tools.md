@@ -7,10 +7,10 @@ tidak bisa keluar dari root.
 
 | Mode | Jumlah | Isi |
 |---|---|---|
-| Default | 45 | tool inti (file, edit, search, inspect, git, skills, workspaces) |
-| `--allow-run` | 52 | 45 inti + `run_command` + 6 tool proses |
-| `--allow-download` | 46 | 45 inti + `download_file` |
-| `--allow-run --allow-download` | 53 | semuanya |
+| Default | 48 | tool inti (file, edit, search, inspect, git, skills, workspaces) |
+| `--allow-run` | 58 | 48 inti + `run_command` + 6 tool proses + `port_check`, `process_find`, `process_kill_pid` |
+| `--allow-download` | 49 | 48 inti + `download_file` |
+| `--allow-run --allow-download` | 59 | semuanya |
 
 Daftar tool aktif bisa dicek di TUI (baris `tools: N active`). Kontrak semua tool
 (nama, deskripsi, anotasi, schema) dikunci di
@@ -28,9 +28,9 @@ tetap makan token. Tiga modul tool inti bisa dimatikan dengan `--disable-tools`,
 | `git_write` | `git_init`, `git_add`, `git_unstage`, `git_commit`, `git_create_branch`, `git_switch_branch` |
 | `git_remote` | `git_remote`, `git_fetch`, `git_pull`, `git_push`, `git_merge`, `git_github_*` |
 
-Tool file, edit, search, skills (`list_skills`, `read_skill`, `skills_list`, `skills_read`), workspaces (`list_workspaces`, `switch_workspace`, `session_info`), dan git read-only (`git_status`, `git_diff`, `git_log`)
+Tool file, edit, search, skills (`list_skills`, `read_skill`, `write_skill`, `import_skill`, `delete_skill`, `skills_list`, `skills_read`), workspaces (`list_workspaces`, `switch_workspace`, `session_info`), dan git read-only (`git_status`, `git_diff`, `git_log`)
 selalu aktif. Contoh profil paling kecil:
-`--disable-tools inspect,git_write,git_remote` (27 tool).
+`--disable-tools inspect,git_write,git_remote` (30 tool).
 
 ### Resource `AGENTS.md` dan Skills
 

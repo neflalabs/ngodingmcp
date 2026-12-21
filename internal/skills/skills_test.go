@@ -56,3 +56,43 @@ func TestListAndReadSkill(t *testing.T) {
 		t.Fatalf("expected ErrInvalidSkill, got %v", err)
 	}
 }
+
+func TestWriteAndDeleteSkill(t *testing.T) {
+	root := t.TempDir()
+
+	rel, err := WriteFile(root, "new-skill", "", "---\nname: new-skill\ndescription: New\n---\nBody\n")
+	if err != nil || rel != "SKILL.md" {
+		t.Fatalf("WriteFile SKILL.md = %q, %v", rel, err)
+	}
+
+	rel, err = WriteFile(root, "new-skill", "refs/guide.md", "guide\n")
+	if err != nil || rel != "refs/guide.md" {
+		t.Fatalf("WriteFile supporting = %q, %v", rel, err)
+	}
+
+	got, err := ReadFile(root, "new-skill", "refs/guide.md")
+	if err != nil || got != "guide\n" {
+		t.Fatalf("ReadFile after write = %q, %v", got, err)
+	}
+
+	if _, err := WriteFile(root, "new-skill", "../evil.md", "bad"); !errors.Is(err, ErrInvalidSkill) {
+		t.Fatalf("WriteFile traversal = %v, want ErrInvalidSkill", err)
+	}
+	if _, err := WriteFile(root, "../evil", "", "bad"); !errors.Is(err, ErrInvalidSkill) {
+		t.Fatalf("WriteFile bad name = %v, want ErrInvalidSkill", err)
+	}
+
+	if err := Delete(root, "new-skill", "refs/guide.md"); err != nil {
+		t.Fatalf("Delete file: %v", err)
+	}
+	if _, err := ReadFile(root, "new-skill", "refs/guide.md"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ReadFile after delete = %v, want ErrNotFound", err)
+	}
+
+	if err := Delete(root, "new-skill", ""); err != nil {
+		t.Fatalf("Delete dir: %v", err)
+	}
+	if _, err := ReadSkill(root, "new-skill"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("ReadSkill after dir delete = %v, want ErrNotFound", err)
+	}
+}

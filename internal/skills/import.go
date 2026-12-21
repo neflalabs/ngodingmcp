@@ -1,0 +1,379 @@
+package skills
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"sort"
+	"strings"
+	"time"
+)
+
+const (
+	maxArchiveBytes  = 32 << 20 // 32 MiB compressed download cap
+	maxExtractBytes  = 64 << 20 // 64 MiB uncompressed total cap
+	maxExtractFiles  = 500
+	importTimeout    = 30 * time.Second
+	defaultGitHubRef = "HEAD"
+)
+
+var (
+	ErrInvalidURL    = errors.New("invalid GitHub URL")
+	ErrNoSkillFound  = errors.New("no SKILL.md found in repository")
+	ErrArchiveTooBig = errors.New("archive exceeds size limit")
+)
+
+// ImportOptions configures importing one or more skills from a public GitHub repo.
+type ImportOptions struct {
+	URL  string
+	Name string // optional override for target skill directory name
+	Path string // optional subfolder inside repo containing SKILL.md
+	Ref  string // optional branch/tag override (defaults to URL ref or HEAD)
+}
+
+// ImportResult summarizes one imported skill directory.
+type ImportResult struct {
+	Name  string `json:"name"`
+	Files int    `json:"files"`
+	Bytes int64  `json:"bytes"`
+}
+
+type githubTarget struct {
+	Owner   string
+	Repo    string
+	Ref     string
+	Subpath string
+}
+
+// ParseGitHubURL parses a public GitHub repository, tree, or blob SKILL.md URL.
+func ParseGitHubURL(rawURL string) (githubTarget, error) {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return githubTarget{}, ErrInvalidURL
+	}
+	if !strings.EqualFold(u.Scheme, "https") {
+		return githubTarget{}, fmt.Errorf("%w: only https is allowed", ErrInvalidURL)
+	}
+	if !strings.EqualFold(u.Hostname(), "github.com") || u.Port() != "" || u.User != nil {
+		return githubTarget{}, fmt.Errorf("%w: only github.com is allowed", ErrInvalidURL)
+	}
+	trimmed := strings.Trim(u.Path, "/")
+	if trimmed == "" {
+		return githubTarget{}, ErrInvalidURL
+	}
+	parts := strings.Split(trimmed, "/")
+	if len(parts) < 2 {
+		return githubTarget{}, ErrInvalidURL
+	}
+	owner := parts[0]
+	repo := strings.TrimSuffix(parts[1], ".git")
+	if !isSafeSegment(owner) || !isSafeSegment(repo) {
+		return githubTarget{}, ErrInvalidURL
+	}
+
+	target := githubTarget{
+		Owner: owner,
+		Repo:  repo,
+		Ref:   defaultGitHubRef,
+	}
+	if len(parts) >= 4 && (parts[2] == "tree" || parts[2] == "blob") {
+		ref := parts[3]
+		if !isSafeSegment(ref) {
+			return githubTarget{}, ErrInvalidURL
+		}
+		target.Ref = ref
+		if len(parts) > 4 {
+			sub := path.Clean(strings.Join(parts[4:], "/"))
+			if parts[2] == "blob" && strings.EqualFold(path.Base(sub), "SKILL.md") {
+				sub = path.Dir(sub)
+			}
+			if sub == "." {
+				sub = ""
+			}
+			if sub != "" && !isSafeRelPath(sub) {
+				return githubTarget{}, ErrInvalidURL
+			}
+			target.Subpath = sub
+		}
+	} else if len(parts) > 2 {
+		return githubTarget{}, fmt.Errorf("%w: unsupported GitHub path", ErrInvalidURL)
+	}
+	return target, nil
+}
+
+// ImportFromGitHub downloads a public GitHub archive zip and installs discovered skill(s) into root.
+func ImportFromGitHub(ctx context.Context, root string, opts ImportOptions) ([]ImportResult, error) {
+	target, err := ParseGitHubURL(opts.URL)
+	if err != nil {
+		return nil, err
+	}
+	if r := strings.TrimSpace(opts.Ref); r != "" {
+		if !isSafeSegment(r) {
+			return nil, ErrInvalidSkill
+		}
+		target.Ref = r
+	}
+	if p := strings.Trim(strings.TrimSpace(opts.Path), "/"); p != "" {
+		cleaned := path.Clean(p)
+		if !isSafeRelPath(cleaned) {
+			return nil, ErrInvalidSkill
+		}
+		target.Subpath = cleaned
+	}
+	if n := strings.TrimSpace(opts.Name); n != "" && !isSafeSegment(n) {
+		return nil, ErrInvalidSkill
+	}
+
+	archiveURL := fmt.Sprintf("https://github.com/%s/%s/archive/%s.zip",
+		url.PathEscape(target.Owner),
+		url.PathEscape(target.Repo),
+		url.PathEscape(target.Ref),
+	)
+	client := &http.Client{
+		Timeout: importTimeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("too many redirects")
+			}
+			h := strings.ToLower(req.URL.Hostname())
+			if !strings.EqualFold(req.URL.Scheme, "https") || (h != "github.com" && h != "codeload.github.com") {
+				return errors.New("disallowed redirect host")
+			}
+			return nil
+		},
+	}
+	data, err := downloadArchive(ctx, client, archiveURL)
+	if err != nil {
+		return nil, err
+	}
+	return ExtractSkillsFromZip(root, data, target.Repo, target.Subpath, strings.TrimSpace(opts.Name))
+}
+
+func downloadArchive(ctx context.Context, client *http.Client, archiveURL string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, archiveURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "ngodingmcp")
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("download failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GitHub returned HTTP %d", resp.StatusCode)
+	}
+	limited := io.LimitReader(resp.Body, maxArchiveBytes+1)
+	data, err := io.ReadAll(limited)
+	if err != nil {
+		return nil, fmt.Errorf("read archive failed: %w", err)
+	}
+	if int64(len(data)) > maxArchiveBytes {
+		return nil, ErrArchiveTooBig
+	}
+	return data, nil
+}
+
+type zipSkillFile struct {
+	relPath string
+	file    *zip.File
+}
+
+// ExtractSkillsFromZip discovers and installs skill directories from a GitHub zip archive into root.
+func ExtractSkillsFromZip(root string, archive []byte, repoName, subpath, nameOverride string) ([]ImportResult, error) {
+	if strings.TrimSpace(root) == "" {
+		return nil, ErrInvalidSkill
+	}
+	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil {
+		return nil, fmt.Errorf("invalid zip archive: %w", err)
+	}
+
+	// Collect regular files stripped of the GitHub top-level wrapper directory.
+	files := make(map[string]*zip.File, len(zr.File))
+	var skillMDDirs []string
+	for _, f := range zr.File {
+		if f.FileInfo().IsDir() || f.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		clean := path.Clean(strings.ReplaceAll(f.Name, "\\", "/"))
+		if clean == "." || clean == "" || strings.HasPrefix(clean, "/") || strings.HasPrefix(clean, "..") {
+			continue
+		}
+		_, rest, ok := strings.Cut(clean, "/")
+		if !ok || rest == "" || !isSafeRelPath(rest) {
+			continue
+		}
+		files[rest] = f
+		if path.Base(rest) == "SKILL.md" {
+			dir := path.Dir(rest)
+			if dir == "." {
+				dir = ""
+			}
+			skillMDDirs = append(skillMDDirs, dir)
+		}
+	}
+
+	// Determine which skill directories to extract.
+	var selected []string
+	if subpath != "" {
+		subClean := path.Clean(subpath)
+		if !isSafeRelPath(subClean) {
+			return nil, ErrInvalidSkill
+		}
+		prefix := subClean + "/SKILL.md"
+		if _, ok := files[prefix]; !ok {
+			return nil, fmt.Errorf("%w at %q", ErrNoSkillFound, subClean)
+		}
+		selected = []string{subClean}
+	} else {
+		// Filter out hidden directories (e.g. .well-known, .github).
+		var candidates []string
+		for _, d := range skillMDDirs {
+			if d != "" && hasHiddenSegment(d) {
+				continue
+			}
+			candidates = append(candidates, d)
+		}
+		if len(candidates) == 0 {
+			return nil, ErrNoSkillFound
+		}
+		sort.Slice(candidates, func(i, j int) bool {
+			di := depth(candidates[i])
+			dj := depth(candidates[j])
+			if di != dj {
+				return di < dj
+			}
+			return candidates[i] < candidates[j]
+		})
+		// If root SKILL.md exists, import the root as a single skill.
+		if candidates[0] == "" {
+			selected = []string{""}
+		} else {
+			// Prefer shallowest skill directory level.
+			minDepth := depth(candidates[0])
+			for _, c := range candidates {
+				if depth(c) == minDepth {
+					selected = append(selected, c)
+				}
+			}
+		}
+	}
+
+	if nameOverride != "" && len(selected) > 1 {
+		return nil, fmt.Errorf("multiple skills found (%s); specify path when using name override", strings.Join(selected, ", "))
+	}
+
+	var results []ImportResult
+	var totalBytes int64
+	totalFiles := 0
+
+	for _, dir := range selected {
+		skillName := nameOverride
+		if skillName == "" {
+			if dir == "" {
+				skillName = repoName
+			} else {
+				skillName = path.Base(dir)
+			}
+		}
+		if !isSafeSegment(skillName) {
+			return nil, ErrInvalidSkill
+		}
+
+		prefix := ""
+		if dir != "" {
+			prefix = dir + "/"
+		}
+		var group []zipSkillFile
+		for rel, zf := range files {
+			if prefix == "" {
+				if hasHiddenSegment(rel) {
+					continue
+				}
+				group = append(group, zipSkillFile{relPath: rel, file: zf})
+			} else if strings.HasPrefix(rel, prefix) {
+				inner := strings.TrimPrefix(rel, prefix)
+				if inner == "" || !isSafeRelPath(inner) {
+					continue
+				}
+				group = append(group, zipSkillFile{relPath: inner, file: zf})
+			}
+		}
+		sort.Slice(group, func(i, j int) bool {
+			return group[i].relPath < group[j].relPath
+		})
+
+		var skillBytes int64
+		for _, item := range group {
+			totalFiles++
+			if totalFiles > maxExtractFiles {
+				return nil, fmt.Errorf("%w: too many files", ErrArchiveTooBig)
+			}
+			rc, err := item.file.Open()
+			if err != nil {
+				return nil, err
+			}
+			remaining := maxExtractBytes - totalBytes
+			if remaining < 0 {
+				_ = rc.Close()
+				return nil, ErrArchiveTooBig
+			}
+			content, err := io.ReadAll(io.LimitReader(rc, remaining+1))
+			_ = rc.Close()
+			if err != nil {
+				return nil, err
+			}
+			if int64(len(content)) > remaining {
+				return nil, ErrArchiveTooBig
+			}
+			if _, err := WriteFile(root, skillName, item.relPath, string(content)); err != nil {
+				return nil, err
+			}
+			n := int64(len(content))
+			skillBytes += n
+			totalBytes += n
+		}
+		results = append(results, ImportResult{
+			Name:  skillName,
+			Files: len(group),
+			Bytes: skillBytes,
+		})
+	}
+	return results, nil
+}
+
+func isSafeRelPath(p string) bool {
+	if p == "" || p == "." || p == ".." || strings.HasPrefix(p, "/") || strings.Contains(p, "\\") {
+		return false
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if !isSafeSegment(seg) {
+			return false
+		}
+	}
+	return true
+}
+
+func hasHiddenSegment(p string) bool {
+	for _, seg := range strings.Split(p, "/") {
+		if strings.HasPrefix(seg, ".") {
+			return true
+		}
+	}
+	return false
+}
+
+func depth(dir string) int {
+	if dir == "" {
+		return 0
+	}
+	return strings.Count(dir, "/") + 1
+}

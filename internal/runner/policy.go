@@ -23,7 +23,6 @@ var (
 		"git status",
 		"git diff",
 		"git log",
-		"git branch",
 		"git show",
 		"go vet",
 		"go list",
@@ -42,10 +41,18 @@ var (
 		"go version",
 		"node -v",
 		"make taskdev-validate",
+		"git branch",
+		"git branch --show-current",
+		"git branch --list",
+		"git branch -a",
+		"git branch -r",
+		"git branch -v",
+		"git branch -vv",
 	}
 
 	buildPrefixes = []string{
 		"gofmt",
+		"git branch",
 		"go build",
 		"go test",
 		"node",
@@ -345,11 +352,14 @@ func checkTierFlags(t Tier, argv []string) error {
 	if t == TierRead {
 		if cmd == "gofmt" {
 			for _, tok := range argv[1:] {
-				if tok == "--write" || tok == "-w" {
-					return fmt.Errorf("%w: blocked: %q requires tier %q (active: %q)", ErrNotAllowed, FormatArgv(argv), TierBuild, t)
-				}
-				if strings.HasPrefix(tok, "-") && !strings.HasPrefix(tok, "--") && strings.ContainsRune(tok[1:], 'w') {
-					return fmt.Errorf("%w: blocked: %q requires tier %q (active: %q)", ErrNotAllowed, FormatArgv(argv), TierBuild, t)
+				if strings.HasPrefix(tok, "-") {
+					name, _, _ := strings.Cut(strings.TrimLeft(tok, "-"), "=")
+					if name == "w" || name == "write" {
+						return fmt.Errorf("%w: blocked: %q requires tier %q (active: %q)", ErrNotAllowed, FormatArgv(argv), TierBuild, t)
+					}
+					if !strings.HasPrefix(tok, "--") && strings.ContainsRune(tok[1:], 'w') {
+						return fmt.Errorf("%w: blocked: %q requires tier %q (active: %q)", ErrNotAllowed, FormatArgv(argv), TierBuild, t)
+					}
 				}
 			}
 		}

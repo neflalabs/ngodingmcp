@@ -18,6 +18,7 @@ import (
 func addEditTools(s *mcp.Server, ws Workspace) {
 	addReplaceText(s, ws)
 	addEditFile(s, ws)
+	addApplyPatch(s, ws)
 	addInsertText(s, ws)
 	addDeleteLines(s, ws)
 	addReplaceLines(s, ws)
@@ -26,10 +27,11 @@ func addEditTools(s *mcp.Server, ws Workspace) {
 // --- replace_text ----------------------------------------------------------
 
 type replaceTextArgs struct {
-	Path       string `json:"path" jsonschema:"path relative to workspace root"`
-	Old        string `json:"old" jsonschema:"exact text; unique unless replace_all"`
-	New        string `json:"new" jsonschema:"replacement text"`
-	ReplaceAll bool   `json:"replace_all,omitempty" jsonschema:"replace every occurrence"`
+	Path         string `json:"path" jsonschema:"path relative to workspace root"`
+	Old          string `json:"old" jsonschema:"exact text; unique unless replace_all"`
+	New          string `json:"new" jsonschema:"replacement text"`
+	ReplaceAll   bool   `json:"replace_all,omitempty" jsonschema:"replace every occurrence"`
+	ExpectedHash string `json:"expected_hash,omitempty" jsonschema:"optional hash from read_file"`
 }
 
 type replaceTextOut struct {
@@ -45,7 +47,11 @@ func addReplaceText(s *mcp.Server, ws Workspace) {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in replaceTextArgs) (*mcp.CallToolResult, replaceTextOut, error) {
 		unlock := lockWrite(ctx)
 		defer unlock()
-		p, n, err := resolveWorkspace(ctx, ws).ReplaceText(in.Path, in.Old, in.New, in.ReplaceAll)
+		activeWS := resolveWorkspace(ctx, ws)
+		if err := activeWS.CheckHash(in.Path, in.ExpectedHash); err != nil {
+			return nil, replaceTextOut{}, err
+		}
+		p, n, err := activeWS.ReplaceText(in.Path, in.Old, in.New, in.ReplaceAll)
 		if err != nil {
 			return nil, replaceTextOut{}, err
 		}
@@ -57,9 +63,10 @@ func addReplaceText(s *mcp.Server, ws Workspace) {
 // --- edit_file -------------------------------------------------------------
 
 type editFileArgs struct {
-	Path   string           `json:"path" jsonschema:"path relative to workspace root"`
-	Edits  []workspace.Edit `json:"edits" jsonschema:"edits in order; old must be unique unless replace_all"`
-	DryRun bool             `json:"dry_run,omitempty" jsonschema:"return the diff without writing"`
+	Path         string           `json:"path" jsonschema:"path relative to workspace root"`
+	Edits        []workspace.Edit `json:"edits" jsonschema:"edits in order; old must be unique unless replace_all"`
+	DryRun       bool             `json:"dry_run,omitempty" jsonschema:"return the diff without writing"`
+	ExpectedHash string           `json:"expected_hash,omitempty" jsonschema:"optional hash from read_file"`
 }
 
 type editFileOut struct {
@@ -76,7 +83,11 @@ func addEditFile(s *mcp.Server, ws Workspace) {
 			unlock := lockWrite(ctx)
 			defer unlock()
 		}
-		res, err := resolveWorkspace(ctx, ws).EditFile(in.Path, in.Edits, in.DryRun)
+		activeWS := resolveWorkspace(ctx, ws)
+		if err := activeWS.CheckHash(in.Path, in.ExpectedHash); err != nil {
+			return nil, editFileOut{}, err
+		}
+		res, err := activeWS.EditFile(in.Path, in.Edits, in.DryRun)
 		if err != nil {
 			return nil, editFileOut{}, err
 		}
@@ -99,9 +110,10 @@ func addEditFile(s *mcp.Server, ws Workspace) {
 // --- insert_text -----------------------------------------------------------
 
 type insertTextArgs struct {
-	Path string `json:"path" jsonschema:"path relative to workspace root"`
-	Line int    `json:"line" jsonschema:"1-based line; total_lines+1 appends"`
-	Text string `json:"text" jsonschema:"text; newline added if missing"`
+	Path         string `json:"path" jsonschema:"path relative to workspace root"`
+	Line         int    `json:"line" jsonschema:"1-based line; total_lines+1 appends"`
+	Text         string `json:"text" jsonschema:"text; newline added if missing"`
+	ExpectedHash string `json:"expected_hash,omitempty" jsonschema:"optional hash from read_file"`
 }
 
 type insertTextOut struct {
@@ -117,7 +129,11 @@ func addInsertText(s *mcp.Server, ws Workspace) {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in insertTextArgs) (*mcp.CallToolResult, insertTextOut, error) {
 		unlock := lockWrite(ctx)
 		defer unlock()
-		p, err := resolveWorkspace(ctx, ws).InsertText(in.Path, in.Line, in.Text)
+		activeWS := resolveWorkspace(ctx, ws)
+		if err := activeWS.CheckHash(in.Path, in.ExpectedHash); err != nil {
+			return nil, insertTextOut{}, err
+		}
+		p, err := activeWS.InsertText(in.Path, in.Line, in.Text)
 		if err != nil {
 			return nil, insertTextOut{}, err
 		}
@@ -129,9 +145,10 @@ func addInsertText(s *mcp.Server, ws Workspace) {
 // --- delete_lines ----------------------------------------------------------
 
 type deleteLinesArgs struct {
-	Path string `json:"path" jsonschema:"path relative to workspace root"`
-	From int    `json:"from" jsonschema:"first line (1-based)"`
-	To   int    `json:"to" jsonschema:"last line (1-based)"`
+	Path         string `json:"path" jsonschema:"path relative to workspace root"`
+	From         int    `json:"from" jsonschema:"first line (1-based)"`
+	To           int    `json:"to" jsonschema:"last line (1-based)"`
+	ExpectedHash string `json:"expected_hash,omitempty" jsonschema:"optional hash from read_file"`
 }
 
 type deleteLinesOut struct {
@@ -147,7 +164,11 @@ func addDeleteLines(s *mcp.Server, ws Workspace) {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in deleteLinesArgs) (*mcp.CallToolResult, deleteLinesOut, error) {
 		unlock := lockWrite(ctx)
 		defer unlock()
-		p, remaining, err := resolveWorkspace(ctx, ws).DeleteLines(in.Path, in.From, in.To)
+		activeWS := resolveWorkspace(ctx, ws)
+		if err := activeWS.CheckHash(in.Path, in.ExpectedHash); err != nil {
+			return nil, deleteLinesOut{}, err
+		}
+		p, remaining, err := activeWS.DeleteLines(in.Path, in.From, in.To)
 		if err != nil {
 			return nil, deleteLinesOut{}, err
 		}
@@ -159,10 +180,11 @@ func addDeleteLines(s *mcp.Server, ws Workspace) {
 // --- replace_lines ---------------------------------------------------------
 
 type replaceLinesArgs struct {
-	Path       string `json:"path" jsonschema:"path relative to workspace root"`
-	From       int    `json:"from" jsonschema:"first line (1-based)"`
-	To         int    `json:"to" jsonschema:"last line (1-based)"`
-	NewContent string `json:"new_content" jsonschema:"replacement text for the range"`
+	Path         string `json:"path" jsonschema:"path relative to workspace root"`
+	From         int    `json:"from" jsonschema:"first line (1-based)"`
+	To           int    `json:"to" jsonschema:"last line (1-based)"`
+	NewContent   string `json:"new_content" jsonschema:"replacement text for the range"`
+	ExpectedHash string `json:"expected_hash,omitempty" jsonschema:"optional hash from read_file"`
 }
 
 type replaceLinesOut struct {
@@ -178,11 +200,55 @@ func addReplaceLines(s *mcp.Server, ws Workspace) {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in replaceLinesArgs) (*mcp.CallToolResult, replaceLinesOut, error) {
 		unlock := lockWrite(ctx)
 		defer unlock()
-		p, total, err := resolveWorkspace(ctx, ws).ReplaceLines(in.Path, in.From, in.To, in.NewContent)
+		activeWS := resolveWorkspace(ctx, ws)
+		if err := activeWS.CheckHash(in.Path, in.ExpectedHash); err != nil {
+			return nil, replaceLinesOut{}, err
+		}
+		p, total, err := activeWS.ReplaceLines(in.Path, in.From, in.To, in.NewContent)
 		if err != nil {
 			return nil, replaceLinesOut{}, err
 		}
 		out := replaceLinesOut{Path: p, TotalLines: total}
 		return textResult(fmt.Sprintf("replaced lines %d-%d in %s; %d lines total", in.From, in.To, p, total)), out, nil
+	})
+}
+
+// --- apply_patch -----------------------------------------------------------
+
+type applyPatchArgs struct {
+	Patch          string            `json:"patch" jsonschema:"unified diff patch"`
+	DryRun         bool              `json:"dry_run,omitempty" jsonschema:"preview without writing"`
+	ExpectedHashes map[string]string `json:"expected_hashes,omitempty" jsonschema:"optional path to read_file hash map"`
+}
+
+type applyPatchOut struct {
+	Files  []workspace.PatchFileResult `json:"files"`
+	DryRun bool                        `json:"dryRun"`
+}
+
+func addApplyPatch(s *mcp.Server, ws Workspace) {
+	addTextTool(s, &mcp.Tool{
+		Name:        "apply_patch",
+		Description: "Apply a unified diff atomically across files; dry_run=true previews.",
+		Annotations: destructive(),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in applyPatchArgs) (*mcp.CallToolResult, applyPatchOut, error) {
+		if !in.DryRun {
+			unlock := lockWrite(ctx)
+			defer unlock()
+		}
+		results, err := resolveWorkspace(ctx, ws).ApplyPatch(in.Patch, in.DryRun, in.ExpectedHashes)
+		if err != nil {
+			return nil, applyPatchOut{}, err
+		}
+		var b strings.Builder
+		if in.DryRun {
+			fmt.Fprintf(&b, "[DRY RUN] %d file(s) validated (not written)\n", len(results))
+		} else {
+			fmt.Fprintf(&b, "applied patch to %d file(s)\n", len(results))
+		}
+		for _, r := range results {
+			fmt.Fprintf(&b, "- %s: %s (%d hunk(s), +%d -%d)\n", r.Path, r.Status, r.Hunks, r.Added, r.Removed)
+		}
+		return textResult(b.String()), applyPatchOut{Files: results, DryRun: in.DryRun}, nil
 	})
 }

@@ -66,8 +66,9 @@ func unchangedSince(prev, current string) bool {
 // --- write_file ------------------------------------------------------------
 
 type writeFileArgs struct {
-	Path    string `json:"path" jsonschema:"path relative to workspace root"`
-	Content string `json:"content" jsonschema:"full file content to write"`
+	Path         string `json:"path" jsonschema:"path relative to workspace root"`
+	Content      string `json:"content" jsonschema:"full file content to write"`
+	ExpectedHash string `json:"expected_hash,omitempty" jsonschema:"optional hash from read_file"`
 }
 
 type writeFileOut struct {
@@ -84,6 +85,9 @@ func addWriteFile(s *mcp.Server, ws Workspace) {
 		unlock := lockWrite(ctx)
 		defer unlock()
 		activeWS := resolveWorkspace(ctx, ws)
+		if err := activeWS.CheckHash(in.Path, in.ExpectedHash); err != nil {
+			return nil, writeFileOut{}, err
+		}
 		old, existed := "", false
 		if prev, err := activeWS.ReadFile(in.Path, 0, 0); err == nil {
 			old, existed = prev.Content, true
@@ -277,8 +281,9 @@ func addMovePath(s *mcp.Server, ws Workspace) {
 // --- delete_path -----------------------------------------------------------
 
 type deletePathArgs struct {
-	Path      string `json:"path" jsonschema:"path to delete"`
-	Recursive bool   `json:"recursive,omitempty" jsonschema:"delete a whole directory tree"`
+	Path         string `json:"path" jsonschema:"path to delete"`
+	Recursive    bool   `json:"recursive,omitempty" jsonschema:"delete a whole directory tree"`
+	ExpectedHash string `json:"expected_hash,omitempty" jsonschema:"optional hash from read_file"`
 }
 
 type deletePathOut struct {
@@ -293,7 +298,11 @@ func addDeletePath(s *mcp.Server, ws Workspace) {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in deletePathArgs) (*mcp.CallToolResult, deletePathOut, error) {
 		unlock := lockWrite(ctx)
 		defer unlock()
-		if err := resolveWorkspace(ctx, ws).Delete(in.Path, in.Recursive); err != nil {
+		activeWS := resolveWorkspace(ctx, ws)
+		if err := activeWS.CheckHash(in.Path, in.ExpectedHash); err != nil {
+			return nil, deletePathOut{}, err
+		}
+		if err := activeWS.Delete(in.Path, in.Recursive); err != nil {
 			return nil, deletePathOut{}, err
 		}
 		return textResult(fmt.Sprintf("deleted %s", in.Path)), deletePathOut{Path: in.Path}, nil

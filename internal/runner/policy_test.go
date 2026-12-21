@@ -293,9 +293,26 @@ func TestTierGuardsAndCustomRulePrecedence(t *testing.T) {
 		t.Errorf("read should allow git status: %v", err)
 	}
 	for _, argv := range [][]string{
+		{"git", "branch"},
+		{"git", "branch", "--show-current"},
+		{"git", "branch", "--list"},
+		{"git", "branch", "-a"},
+		{"git", "branch", "-r"},
+		{"git", "branch", "-v"},
+	} {
+		if err := rRead.Check(argv); err != nil {
+			t.Errorf("read should allow %v: %v", argv, err)
+		}
+	}
+	for _, argv := range [][]string{
 		{"gofmt", "-w", "."},
 		{"gofmt", "-lw", "."},
+		{"gofmt", "-l", "--w", "."},
+		{"gofmt", "-l", "--w=true", "."},
 		{"gofmt", "--write", "."},
+		{"git", "branch", "new-branch"},
+		{"git", "branch", "-m", "old", "new"},
+		{"git", "branch", "-D", "old"},
 		{"go", "vet", "-fix", "./..."},
 		{"go", "build", "."},
 		{"docker", "compose", "up"},

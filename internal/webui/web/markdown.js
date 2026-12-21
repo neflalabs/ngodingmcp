@@ -13,6 +13,38 @@ export function isMarkdownPath(path) {
 }
 
 /**
+ * Resolves a relative Markdown link href against the currently open file path.
+ * Strips #anchor and ?query, normalizes "." and "..", and keeps paths inside
+ * the workspace root. Returns "" for external URLs or hash-only anchors.
+ */
+export function resolveRelativePath(basePath, rawHref) {
+  const href = String(rawHref || "").trim();
+  if (!href || href.startsWith("#")) return "";
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(href)) return "";
+
+  const cleanHref = href.split("#")[0].split("?")[0];
+  if (!cleanHref) return "";
+
+  let baseParts = [];
+  if (!cleanHref.startsWith("/") && basePath) {
+    baseParts = String(basePath).split("/").filter(Boolean);
+    baseParts.pop(); // drop current filename
+  }
+
+  const combined = baseParts.concat(cleanHref.replace(/^\/+/, "").split("/"));
+  const resolved = [];
+  for (const seg of combined) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") {
+      if (resolved.length) resolved.pop();
+    } else {
+      resolved.push(decodeURIComponent(seg));
+    }
+  }
+  return resolved.join("/");
+}
+
+/**
  * Allows only http:, https:, mailto:, hash anchors, and relative paths.
  * Blocks javascript:, data:, vbscript:, etc.
  */

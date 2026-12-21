@@ -16,9 +16,11 @@ type Workspace interface {
 	CheckWritable(rel string, overwrite bool) (string, error)
 	WriteStream(rel string, r io.Reader, opts workspace.StreamOptions) (workspace.StreamResult, error)
 	ReadFile(rel string, offset, limit int) (workspace.ReadResult, error)
+	CheckHash(rel, expected string) error
 	WriteFile(rel, content string) (string, int, error)
 	ReplaceText(rel, old, new string, all bool) (string, int, error)
 	EditFile(rel string, edits []workspace.Edit, dryRun bool) (workspace.EditResult, error)
+	ApplyPatch(patch string, dryRun bool, expectedHashes map[string]string) ([]workspace.PatchFileResult, error)
 	InsertText(rel string, line int, text string) (string, error)
 	DeleteLines(rel string, from, to int) (string, int, error)
 	ReplaceLines(rel string, from, to int, newContent string) (string, int, error)

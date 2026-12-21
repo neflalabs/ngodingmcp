@@ -87,4 +87,46 @@ func TestSkillTools(t *testing.T) {
 	if !isErr || strings.Contains(out, tmpConfig) {
 		t.Fatalf("skills_read traversal not rejected: %q (error %v)", out, isErr)
 	}
+
+	// Verify write_skill and delete_skill.
+	out, isErr = callSkillTool(t, s, "write_skill", map[string]any{
+		"name":    "new-skill",
+		"content": "---\nname: new-skill\ndescription: Added via tool\n---\nHello.\n",
+	})
+	if isErr || !strings.Contains(out, "wrote new-skill/SKILL.md") {
+		t.Fatalf("write_skill = %q (error %v)", out, isErr)
+	}
+
+	out, isErr = callSkillTool(t, s, "list_skills", map[string]any{})
+	if isErr || !strings.Contains(out, "new-skill: Added via tool") {
+		t.Fatalf("list_skills after write = %q (error %v)", out, isErr)
+	}
+
+	out, isErr = callSkillTool(t, s, "write_skill", map[string]any{
+		"name":    "new-skill",
+		"path":    "notes.md",
+		"content": "extra note\n",
+	})
+	if isErr || !strings.Contains(out, "wrote new-skill/notes.md") {
+		t.Fatalf("write_skill path = %q (error %v)", out, isErr)
+	}
+
+	out, isErr = callSkillTool(t, s, "write_skill", map[string]any{
+		"name":    "new-skill",
+		"path":    "../escape.md",
+		"content": "nope",
+	})
+	if !isErr {
+		t.Fatalf("write_skill traversal not rejected: %q", out)
+	}
+
+	out, isErr = callSkillTool(t, s, "delete_skill", map[string]any{"name": "new-skill", "path": "notes.md"})
+	if isErr || !strings.Contains(out, "deleted new-skill/notes.md") {
+		t.Fatalf("delete_skill path = %q (error %v)", out, isErr)
+	}
+
+	out, isErr = callSkillTool(t, s, "delete_skill", map[string]any{"name": "new-skill"})
+	if isErr || !strings.Contains(out, "deleted skill new-skill") {
+		t.Fatalf("delete_skill dir = %q (error %v)", out, isErr)
+	}
 }

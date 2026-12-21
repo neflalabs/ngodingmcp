@@ -6,9 +6,11 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"embed"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html"
 	"io"
 	"io/fs"
@@ -321,41 +323,73 @@ func (u *UI) LoginPage(w http.ResponseWriter, r *http.Request) {
 	u.serveFile(w, "login.html")
 }
 
-// loginThrottled reports whether ip is in a penalty window for repeated
-// failed logins.
-func (u *UI) loginThrottled(ip string) bool {
+// throttleKey normalizes a client IP into a rate-limit bucket key:
+// IPv6 addresses are grouped by /64 prefix to prevent rotation bypass, while
+// IPv4 addresses keep their exact address.
+func throttleKey(ip string) string {
+	parsed := net.ParseIP(strings.TrimSpace(ip))
+	if parsed == nil {
+		return ip
+	}
+	if v4 := parsed.To4(); v4 != nil {
+		return v4.String()
+	}
+	v6 := parsed.To16()
+	if v6 == nil {
+		return ip
+	}
+	var prefix [8]byte
+	copy(prefix[:], v6[:8])
+	return "v6/64:" + fmt.Sprintf("%016x", binary.BigEndian.Uint64(prefix[:]))
+}
+
+// loginThrottled reports whether key is currently in a penalty window for
+// repeated failed logins.
+func (u *UI) loginThrottled(key string) bool {
 	u.loginMu.Lock()
 	defer u.loginMu.Unlock()
 	now := time.Now()
+	u.pruneLoginFailuresLocked(now)
+	v, ok := u.loginFailures[key]
+	return ok && now.Before(v.window) && v.failures >= loginMaxFailures
+}
+
+func (u *UI) pruneLoginFailuresLocked(now time.Time) {
 	for k, v := range u.loginFailures {
 		if now.After(v.window) {
 			delete(u.loginFailures, k)
 		}
 	}
-	v, ok := u.loginFailures[ip]
-	return ok && now.Before(v.window) && v.failures >= loginMaxFailures
 }
 
-func (u *UI) recordLoginFailure(ip string) {
+// recordFailedLogin atomically checks if key is throttled under loginMu and,
+// if not, increments its failure counter. Returns true if the request was
+// already throttled before recording.
+func (u *UI) recordFailedLogin(key string) (throttled bool) {
 	u.loginMu.Lock()
 	defer u.loginMu.Unlock()
 	now := time.Now()
-	v, ok := u.loginFailures[ip]
+	u.pruneLoginFailuresLocked(now)
+	v, ok := u.loginFailures[key]
+	if ok && now.Before(v.window) && v.failures >= loginMaxFailures {
+		return true
+	}
 	if !ok || now.After(v.window) {
 		v = &loginAttempts{window: now.Add(loginWindow)}
-		u.loginFailures[ip] = v
+		u.loginFailures[key] = v
 	}
 	v.failures++
 	// Cap the map so it cannot grow without bound under spoofed IPs.
 	if len(u.loginFailures) > 4096 {
-		u.loginFailures = map[string]*loginAttempts{ip: v}
+		u.loginFailures = map[string]*loginAttempts{key: v}
 	}
+	return false
 }
 
-func (u *UI) clearLoginFailures(ip string) {
+func (u *UI) clearLoginFailures(key string) {
 	u.loginMu.Lock()
 	defer u.loginMu.Unlock()
-	delete(u.loginFailures, ip)
+	delete(u.loginFailures, key)
 }
 
 // clientIP returns the apparent client IP, honoring nothing beyond the
@@ -374,17 +408,22 @@ func (u *UI) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return
 	}
-	ip := clientIP(r)
-	if u.loginThrottled(ip) {
-		http.Error(w, "too many failed logins; try again in a minute", http.StatusTooManyRequests)
-		return
-	}
-	if !u.auth.Validate(strings.TrimSpace(r.PostFormValue("token"))) {
-		u.recordLoginFailure(ip)
+	key := throttleKey(clientIP(r))
+	token := strings.TrimSpace(r.PostFormValue("token"))
+	if u.auth.Validate(token) {
+		u.clearLoginFailures(key)
+	} else {
+		if u.loginThrottled(key) {
+			http.Error(w, "too many failed logins; try again in a minute", http.StatusTooManyRequests)
+			return
+		}
+		if u.recordFailedLogin(key) {
+			http.Error(w, "too many failed logins; try again in a minute", http.StatusTooManyRequests)
+			return
+		}
 		http.Redirect(w, r, "/login?error=1", http.StatusSeeOther)
 		return
 	}
-	u.clearLoginFailures(ip)
 	secure := r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 	remember := r.PostFormValue("remember") == "1" || strings.EqualFold(r.PostFormValue("remember"), "on")
 	sessionID, err := u.auth.StartSessionWithRemember(remember)

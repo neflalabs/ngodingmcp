@@ -13,9 +13,10 @@ import (
 const (
 	// DefaultSessionTTL is the idle timeout for UI sessions; accessing a
 	// session refreshes it (sliding expiration).
-	DefaultSessionTTL = 7 * 24 * time.Hour
-	maxSessions       = 4096
-	sessionIDBytes    = 32
+	DefaultSessionTTL   = 7 * 24 * time.Hour
+	sessionSaveInterval = time.Minute
+	maxSessions         = 4096
+	sessionIDBytes      = 32
 )
 
 type sessionRecord struct {
@@ -27,10 +28,11 @@ type sessionRecord struct {
 // By default it is in-memory; calling EnablePersistence persists "remember me"
 // sessions to disk (capped at DefaultSessionTTL = 7 days).
 type SessionStore struct {
-	mu   sync.Mutex
-	m    map[string]sessionRecord
-	ttl  time.Duration
-	path string
+	mu       sync.Mutex
+	m        map[string]sessionRecord
+	ttl      time.Duration
+	path     string
+	lastSave time.Time
 }
 
 // NewSessionStore returns an empty session store.
@@ -91,7 +93,9 @@ func (s *SessionStore) saveLocked() {
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return
 	}
-	_ = os.Rename(tmp, s.path)
+	if err := os.Rename(tmp, s.path); err == nil {
+		s.lastSave = now
+	}
 }
 
 // Create mints a new session ID and records it (not persisted across restarts).
@@ -145,7 +149,7 @@ func (s *SessionStore) Valid(id string) bool {
 	}
 	rec.Exp = now.Add(s.ttl)
 	s.m[id] = rec
-	if rec.Remember {
+	if rec.Remember && (s.lastSave.IsZero() || now.Sub(s.lastSave) >= sessionSaveInterval) {
 		s.saveLocked()
 	}
 	return true

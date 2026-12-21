@@ -116,6 +116,26 @@ func Load() Config {
 	return c
 }
 
+// LoadReadOnly reads the config without mutating the file on disk. It returns
+// an error when the file cannot be read or parsed (including os.ErrNotExist),
+// so callers that refresh state at runtime can keep their last good snapshot
+// instead of revoking tokens or moving a partially-written file aside.
+func LoadReadOnly() (Config, error) {
+	p, err := Path()
+	if err != nil {
+		return Config{}, err
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return Config{}, err
+	}
+	var c Config
+	if err := json.Unmarshal(data, &c); err != nil {
+		return Config{}, err
+	}
+	return c, nil
+}
+
 // Save writes the config with owner-only permissions because it stores the
 // auth token in plaintext: the directory is 0700 and the file 0600. Existing
 // files and directories with looser permissions are tightened, and the file is

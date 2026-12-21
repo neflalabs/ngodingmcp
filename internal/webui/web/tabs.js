@@ -13,7 +13,7 @@ import {
   ctx,
   iconEl,
 } from "./core.js";
-import { isMarkdownPath, renderMarkdown } from "./markdown.js";
+import { isMarkdownPath, renderMarkdown, resolveRelativePath } from "./markdown.js";
 import { updateHighlight, syncHighlightScroll } from "./highlight.js";
 import { uiConfirm } from "./dialog.js";
 
@@ -373,6 +373,19 @@ export function bindTabStateListeners() {
   const btnMdPreview = $("btnMdPreview");
   if (btnMdEdit) btnMdEdit.addEventListener("click", () => setMarkdownPreview(false));
   if (btnMdPreview) btnMdPreview.addEventListener("click", () => setMarkdownPreview(true));
+
+  const previewEl = $("mdPreview");
+  if (previewEl) {
+    previewEl.addEventListener("click", (e) => {
+      const link = e.target.closest("a[href]");
+      if (!link) return;
+      const rawHref = link.getAttribute("href") || "";
+      const resolved = resolveRelativePath(state.currentPath, rawHref);
+      if (!resolved) return; // external URL or hash anchor — let browser handle it
+      e.preventDefault();
+      ctx.openFile(resolved);
+    });
+  }
 
   onState(["externalConflict"], (conflict) => {
     if (!externalBanner) return;

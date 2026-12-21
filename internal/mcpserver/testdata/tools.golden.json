@@ -1,6 +1,39 @@
 [
   {
     "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Apply a unified diff atomically across files; dry_run=true previews.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "dry_run": {
+          "description": "preview without writing",
+          "type": "boolean"
+        },
+        "expected_hashes": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "optional path to read_file hash map",
+          "type": "object"
+        },
+        "patch": {
+          "description": "unified diff patch",
+          "type": "string"
+        }
+      },
+      "required": [
+        "patch"
+      ],
+      "type": "object"
+    },
+    "name": "apply_patch"
+  },
+  {
+    "annotations": {
       "idempotentHint": false,
       "readOnlyHint": true
     },
@@ -36,6 +69,10 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "expected_hash": {
+          "description": "optional hash from read_file",
+          "type": "string"
+        },
         "from": {
           "description": "first line (1-based)",
           "type": "integer"
@@ -68,6 +105,10 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "expected_hash": {
+          "description": "optional hash from read_file",
+          "type": "string"
+        },
         "path": {
           "description": "path to delete",
           "type": "string"
@@ -83,6 +124,32 @@
       "type": "object"
     },
     "name": "delete_path"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Delete a user skill directory (or a single supporting file with path) from ~/.config/ngodingmcp/skills.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "skill directory name under ~/.config/ngodingmcp/skills",
+          "type": "string"
+        },
+        "path": {
+          "description": "supporting file to remove; omit to delete the entire skill directory",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "delete_skill"
   },
   {
     "annotations": {
@@ -159,6 +226,10 @@
             "null",
             "array"
           ]
+        },
+        "expected_hash": {
+          "description": "optional hash from read_file",
+          "type": "string"
         },
         "path": {
           "description": "path relative to workspace root",
@@ -724,6 +795,40 @@
   },
   {
     "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Import skill(s) from a public GitHub URL into ~/.config/ngodingmcp/skills.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "target skill name",
+          "type": "string"
+        },
+        "path": {
+          "description": "subfolder with SKILL.md",
+          "type": "string"
+        },
+        "ref": {
+          "description": "branch or tag",
+          "type": "string"
+        },
+        "url": {
+          "description": "GitHub repo or folder URL",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
+    "name": "import_skill"
+  },
+  {
+    "annotations": {
       "destructiveHint": false,
       "idempotentHint": false,
       "readOnlyHint": false
@@ -732,6 +837,10 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "expected_hash": {
+          "description": "optional hash from read_file",
+          "type": "string"
+        },
         "line": {
           "description": "1-based line; total_lines+1 appends",
           "type": "integer"
@@ -1243,6 +1352,10 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "expected_hash": {
+          "description": "optional hash from read_file",
+          "type": "string"
+        },
         "from": {
           "description": "first line (1-based)",
           "type": "integer"
@@ -1280,6 +1393,10 @@
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "expected_hash": {
+          "description": "optional hash from read_file",
+          "type": "string"
+        },
         "new": {
           "description": "replacement text",
           "type": "string"
@@ -1670,6 +1787,10 @@
           "description": "full file content to write",
           "type": "string"
         },
+        "expected_hash": {
+          "description": "optional hash from read_file",
+          "type": "string"
+        },
         "path": {
           "description": "path relative to workspace root",
           "type": "string"
@@ -1682,5 +1803,36 @@
       "type": "object"
     },
     "name": "write_file"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Install or update a user skill's SKILL.md (or a supporting file with path) in ~/.config/ngodingmcp/skills.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "description": "full file content to write",
+          "type": "string"
+        },
+        "name": {
+          "description": "skill directory name under ~/.config/ngodingmcp/skills",
+          "type": "string"
+        },
+        "path": {
+          "description": "supporting file inside the skill; omit for SKILL.md",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "content"
+      ],
+      "type": "object"
+    },
+    "name": "write_skill"
   }
 ]

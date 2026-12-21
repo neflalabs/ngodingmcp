@@ -9,14 +9,15 @@ AI client ──HTTP/JSON-RPC──┐
                            ├──► ngodingmcp ──► workspace/ (file di disk)
 Browser (Web UI) ──────────┘
 ```
+
 ## Fitur
 
-- **45 tool inti** yang selalu aktif: baca/tulis/list/pindah/hapus file, baca
+- **48 tool inti** yang selalu aktif: baca/tulis/list/pindah/hapus file, baca
   per simbol (`outline`, `read_symbol`, `read_files`), edit presisi, search &
   replace, statistik workspace, `validate_syntax`, `count_tokens`, git lokal &
-  remote, skills (`list_skills`, `read_skill`, beserta alias `skills_list`/
-  `skills_read`), serta manajemen workspace (`list_workspaces`,
-  `switch_workspace`, `session_info`).
+  remote, skills (`list_skills`, `read_skill`, `write_skill`, `import_skill`,
+  `delete_skill`, beserta alias `skills_list`/`skills_read`), serta manajemen
+  workspace (`list_workspaces`, `switch_workspace`, `session_info`).
 - **Edit atomik + diff**: `edit_file` menjalankan beberapa edit sekaligus (semua
   berhasil atau tidak ada yang ditulis) dan mengembalikan unified diff.
 - **Panduan proyek & skills untuk AI**: resource `ngodingmcp://agents` menyajikan
@@ -45,23 +46,27 @@ Browser (Web UI) ──────────┘
 - **Sandbox**: semua path dikunci di root workspace; file sensitif (`.env`,
   private key, `.git`) diblokir secara default.
 
-Jumlah tool: 45 secara default, 52 dengan `--allow-run` (+ `run_command` dan 6
-tool proses), 46 dengan `--allow-download` (+ `download_file`), atau 53 kalau
-keduanya aktif. Modul `inspect`, `git_write`, dan `git_remote` bisa dimatikan
+Jumlah tool: 48 secara default, 58 dengan `--allow-run` (+ `run_command`, 6
+tool proses, dan 3 tool inspeksi proses/port OS: `port_check`, `process_find`,
+`process_kill_pid`), 49 dengan `--allow-download` (+ `download_file`), atau 59
+kalau keduanya aktif. Modul `inspect`, `git_write`, dan `git_remote` bisa dimatikan
 dengan `--disable-tools`, `NGODINGMCP_DISABLE_TOOLS`, atau `disableTools` di
-`config.json` (profil minimal: 27 tool) supaya daftar tool yang dikirim ke
+`config.json` (profil minimal: 30 tool) supaya daftar tool yang dikirim ke
 model lebih hemat token. Daftar lengkap ada di [docs/tools.md](docs/tools.md).
 
 ## Requirements
 
-- Go **1.26.10** atau lebih baru (lihat `go.mod`) untuk build dari source
-  (atau unduh binary siap pakai di [GitHub Releases](https://github.com/neflalabs/ngodingmcp/releases)).
-- `git` di `PATH` untuk tool git. `gh` (GitHub CLI, sudah `gh auth login`) untuk
-  `git_github_create_repo`, tool GitHub Actions (`git_github_runs`,
-  `git_github_run_view`, `git_github_run_rerun`), dan cara termudah push lewat HTTPS.
-  Langkah auth, termasuk untuk mode `-d`, ada di [docs/tools.md](docs/tools.md#auth-untuk-remote).
-- Linux dengan systemd untuk mode background (`-d`). Mode TUI dan `serve`
-  tidak butuh systemd.
+**Tingkat kesulitan deployment: Menengah (Medium)**  
+Meskipun NgodingMCP dirancang untuk pengalaman *coding* kasual yang santai bersama AI, proses *setup* awalnya membutuhkan pemahaman teknis dasar. Oleh karena itu, bagi pengguna awam tahap instalasi awal mungkin terasa sedikit menantang. Untuk penggunaan penuh bersama AI client berbasis cloud, Anda perlu menyiapkan:
+
+- **Server lokal yang terhubung ke internet** (PC, laptop, atau mini server/homelab yang menyala saat digunakan).
+- **Akses HTTPS publik** agar endpoint MCP dapat dijangkau secara aman dari internet—misalnya melalui reverse proxy TLS (seperti Traefik/Caddy/Nginx), tunnel (seperti Cloudflare Tunnel), atau layanan sejenis.
+
+**Persyaratan sistem:**
+
+- **Go 1.26.10** atau lebih baru (lihat `go.mod`) untuk build dari source (atau unduh binary siap pakai di [GitHub Releases](https://github.com/neflalabs/ngodingmcp/releases)).
+- **`git`** di `PATH` untuk tool git. **`gh`** (GitHub CLI, sudah `gh auth login`) untuk `git_github_create_repo`, tool GitHub Actions (`git_github_runs`, `git_github_run_view`, `git_github_run_rerun`), dan autentikasi HTTPS yang lebih mudah. Panduan auth, termasuk untuk mode `-d`, ada di [docs/tools.md](docs/tools.md#auth-untuk-remote).
+- **Linux dengan `systemd`** untuk mode background (`-d`). Mode TUI dan `serve` tidak membutuhkan systemd.
 
 ## Quick start
 
@@ -118,10 +123,11 @@ authorization server embedded. Client MCP yang mendukung spec bisa discover (`/.
 registrasi (DCR), dan authorize dengan PKCE otomatis — lihat [docs/oauth.md](docs/oauth.md).
 Token statis tetap diterima sebagai alternatif.
 
-**Sesame** (custom MCP server): Sesame menyambung dari internet, jadi
-NgodingMCP perlu diakses lewat HTTPS publik, misalnya di belakang reverse proxy
-TLS. Isi URL `https://<domain-kamu>/mcp`, lalu pilih autentikasi token (dikirim
-sebagai Bearer) atau API key dengan header `X-API-Key`. Alternatifnya: OAuth (lihat
+**Sesame AI** (custom MCP server): Awalnya NgodingMCP dibuat untuk menghubungkan salah satu AI dari Sesame AI agar dapat dipakai membantu *coding* di workspace lokal. Karena Sesame menyambung dari internet, NgodingMCP perlu diakses lewat HTTPS publik, misalnya di belakang reverse proxy TLS. Isi URL `https://<domain-kamu>/mcp`, lalu pilih autentikasi token (dikirim sebagai Bearer) atau API key dengan header `X-API-Key`. Alternatifnya: OAuth (lihat [docs/oauth.md](docs/oauth.md)) dengan `-public-url https://<domain-kamu>` (atau `-trusted-proxy` jika proxy dipercaya hanya untuk menurunkan scheme).
+
+**Kompatibilitas lain (Google, Claude, & ChatGPT):** Seiring perkembangannya, NgodingMCP diperluas agar mengikuti standar MCP (Streamable HTTP & OAuth 2.1) sehingga juga kompatibel untuk dihubungkan ke ekosistem **Google**, **Claude** dari **Anthropic**, serta **ChatGPT** (memerlukan paket **ChatGPT Plus** untuk dapat terhubung ke custom MCP server).
+`https://<domain-kamu>/mcp`, lalu pilih autentikasi token (dikirim sebagai
+Bearer) atau API key dengan header `X-API-Key`. Alternatifnya: OAuth (lihat
 [docs/oauth.md](docs/oauth.md)) dengan `-public-url https://<domain-kamu>` (atau `-trusted-proxy` jika
 proxy dipercaya hanya untuk menurunkan scheme).
 

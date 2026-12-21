@@ -78,6 +78,7 @@ func TestServer_CoreToolsRegisteredAndSchemas(t *testing.T) {
 		"move_path":              {isReadOnly: false, isDestructive: boolPtr(true)},
 		"delete_path":            {isReadOnly: false, isDestructive: boolPtr(true)},
 		"edit_file":              {isReadOnly: false, isDestructive: boolPtr(true)},
+		"apply_patch":            {isReadOnly: false, isDestructive: boolPtr(true)},
 		"git_status":             {isReadOnly: true, isDestructive: nil},
 		"git_diff":               {isReadOnly: true, isDestructive: nil},
 		"git_log":                {isReadOnly: true, isDestructive: nil},
@@ -98,6 +99,9 @@ func TestServer_CoreToolsRegisteredAndSchemas(t *testing.T) {
 		"git_github_run_rerun":   {isReadOnly: false, isDestructive: boolPtr(false)},
 		"list_skills":            {isReadOnly: true, isDestructive: nil},
 		"read_skill":             {isReadOnly: true, isDestructive: nil},
+		"write_skill":            {isReadOnly: false, isDestructive: boolPtr(true)},
+		"delete_skill":           {isReadOnly: false, isDestructive: boolPtr(true)},
+		"import_skill":           {isReadOnly: false, isDestructive: boolPtr(true)},
 		"skills_list":            {isReadOnly: true, isDestructive: nil},
 		"skills_read":            {isReadOnly: true, isDestructive: nil},
 	}
@@ -333,6 +337,21 @@ func TestServer_ToolCallsAndErrorHandling(t *testing.T) {
 	})
 	if err != nil || mvRes.IsError {
 		t.Fatalf("move_path error: %v, %+v", err, mvRes)
+	}
+
+	// Mismatched expected_hash must refuse deletion without touching the file.
+	badDelRes, err := clientSession.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "delete_path",
+		Arguments: mustMarshal(t, map[string]any{"path": "subdir/nested/moved.go", "expected_hash": "0000000000000000"}),
+	})
+	if err != nil {
+		t.Fatalf("unexpected protocol error on delete_path hash mismatch: %v", err)
+	}
+	if !badDelRes.IsError {
+		t.Fatalf("expected error for delete_path hash mismatch, got %+v", badDelRes)
+	}
+	if _, err := os.Stat(filepath.Join(ws.Root(), "subdir", "nested", "moved.go")); err != nil {
+		t.Fatalf("moved.go should still exist after hash mismatch: %v", err)
 	}
 
 	delRes, err := clientSession.CallTool(ctx, &mcp.CallToolParams{
