@@ -53,8 +53,19 @@ type processFindOut struct {
 	Processes []OSProcess `json:"processes"`
 }
 
+func truncateRunes(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	if max <= 3 {
+		return string(r[:max])
+	}
+	return string(r[:max-3]) + "..."
+}
+
 func addPortCheck(s *mcp.Server) {
-	addUntypedTool(s, &mcp.Tool{
+	addTextTool(s, &mcp.Tool{
 		Name:        "port_check",
 		Description: "List TCP ports currently in LISTEN state with owning PID and process name (Linux /proc, read-only).",
 		Annotations: readOnly(),
@@ -82,7 +93,7 @@ func addPortCheck(s *mcp.Server) {
 }
 
 func addProcessFind(s *mcp.Server, mgr *procman.Manager) {
-	addUntypedTool(s, &mcp.Tool{
+	addTextTool(s, &mcp.Tool{
 		Name:        "process_find",
 		Description: "Find running OS processes by name/cmdline or workspace cwd (Linux /proc, read-only).",
 		Annotations: readOnly(),
@@ -106,9 +117,7 @@ func addProcessFind(s *mcp.Server, mgr *procman.Manager) {
 				if cmd == "" {
 					cmd = p.Name
 				}
-				if len(cmd) > 120 {
-					cmd = cmd[:117] + "..."
-				}
+				cmd = truncateRunes(cmd, 120)
 				fmt.Fprintf(&b, "%-8d %-18s %s\n", p.PID, p.Name, cmd)
 			}
 		}

@@ -215,6 +215,7 @@ func mapFilesUntilEx[T any](files []string, budget int, fn func(fullPath string,
 	var nextIdx atomic.Int64
 	var remBudget atomic.Int64
 	remBudget.Store(int64(budget))
+	var inFlight atomic.Int64
 	var truncatedAtomic atomic.Bool
 
 	var wg sync.WaitGroup
@@ -230,8 +231,18 @@ func mapFilesUntilEx[T any](files []string, budget int, fn func(fullPath string,
 					}
 					return
 				}
+				// Reserve one slot before calling fn so total concurrent+completed
+				// callbacks never exceed the remaining budget when each uses >= 1.
+				if int(inFlight.Add(1)) > rem {
+					inFlight.Add(-1)
+					if int(nextIdx.Load()) < len(files) {
+						truncatedAtomic.Store(true)
+					}
+					return
+				}
 				idx := int(nextIdx.Add(1) - 1)
 				if idx >= len(files) {
+					inFlight.Add(-1)
 					return
 				}
 				v, n := fn(files[idx], rem)
@@ -243,6 +254,7 @@ func mapFilesUntilEx[T any](files []string, budget int, fn func(fullPath string,
 				if n > 0 {
 					remBudget.Add(-int64(n))
 				}
+				inFlight.Add(-1)
 			}
 		}()
 	}

@@ -146,8 +146,12 @@ func (w *Workspace) writeFileLockedFrom(source, rel, content string) (string, in
 	if err != nil {
 		return "", 0, err
 	}
-	if info, err := os.Stat(target); err == nil && info.IsDir() {
-		return "", 0, ErrIsDir
+	chmod := os.FileMode(0o644)
+	if info, err := os.Stat(target); err == nil {
+		if info.IsDir() {
+			return "", 0, ErrIsDir
+		}
+		chmod = info.Mode().Perm()
 	}
 	oldData, existed := w.readSnapshotForHistory(target)
 	dir := filepath.Dir(target)
@@ -166,11 +170,6 @@ func (w *Workspace) writeFileLockedFrom(source, rel, content string) (string, in
 	}
 	if err := tmp.Close(); err != nil {
 		return "", 0, err
-	}
-	// Keep the mode of an existing file; only new files get 0644.
-	chmod := os.FileMode(0o644)
-	if st, err := os.Stat(target); err == nil {
-		chmod = st.Mode().Perm()
 	}
 	if err := os.Chmod(tmpName, chmod); err != nil {
 		return "", 0, err

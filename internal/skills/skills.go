@@ -51,14 +51,22 @@ func ListFromDir(root string) ([]Skill, error) {
 
 	var out []Skill
 	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
 		name := entry.Name()
 		if !isSafeSegment(name) {
 			continue
 		}
 		skillDir := filepath.Join(root, name)
+		isDir := entry.IsDir()
+		if entry.Type()&os.ModeSymlink != 0 {
+			fi, err := os.Stat(skillDir)
+			if err != nil || !fi.IsDir() || ensureContained(root, skillDir) != nil {
+				continue
+			}
+			isDir = true
+		}
+		if !isDir {
+			continue
+		}
 		skillPath := filepath.Join(skillDir, "SKILL.md")
 		data, err := os.ReadFile(skillPath)
 		if err != nil {
