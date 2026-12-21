@@ -270,10 +270,10 @@ func (m *Manager) StartWithOptions(opts StartOptions) (Info, error) {
 		readyPort:    opts.ReadyPort,
 		readyTimeout: opts.ReadyTimeout,
 		logs:         newLogBuffer(MaxLogBytes),
-		startedAt: time.Now(),
-		ready:     readyRE == nil && opts.ReadyPort == 0,
-		done:      make(chan struct{}),
-		onChange:  m.saveState,
+		startedAt:    time.Now(),
+		ready:        readyRE == nil && opts.ReadyPort == 0,
+		done:         make(chan struct{}),
+		onChange:     m.saveState,
 	}
 	cmd := exec.Command(opts.Argv[0], opts.Argv[1:]...)
 	cmd.Dir = dir

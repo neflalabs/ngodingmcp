@@ -18,11 +18,11 @@ type Process struct {
 	readyPort    int
 	readyTimeout time.Duration
 	cmd          *exec.Cmd
-	tree      *processTree
-	logs      *logBuffer
-	startedAt time.Time
-	done      chan struct{}
-	onChange  func()
+	tree         *processTree
+	logs         *logBuffer
+	startedAt    time.Time
+	done         chan struct{}
+	onChange     func()
 
 	mu       sync.Mutex
 	pid      int
