@@ -208,6 +208,8 @@ func getStaticMeta() staticAssetMeta {
 		etags := make(map[string]string, len(names))
 		rawAssets := make(map[string][]byte)
 		var cssBundle bytes.Buffer
+		var hljsCore []byte
+		var hljsLangs [][]byte
 		overall := sha256.New()
 		for _, name := range names {
 			data, err := fs.ReadFile(sub, name)
@@ -216,12 +218,19 @@ func getStaticMeta() staticAssetMeta {
 			}
 			sum := sha256.Sum256(data)
 			etags[name] = `"` + hex.EncodeToString(sum[:8]) + `"`
-			if strings.HasPrefix(name, "css/") && strings.HasSuffix(name, ".css") {
+			switch {
+			case strings.HasPrefix(name, "css/") && strings.HasSuffix(name, ".css"):
 				if cssBundle.Len() > 0 {
 					cssBundle.WriteByte('\n')
 				}
 				cssBundle.Write(data)
-			} else if strings.HasSuffix(name, ".js") || strings.HasSuffix(name, ".css") {
+			case name == "vendor/hljs/highlight.min.js":
+				hljsCore = data
+				rawAssets[name] = data
+			case strings.HasPrefix(name, "vendor/hljs/languages/") && strings.HasSuffix(name, ".js"):
+				hljsLangs = append(hljsLangs, data)
+				rawAssets[name] = data
+			case strings.HasSuffix(name, ".js") || strings.HasSuffix(name, ".css"):
 				rawAssets[name] = data
 			}
 			_, _ = overall.Write([]byte(name))
@@ -234,13 +243,27 @@ func getStaticMeta() staticAssetMeta {
 			etags["style.css"] = `"` + hex.EncodeToString(sum[:8]) + `"`
 			rawAssets["style.css"] = bundled
 		}
+		if len(hljsCore) > 0 {
+			var hljsBundle bytes.Buffer
+			hljsBundle.Write(hljsCore)
+			for _, lang := range hljsLangs {
+				hljsBundle.WriteString(";\n")
+				hljsBundle.Write(lang)
+			}
+			bundled := hljsBundle.Bytes()
+			sum := sha256.Sum256(bundled)
+			etags["hljs.bundle.js"] = `"` + hex.EncodeToString(sum[:8]) + `"`
+			rawAssets["hljs.bundle.js"] = bundled
+		}
 		version := hex.EncodeToString(overall.Sum(nil)[:4])
 		assets := make(map[string]cachedAsset, len(rawAssets))
 		for name, data := range rawAssets {
 			body := data
 			ct := "text/css; charset=utf-8"
 			if strings.HasSuffix(name, ".js") {
-				body = versionImports(data, version)
+				if name != "hljs.bundle.js" && !strings.HasPrefix(name, "vendor/") {
+					body = versionImports(data, version)
+				}
 				ct = "text/javascript; charset=utf-8"
 			}
 			sum := sha256.Sum256(body)
