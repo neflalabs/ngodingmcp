@@ -248,13 +248,9 @@ func activityTargetFromMap(args map[string]any) string {
 	return mayamcpapi.SanitizeTarget(target)
 }
 
-// activityArgsSummary extracts a small map of strictly non-sensitive
+// activityArgsSummaryFromMap extracts a small map of strictly non-sensitive
 // arguments so the Logs view can show what a tool call was doing (e.g. line
 // range, glob filter, branch) without leaking file contents or secrets.
-func activityArgsSummary(raw json.RawMessage) map[string]any {
-	return activityArgsSummaryFromMap(parseActivityArgs(raw))
-}
-
 func activityArgsSummaryFromMap(args map[string]any) map[string]any {
 	if len(args) == 0 {
 		return nil
