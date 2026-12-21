@@ -67,27 +67,6 @@ func TestSkillTools(t *testing.T) {
 		t.Fatalf("missing skill = %q (error %v)", out, isErr)
 	}
 
-	// Verify skills_list and skills_read wrappers around internal/skills.
-	out, isErr = callSkillTool(t, s, "skills_list", map[string]any{})
-	if isErr || !strings.Contains(out, "go-review: Review Go") {
-		t.Fatalf("skills_list = %q (error %v)", out, isErr)
-	}
-
-	out, isErr = callSkillTool(t, s, "skills_read", map[string]any{"name": "go-review"})
-	if isErr || !strings.Contains(out, "Check tests.") || strings.Contains(out, "description:") {
-		t.Fatalf("skills_read = %q (error %v)", out, isErr)
-	}
-
-	out, isErr = callSkillTool(t, s, "skills_read", map[string]any{"name": "go-review", "path": "notes.md"})
-	if isErr || !strings.Contains(out, "note content") {
-		t.Fatalf("skills_read path = %q (error %v)", out, isErr)
-	}
-
-	out, isErr = callSkillTool(t, s, "skills_read", map[string]any{"name": "go-review", "path": "../../config.json"})
-	if !isErr || strings.Contains(out, tmpConfig) {
-		t.Fatalf("skills_read traversal not rejected: %q (error %v)", out, isErr)
-	}
-
 	// Verify write_skill and delete_skill.
 	out, isErr = callSkillTool(t, s, "write_skill", map[string]any{
 		"name":    "new-skill",

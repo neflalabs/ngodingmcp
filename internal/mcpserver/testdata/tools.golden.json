@@ -1637,43 +1637,6 @@
     "name": "session_info"
   },
   {
-    "annotations": {
-      "idempotentHint": false,
-      "readOnlyHint": true
-    },
-    "description": "Alias of list_skills: list user skills from ~/.config/ngodingmcp/skills.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "type": "object"
-    },
-    "name": "skills_list"
-  },
-  {
-    "annotations": {
-      "idempotentHint": false,
-      "readOnlyHint": true
-    },
-    "description": "Alias of read_skill: read SKILL.md or a supporting file inside a skill.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "name": {
-          "description": "skill directory name from list_skills",
-          "type": "string"
-        },
-        "path": {
-          "description": "supporting file inside the skill; omit for SKILL.md",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "type": "object"
-    },
-    "name": "skills_read"
-  },
-  {
     "description": "Start an allowlisted command (no shell) as a background process that outlives the call; read it with process_logs, end it with stop_process. Allowed prefixes: go test, go vet. Exact commands (no extra args): bun run dev. ",
     "inputSchema": {
       "additionalProperties": false,

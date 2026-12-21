@@ -25,6 +25,7 @@ type cachedFile struct {
 type workspaceIndex struct {
 	mu    sync.Mutex
 	cache map[string]cachedFile
+	snap  *indexSnapshot
 }
 
 type indexSnapshot struct {
@@ -34,6 +35,7 @@ type indexSnapshot struct {
 func (w *Workspace) clearIndex() {
 	w.idx.mu.Lock()
 	w.idx.cache = nil
+	w.idx.snap = nil
 	w.idx.mu.Unlock()
 }
 
@@ -174,6 +176,11 @@ func (w *Workspace) getIndex() (*indexSnapshot, error) {
 		}
 	}
 
+	if len(toLoad) == 0 && w.idx.snap != nil && len(rawFiles) == len(old) && len(w.idx.snap.files) == len(old) {
+		return w.idx.snap, nil
+	}
 	w.idx.cache = next
-	return &indexSnapshot{files: files}, nil
+	snap := &indexSnapshot{files: files}
+	w.idx.snap = snap
+	return snap, nil
 }

@@ -18,8 +18,7 @@ func toolScope(toolName string) auth.Scope {
 		"list_history", "outline", "read_symbol", "search_text",
 		"list_workspaces", "session_info", "workspace_stats", "validate_syntax",
 		"count_tokens", "list_processes", "process_logs", "port_check",
-		"process_find", "list_skills", "read_skill", "skills_list",
-		"skills_read", "git_status", "git_diff", "git_log",
+		"process_find", "list_skills", "read_skill", "git_status", "git_diff", "git_log",
 		"git_github_runs", "git_github_run_view":
 		return auth.ScopeRead
 	// Write / mutation tools

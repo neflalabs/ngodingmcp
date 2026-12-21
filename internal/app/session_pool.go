@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"ngodingmcp/internal/mcpserver"
@@ -44,7 +45,7 @@ type sessionState struct {
 	name     string
 	label    string
 	explicit bool
-	lastSeen time.Time
+	lastSeen atomic.Int64 // UnixNano
 }
 
 type persistedSession struct {
@@ -99,13 +100,14 @@ func (r *sessionRegistry) load() error {
 		if id == "" || s.Root == "" {
 			continue
 		}
-		r.sessions[id] = &sessionState{
+		st := &sessionState{
 			root:     s.Root,
 			name:     s.Name,
 			label:    s.Label,
 			explicit: s.Explicit,
-			lastSeen: s.LastSeen,
 		}
+		st.lastSeen.Store(s.LastSeen.UnixNano())
+		r.sessions[id] = st
 	}
 	return nil
 }
@@ -123,7 +125,7 @@ func (r *sessionRegistry) saveLocked() error {
 			Name:     st.name,
 			Label:    st.label,
 			Explicit: st.explicit,
-			LastSeen: st.lastSeen,
+			LastSeen: time.Unix(0, st.lastSeen.Load()),
 		}
 	}
 	data, err := json.MarshalIndent(out, "", "  ")
@@ -191,19 +193,21 @@ func (r *sessionRegistry) get(id string) (sessionRecord, bool) {
 	if id == "" {
 		return sessionRecord{}, false
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.mu.RLock()
 	st, exists := r.sessions[id]
 	if !exists {
+		r.mu.RUnlock()
 		return sessionRecord{}, false
 	}
-	st.lastSeen = r.now()
-	return sessionRecord{
+	rec := sessionRecord{
 		Root:     st.root,
 		Name:     st.name,
 		Label:    st.label,
 		Explicit: st.explicit,
-	}, true
+	}
+	st.lastSeen.Store(r.now().UnixNano())
+	r.mu.RUnlock()
+	return rec, true
 }
 
 func (r *sessionRegistry) set(id, root, name, label string, explicit bool) {
@@ -214,13 +218,14 @@ func (r *sessionRegistry) set(id, root, name, label string, explicit bool) {
 	defer r.mu.Unlock()
 	prev, exists := r.sessions[id]
 	changed := !exists || prev.root != root || prev.name != name || prev.label != label || prev.explicit != explicit
-	r.sessions[id] = &sessionState{
+	st := &sessionState{
 		root:     root,
 		name:     name,
 		label:    label,
 		explicit: explicit,
-		lastSeen: r.now(),
 	}
+	st.lastSeen.Store(r.now().UnixNano())
+	r.sessions[id] = st
 	if changed {
 		_ = r.saveLocked()
 		r.notifyLocked()
@@ -257,11 +262,11 @@ func (r *sessionRegistry) touch(id string) {
 	if id == "" {
 		return
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	r.mu.RLock()
 	if st, exists := r.sessions[id]; exists {
-		st.lastSeen = r.now()
+		st.lastSeen.Store(r.now().UnixNano())
 	}
+	r.mu.RUnlock()
 }
 
 func (r *sessionRegistry) delete(id string) {
@@ -306,7 +311,7 @@ func (r *sessionRegistry) list() []ActiveSession {
 			Root:     st.root,
 			Name:     st.name,
 			Label:    st.label,
-			LastSeen: st.lastSeen,
+			LastSeen: time.Unix(0, st.lastSeen.Load()),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -335,7 +340,7 @@ func (r *sessionRegistry) sweepIdle(ttl time.Duration) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for id, st := range r.sessions {
-		if st.lastSeen.Before(cutoff) {
+		if time.Unix(0, st.lastSeen.Load()).Before(cutoff) {
 			delete(r.sessions, id)
 			removed++
 		}

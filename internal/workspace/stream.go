@@ -119,18 +119,15 @@ func (w *Workspace) WriteStream(rel string, r io.Reader, opts StreamOptions) (St
 		}
 	}
 	existed := false
-	if _, statErr := os.Lstat(target); statErr == nil {
+	chmod := os.FileMode(0o644)
+	if st, statErr := os.Stat(target); statErr == nil {
 		existed = true
+		chmod = st.Mode().Perm()
 	} else if !errors.Is(statErr, os.ErrNotExist) {
 		return StreamResult{}, statErr
 	}
 	oldData, _ := w.readSnapshotForHistory(target)
 	newData, _ := w.readSnapshotForHistory(tmpName)
-	// Keep the mode of an existing file; only new files get 0644.
-	chmod := os.FileMode(0o644)
-	if st, err := os.Stat(target); err == nil {
-		chmod = st.Mode().Perm()
-	}
 	if err := os.Chmod(tmpName, chmod); err != nil {
 		return StreamResult{}, err
 	}

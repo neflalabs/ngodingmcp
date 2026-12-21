@@ -1,6 +1,6 @@
 package mcpserver
 
-// Skill tools: list_skills, read_skill, write_skill, delete_skill, import_skill, skills_list, and skills_read.
+// Skill tools: list_skills, read_skill, write_skill, delete_skill, and import_skill.
 // They mirror the ngodingmcp://skills resources for clients that only surface tools.
 
 import (
@@ -14,15 +14,13 @@ import (
 	"ngodingmcp/internal/skills"
 )
 
-// addSkillTools registers list_skills, read_skill, write_skill, delete_skill, import_skill, skills_list, and skills_read.
+// addSkillTools registers list_skills, read_skill, write_skill, delete_skill, and import_skill.
 func addSkillTools(s *mcp.Server) {
 	addListSkills(s)
 	addReadSkill(s)
 	addWriteSkill(s)
 	addDeleteSkill(s)
 	addImportSkill(s)
-	addSkillsListAlias(s)
-	addSkillsReadAlias(s)
 }
 
 func skillsRoot() (string, error) {
@@ -69,17 +67,6 @@ func addListSkills(s *mcp.Server) {
 	})
 }
 
-func addSkillsListAlias(s *mcp.Server) {
-	addTextTool(s, &mcp.Tool{
-		Name:        "skills_list",
-		Description: "Alias of list_skills: list user skills from ~/.config/ngodingmcp/skills.",
-		Annotations: readOnly(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, _ listSkillsArgs) (*mcp.CallToolResult, any, error) {
-		res, err := runListSkills()
-		return res, nil, err
-	})
-}
-
 type readSkillArgs struct {
 	Name string `json:"name" jsonschema:"skill directory name from list_skills"`
 	Path string `json:"path,omitempty" jsonschema:"supporting file inside the skill; omit for SKILL.md"`
@@ -108,17 +95,6 @@ func addReadSkill(s *mcp.Server) {
 	addTextTool(s, &mcp.Tool{
 		Name:        "read_skill",
 		Description: "Read a skill's SKILL.md instructions, or a supporting file with path.",
-		Annotations: readOnly(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in readSkillArgs) (*mcp.CallToolResult, any, error) {
-		res, err := runReadSkill(in)
-		return res, nil, err
-	})
-}
-
-func addSkillsReadAlias(s *mcp.Server) {
-	addTextTool(s, &mcp.Tool{
-		Name:        "skills_read",
-		Description: "Alias of read_skill: read SKILL.md or a supporting file inside a skill.",
 		Annotations: readOnly(),
 	}, func(_ context.Context, _ *mcp.CallToolRequest, in readSkillArgs) (*mcp.CallToolResult, any, error) {
 		res, err := runReadSkill(in)
