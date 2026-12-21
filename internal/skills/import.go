@@ -272,16 +272,6 @@ func ExtractSkillsFromZip(root string, archive []byte, repoName, subpath, nameOv
 		return nil, fmt.Errorf("multiple skills found (%s); specify path when using name override", strings.Join(selected, ", "))
 	}
 
-	type preparedFile struct {
-		rel  string
-		data []byte
-	}
-	type preparedSkill struct {
-		name  string
-		files []preparedFile
-		bytes int64
-	}
-
 	// Check for duplicate skill names before extracting anything, and stage
 	// directly to disk under root so large archives don't double-buffer in RAM.
 	type plannedSkill struct {
