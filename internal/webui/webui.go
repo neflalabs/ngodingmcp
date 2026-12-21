@@ -287,7 +287,11 @@ func (u *UI) PWAAsset(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if tag, ok := meta.etags[spec.file]; ok {
+	if spec.file == "sw.js" {
+		data = bytes.Replace(data, []byte("ngodingmcp-static-v1"), []byte("ngodingmcp-static-"+meta.version), 1)
+		sum := sha256.Sum256(data)
+		w.Header().Set("ETag", `"`+hex.EncodeToString(sum[:8])+`"`)
+	} else if tag, ok := meta.etags[spec.file]; ok {
 		w.Header().Set("ETag", tag)
 	}
 	w.Header().Set("Content-Type", spec.contentType)

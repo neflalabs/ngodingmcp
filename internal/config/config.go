@@ -170,6 +170,11 @@ func Save(c Config) error {
 		cleanup()
 		return errors.New("write config: " + err.Error())
 	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return errors.New("write config: " + err.Error())
+	}
 	if err := tmp.Close(); err != nil {
 		cleanup()
 		return errors.New("write config: " + err.Error())

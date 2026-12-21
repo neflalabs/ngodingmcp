@@ -370,6 +370,22 @@ func checkTierFlags(t Tier, argv []string) error {
 				}
 			}
 		}
+		if cmd == "docker" && len(argv) > 2 && argv[1] == "compose" && argv[2] == "config" {
+			for _, tok := range argv[3:] {
+				if tok == "-o" || tok == "--output" || strings.HasPrefix(tok, "-o=") || strings.HasPrefix(tok, "--output=") ||
+					(strings.HasPrefix(tok, "-o") && len(tok) > 2) {
+					return fmt.Errorf("%w: blocked: %q writes output to disk and requires tier %q (active: %q)", ErrNotAllowed, FormatArgv(argv), TierBuild, t)
+				}
+			}
+		}
+	}
+	if (t == TierRead || t == TierBuild) && cmd == "git" && len(argv) > 1 && argv[1] == "branch" {
+		for _, tok := range argv[2:] {
+			if tok == "-D" || tok == "--delete" || tok == "-d" ||
+				(strings.HasPrefix(tok, "-") && !strings.HasPrefix(tok, "--") && strings.ContainsAny(tok[1:], "Dd")) {
+				return fmt.Errorf("%w: blocked: %q requires tier %q (active: %q)", ErrNotAllowed, FormatArgv(argv), TierOps, t)
+			}
+		}
 	}
 	if (t == TierRead || t == TierBuild) && cmd == "node" {
 		for _, tok := range argv[1:] {

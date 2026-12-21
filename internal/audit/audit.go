@@ -43,6 +43,9 @@ func New(path string) *Logger {
 	return &Logger{path: path}
 }
 
+// maxAuditBytes rotates audit.jsonl to audit.jsonl.1 once it reaches 10 MiB.
+const maxAuditBytes int64 = 10 << 20
+
 // Record appends e as a single JSON line.
 func (l *Logger) Record(e Entry) error {
 	if l == nil || l.path == "" {
@@ -61,6 +64,9 @@ func (l *Logger) Record(e Entry) error {
 	defer l.mu.Unlock()
 	if err := os.MkdirAll(filepath.Dir(l.path), 0o700); err != nil {
 		return err
+	}
+	if info, err := os.Stat(l.path); err == nil && info.Size() >= maxAuditBytes {
+		_ = os.Rename(l.path, l.path+".1")
 	}
 	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {

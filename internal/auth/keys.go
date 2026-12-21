@@ -33,9 +33,11 @@ type APIKey struct {
 
 // KeyStore manages API keys persisted as 0600 JSON.
 type KeyStore struct {
-	mu   sync.RWMutex
-	path string
-	keys []APIKey
+	mu      sync.RWMutex
+	path    string
+	keys    []APIKey
+	modTime time.Time
+	size    int64
 }
 
 type keysFile struct {
@@ -64,6 +66,16 @@ func NewKeyStore(path string) (*KeyStore, error) {
 }
 
 func (ks *KeyStore) load() error {
+	info, err := os.Stat(ks.path)
+	if errors.Is(err, os.ErrNotExist) {
+		ks.keys = nil
+		ks.modTime = time.Time{}
+		ks.size = 0
+		return nil
+	}
+	if err != nil {
+		return err
+	}
 	data, err := os.ReadFile(ks.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -72,6 +84,9 @@ func (ks *KeyStore) load() error {
 		return err
 	}
 	if len(strings.TrimSpace(string(data))) == 0 {
+		ks.keys = nil
+		ks.modTime = info.ModTime()
+		ks.size = info.Size()
 		return nil
 	}
 	var kf keysFile
@@ -79,7 +94,34 @@ func (ks *KeyStore) load() error {
 		return fmt.Errorf("parse keys file: %w", err)
 	}
 	ks.keys = kf.Keys
+	ks.modTime = info.ModTime()
+	ks.size = info.Size()
 	return nil
+}
+
+// maybeReload reloads keys.json if its mtime or size changed on disk.
+func (ks *KeyStore) maybeReload() {
+	if ks.path == "" {
+		return
+	}
+	info, err := os.Stat(ks.path)
+	if err != nil {
+		return
+	}
+	ks.mu.RLock()
+	unchanged := info.ModTime().Equal(ks.modTime) && info.Size() == ks.size
+	ks.mu.RUnlock()
+	if unchanged {
+		return
+	}
+	ks.mu.Lock()
+	defer ks.mu.Unlock()
+	if info2, err := os.Stat(ks.path); err == nil {
+		if info2.ModTime().Equal(ks.modTime) && info2.Size() == ks.size {
+			return
+		}
+	}
+	_ = ks.load()
 }
 
 func (ks *KeyStore) saveLocked() error {
@@ -99,7 +141,14 @@ func (ks *KeyStore) saveLocked() error {
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, ks.path)
+	if err := os.Rename(tmp, ks.path); err != nil {
+		return err
+	}
+	if info, err := os.Stat(ks.path); err == nil {
+		ks.modTime = info.ModTime()
+		ks.size = info.Size()
+	}
+	return nil
 }
 
 func hashSecret(secret string) string {
@@ -155,6 +204,7 @@ func (ks *KeyStore) Create(name string, scopes []Scope, ttl time.Duration) (stri
 
 // List returns a snapshot of all stored API key records (hashes omitted).
 func (ks *KeyStore) List() []APIKey {
+	ks.maybeReload()
 	ks.mu.RLock()
 	defer ks.mu.RUnlock()
 	out := make([]APIKey, len(ks.keys))
@@ -199,6 +249,7 @@ func (ks *KeyStore) Authenticate(secret string) (Principal, bool) {
 	gotHash := hashSecret(secret)
 	now := time.Now().UTC()
 
+	ks.maybeReload()
 	ks.mu.RLock()
 	defer ks.mu.RUnlock()
 	for _, k := range ks.keys {

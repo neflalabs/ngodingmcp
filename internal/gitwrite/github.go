@@ -145,7 +145,9 @@ func (g *Git) gh(ctx context.Context, args ...string) (string, error) {
 		"GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "GH_PAGER=cat",
 		"NO_COLOR=1", "CLICOLOR=0", "GH_SPINNER_DISABLED=1", "BROWSER=false")
 	detach(cmd)
-	var stdout, stderr bytes.Buffer
+	var stdout, stderr cappedBuffer
+	stdout.max = maxGHOutputBytes
+	stderr.max = maxGHOutputBytes
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
@@ -172,6 +174,42 @@ func (g *Git) gh(ctx context.Context, args ...string) (string, error) {
 		return "", e
 	}
 	return g.ws.ScrubPaths(ScrubCredentials(stdout.String())), nil
+}
+
+// maxGHOutputBytes caps stdout/stderr captured from a single gh invocation so
+// a huge response cannot exhaust server memory.
+const maxGHOutputBytes = 2 << 20
+
+type cappedBuffer struct {
+	buf       bytes.Buffer
+	max       int
+	truncated bool
+}
+
+func (c *cappedBuffer) Write(p []byte) (int, error) {
+	n := len(p)
+	if c.max <= 0 {
+		return c.buf.Write(p)
+	}
+	remain := c.max - c.buf.Len()
+	if remain <= 0 {
+		c.truncated = true
+		return n, nil
+	}
+	if len(p) > remain {
+		p = p[:remain]
+		c.truncated = true
+	}
+	_, err := c.buf.Write(p)
+	return n, err
+}
+
+func (c *cappedBuffer) String() string {
+	s := c.buf.String()
+	if c.truncated {
+		return s + "\n...[output truncated]..."
+	}
+	return s
 }
 
 func ghHint(msg string) string {

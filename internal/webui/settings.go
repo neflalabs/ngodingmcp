@@ -53,6 +53,18 @@ type settingsResponse struct {
 	RestartRequired bool                 `json:"restartRequired"`
 }
 
+// maskedTokenPlaceholder is returned by GET /api/settings instead of plaintext
+// tokens. When sent back unchanged via PUT /api/settings, the existing secret
+// on disk is preserved.
+const maskedTokenPlaceholder = "••••••••"
+
+func maskToken(tok string) string {
+	if tok == "" {
+		return ""
+	}
+	return maskedTokenPlaceholder
+}
+
 func (u *UI) settingsResponse(c config.Config) settingsResponse {
 	oauthEnabled := true
 	if c.OAuth != nil {
@@ -66,9 +78,9 @@ func (u *UI) settingsResponse(c config.Config) settingsResponse {
 	if disabled == nil {
 		disabled = []string{}
 	}
-	clientTokens := c.ClientTokens
-	if clientTokens == nil {
-		clientTokens = []config.ClientToken{}
+	clientTokens := make([]config.ClientToken, len(c.ClientTokens))
+	for i, ct := range c.ClientTokens {
+		clientTokens[i] = config.ClientToken{Label: ct.Label, Token: maskToken(ct.Token)}
 	}
 	runTier := strings.TrimSpace(c.Run.Tier)
 	if runTier == "" {
@@ -87,7 +99,7 @@ func (u *UI) settingsResponse(c config.Config) settingsResponse {
 		OAuth:           oauthEnabled,
 		TrustedProxies:  proxies,
 		Addr:            c.Addr,
-		Token:           c.Token,
+		Token:           maskToken(c.Token),
 		ClientTokens:    clientTokens,
 		RunEnabled:      c.Run.Enabled,
 		RunTier:         runTier,
@@ -152,18 +164,28 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Token != nil {
 		v := strings.TrimSpace(*in.Token)
-		// The Web UI sends every field, including an unchanged token from an
-		// older config. Grandfather that value so unrelated settings can be
-		// saved; only a newly entered token must meet the length rule.
-		if v != config.Load().Token {
-			if err := validateToken(v); err != nil {
-				writeErr(w, err)
-				return
+		if v == maskedTokenPlaceholder {
+			// Keep the existing token on disk when the UI sends back the mask.
+			in.Token = nil
+		} else {
+			// The Web UI sends every field, including an unchanged token from an
+			// older config. Grandfather that value so unrelated settings can be
+			// saved; only a newly entered token must meet the length rule.
+			if v != config.Load().Token {
+				if err := validateToken(v); err != nil {
+					writeErr(w, err)
+					return
+				}
 			}
+			in.Token = &v
 		}
-		in.Token = &v
 	}
 	if in.ClientTokens != nil {
+		current := config.Load().ClientTokens
+		existingByLabel := make(map[string]string, len(current))
+		for _, ct := range current {
+			existingByLabel[strings.ToLower(strings.TrimSpace(ct.Label))] = ct.Token
+		}
 		norm := make([]config.ClientToken, 0, len(*in.ClientTokens))
 		seenLabels := make(map[string]bool, len(*in.ClientTokens))
 		seenTokens := make(map[string]bool, len(*in.ClientTokens))
@@ -182,9 +204,21 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, errStr("client token must not be empty"))
 				return
 			}
-			if err := validateToken(tok); err != nil {
-				writeErr(w, err)
-				return
+			preserved := false
+			if tok == maskedTokenPlaceholder {
+				existing, ok := existingByLabel[strings.ToLower(label)]
+				if !ok || existing == "" {
+					writeErr(w, errStr("cannot keep masked token for unknown client label: "+label))
+					return
+				}
+				tok = existing
+				preserved = true
+			}
+			if !preserved {
+				if err := validateToken(tok); err != nil {
+					writeErr(w, err)
+					return
+				}
 			}
 			if seenLabels[strings.ToLower(label)] {
 				writeErr(w, errStr("duplicate client token label: "+label))

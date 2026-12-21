@@ -83,8 +83,8 @@ func TestSettingsRoundTrip(t *testing.T) {
 	if out.OAuth {
 		t.Fatal("oauth should be false")
 	}
-	if out.Addr != "0.0.0.0:9000" || out.Token != "test-token-for-settings-roundtrip-0123456789" {
-		t.Fatalf("addr/token = %q/%q", out.Addr, out.Token)
+	if out.Addr != "0.0.0.0:9000" || out.Token != maskedTokenPlaceholder {
+		t.Fatalf("addr/token = %q/%q (want masked token)", out.Addr, out.Token)
 	}
 	if !out.RunEnabled || !out.AllowSensitive || !out.AllowDownload {
 		t.Fatalf("runEnabled/sensitive/download = %v/%v/%v", out.RunEnabled, out.AllowSensitive, out.AllowDownload)
