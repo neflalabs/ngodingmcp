@@ -8,6 +8,10 @@ import (
 	"time"
 )
 
+// maxIndexCacheBytes caps total file bytes retained in workspaceIndex.cache
+// across rebuilds so huge workspaces cannot pin unbounded RAM.
+const maxIndexCacheBytes int64 = 64 << 20
+
 type cachedFile struct {
 	rel     string
 	full    string
@@ -100,6 +104,7 @@ func (w *Workspace) getIndex() (*indexSnapshot, error) {
 	slots := make([]cachedFile, len(rawFiles))
 	haveSlot := make([]bool, len(rawFiles))
 	next := make(map[string]cachedFile, len(rawFiles))
+	var cachedBytes int64
 	var toLoad []string
 	var toLoadSlots []int
 	for i, rf := range rawFiles {
@@ -117,7 +122,10 @@ func (w *Workspace) getIndex() (*indexSnapshot, error) {
 		if cf, ok := old[rf.path]; ok && cf.size == fi.Size() && cf.modTime.Equal(fi.ModTime()) {
 			slots[i] = cf
 			haveSlot[i] = true
-			next[cf.full] = cf
+			if cachedBytes+cf.size <= maxIndexCacheBytes {
+				next[cf.full] = cf
+				cachedBytes += cf.size
+			}
 			continue
 		}
 		toLoad = append(toLoad, rf.path)
@@ -152,7 +160,10 @@ func (w *Workspace) getIndex() (*indexSnapshot, error) {
 				cf := r.cf
 				slots[toLoadSlots[j]] = cf
 				haveSlot[toLoadSlots[j]] = true
-				next[cf.full] = cf
+				if cachedBytes+cf.size <= maxIndexCacheBytes {
+					next[cf.full] = cf
+					cachedBytes += cf.size
+				}
 			}
 		}
 	}

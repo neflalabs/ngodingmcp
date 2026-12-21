@@ -38,18 +38,20 @@ func Update(fn func(*Config)) error {
 	if err != nil {
 		return err
 	}
-	var c Config
-	data, err := os.ReadFile(p)
-	switch {
-	case err == nil:
-		if err := json.Unmarshal(data, &c); err != nil {
-			return errors.New("config file is not valid JSON; fix or remove it first")
+	return withFileLock(p, func() error {
+		var c Config
+		data, err := os.ReadFile(p)
+		switch {
+		case err == nil:
+			if err := json.Unmarshal(data, &c); err != nil {
+				return errors.New("config file is not valid JSON; fix or remove it first")
+			}
+		case errors.Is(err, os.ErrNotExist):
+			// Start from an empty config.
+		default:
+			return errors.New("read config: " + err.Error())
 		}
-	case errors.Is(err, os.ErrNotExist):
-		// Start from an empty config.
-	default:
-		return errors.New("read config: " + err.Error())
-	}
-	fn(&c)
-	return Save(c)
+		fn(&c)
+		return Save(c)
+	})
 }

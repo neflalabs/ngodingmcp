@@ -8,17 +8,18 @@ import (
 )
 
 type persistedProcess struct {
-	Name      string            `json:"name"`
-	Argv      []string          `json:"argv"`
-	Dir       string            `json:"dir,omitempty"`
-	Env       map[string]string `json:"env,omitempty"`
-	PID       int               `json:"pid"`
-	StartedAt time.Time         `json:"startedAt"`
-	EndedAt   time.Time         `json:"endedAt,omitempty"`
-	ExitCode  int               `json:"exitCode"`
-	Error     string            `json:"error,omitempty"`
-	Running   bool              `json:"running"`
-	Ready     bool              `json:"ready"`
+	Name       string            `json:"name"`
+	Argv       []string          `json:"argv"`
+	Dir        string            `json:"dir,omitempty"`
+	Env        map[string]string `json:"env,omitempty"`
+	PID        int               `json:"pid"`
+	StartTicks uint64            `json:"startTicks,omitempty"`
+	StartedAt  time.Time         `json:"startedAt"`
+	EndedAt    time.Time         `json:"endedAt,omitempty"`
+	ExitCode   int               `json:"exitCode"`
+	Error      string            `json:"error,omitempty"`
+	Running    bool              `json:"running"`
+	Ready      bool              `json:"ready"`
 }
 
 func (m *Manager) saveState() {
@@ -39,18 +40,23 @@ func (m *Manager) saveState() {
 	items := make([]persistedProcess, 0, len(procs))
 	for _, p := range procs {
 		info := p.info()
+		var startTicks uint64
+		if info.Running && info.PID > 0 {
+			startTicks, _ = pidStartTicks(info.PID)
+		}
 		items = append(items, persistedProcess{
-			Name:      info.Name,
-			Argv:      info.Argv,
-			Dir:       info.Dir,
-			Env:       cloneEnv(p.env),
-			PID:       info.PID,
-			StartedAt: info.StartedAt,
-			EndedAt:   info.EndedAt,
-			ExitCode:  info.ExitCode,
-			Error:     info.Error,
-			Running:   info.Running,
-			Ready:     info.Ready,
+			Name:       info.Name,
+			Argv:       info.Argv,
+			Dir:        info.Dir,
+			Env:        cloneEnv(p.env),
+			PID:        info.PID,
+			StartTicks: startTicks,
+			StartedAt:  info.StartedAt,
+			EndedAt:    info.EndedAt,
+			ExitCode:   info.ExitCode,
+			Error:      info.Error,
+			Running:    info.Running,
+			Ready:      info.Ready,
 		})
 	}
 
@@ -105,6 +111,12 @@ func (m *Manager) loadState() {
 			continue
 		}
 		alive := it.Running && pidAlive(it.PID)
+		if alive && it.StartTicks > 0 {
+			if cur, ok := pidStartTicks(it.PID); ok && cur != it.StartTicks {
+				// PID was recycled by the OS for a different process.
+				alive = false
+			}
+		}
 		endedAt := it.EndedAt
 		if !alive && endedAt.IsZero() {
 			endedAt = now
