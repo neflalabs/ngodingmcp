@@ -19,6 +19,24 @@
 </head>
 <body class="login-body">
   <canvas class="login-bg-canvas" id="loginBgCanvas" aria-hidden="true"></canvas>
+  <div class="login-providers" id="loginProviders" aria-hidden="true">
+    <div class="login-provider-node" data-provider="claude" data-corner="tl" title="Claude Code">
+      <img src="/static/providers/clawd.svg" alt="" width="28" height="28">
+      <span>Claude</span>
+    </div>
+    <div class="login-provider-node" data-provider="gemini" data-corner="tr" title="Gemini">
+      <img src="/static/providers/gemini.svg" alt="" width="28" height="28">
+      <span>Gemini</span>
+    </div>
+    <div class="login-provider-node" data-provider="openai" data-corner="bl" title="OpenAI">
+      <img class="is-mono" src="/static/providers/openai.svg" alt="" width="28" height="28">
+      <span>OpenAI</span>
+    </div>
+    <div class="login-provider-node" data-provider="sesame" data-corner="br" title="Sesame AI">
+      <img class="is-mono" src="/static/providers/sesameai.svg" alt="" width="28" height="28">
+      <span>Sesame</span>
+    </div>
+  </div>
   <form class="login-card" id="loginForm" method="post" action="/login">
     <div class="login-head">
       <div class="brand">Ngoding<span>MCP</span></div>

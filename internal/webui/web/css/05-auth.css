@@ -19,10 +19,88 @@
   pointer-events: none;
   z-index: 0;
 }
+.login-providers {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+.login-provider-node {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 108px;
+  height: 108px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.04);
+  transform: translate(-50%, -50%);
+  user-select: none;
+}
+.login-provider-node::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 18px;
+  border: 1px dashed var(--border);
+  opacity: 0.45;
+}
+.login-provider-node img {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  display: block;
+}
+.login-provider-node img.is-mono {
+  filter: invert(1);
+  opacity: 0.92;
+}
+:root[data-theme="light"] .login-provider-node img.is-mono {
+  filter: none;
+  opacity: 0.88;
+}
+.login-provider-node span {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  line-height: 1;
+}
+.login-provider-node[data-corner="tl"] { left: 20%; top: 24%; }
+.login-provider-node[data-corner="tr"] { left: 80%; top: 24%; }
+.login-provider-node[data-corner="bl"] { left: 20%; top: 76%; }
+.login-provider-node[data-corner="br"] { left: 80%; top: 76%; }
+@media (max-width: 720px) {
+  .login-provider-node {
+    width: 92px;
+    height: 92px;
+    gap: 6px;
+    border-radius: 12px;
+  }
+  .login-provider-node::after {
+    inset: -4px;
+    border-radius: 15px;
+  }
+  .login-provider-node img {
+    width: 36px;
+    height: 36px;
+  }
+  .login-provider-node span {
+    font-size: 11px;
+  }
+  .login-provider-node[data-corner="tl"] { left: 26%; top: 17%; }
+  .login-provider-node[data-corner="tr"] { left: 74%; top: 17%; }
+  .login-provider-node[data-corner="bl"] { left: 26%; top: 83%; }
+  .login-provider-node[data-corner="br"] { left: 74%; top: 83%; }
+}
 .consent-card { width: min(440px, calc(100vw - 40px)); }
 .login-card {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   width: min(360px, calc(100vw - 40px));
   display: flex;
   flex-direction: column;
@@ -148,3 +226,98 @@ button.busy { cursor: progress; }
 .consent-note { margin: 0; font-size: 11px; color: var(--muted); line-height: 1.5; }
 .consent-actions { display: flex; gap: 8px; }
 .consent-actions button { flex: 1; padding: 10px; }
+
+/* CRT TV-off logout animation (Klasik, 620ms) */
+body.is-logging-out {
+  background: #0e1014;
+  overflow: hidden;
+  pointer-events: none;
+}
+body.is-logging-out > header.topbar,
+body.is-logging-out > main.layout {
+  transform-origin: center center;
+  will-change: transform, opacity, filter;
+  animation: crtLogoutScreen 620ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.crt-logout-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  background: rgba(14, 16, 20, 0);
+  animation: crtLogoutBackdrop 620ms ease-out forwards;
+}
+.crt-logout-flash {
+  position: absolute;
+  inset: 0;
+  background: rgba(235, 246, 255, 0.92);
+  opacity: 0;
+  animation: crtLogoutFlash 620ms ease-out forwards;
+}
+.crt-logout-beam {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 96vw;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(235, 248, 255, 0.98);
+  box-shadow: 0 0 22px 5px rgba(157, 210, 255, 0.85);
+  transform: translate(-50%, -50%) scaleX(0) scaleY(1);
+  opacity: 0;
+  animation: crtLogoutBeam 620ms ease-in-out forwards;
+}
+.crt-logout-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: rgba(240, 250, 255, 1);
+  box-shadow: 0 0 26px 10px rgba(157, 210, 255, 0.9);
+  transform: translate(-50%, -50%) scale(0);
+  opacity: 0;
+  animation: crtLogoutDot 620ms ease-out forwards;
+}
+@keyframes crtLogoutScreen {
+  0% { transform: scale(1, 1); opacity: 1; filter: brightness(1); }
+  14% { transform: scale(1.01, 0.92); opacity: 1; filter: brightness(1.68); }
+  48% { transform: scale(1.04, 0.012); opacity: 0.95; filter: brightness(2.12); }
+  76% { transform: scale(0.02, 0.012); opacity: 0.85; filter: brightness(2); }
+  100% { transform: scale(0, 0); opacity: 0; filter: brightness(0); }
+}
+@keyframes crtLogoutBackdrop {
+  0% { background: rgba(14, 16, 20, 0); }
+  38% { background: rgba(14, 16, 20, 0.82); }
+  100% { background: rgba(14, 16, 20, 1); }
+}
+@keyframes crtLogoutFlash {
+  0% { opacity: 0; }
+  12% { opacity: 0.49; }
+  38% { opacity: 0.19; }
+  60%, 100% { opacity: 0; }
+}
+@keyframes crtLogoutBeam {
+  0%, 18% { opacity: 0; transform: translate(-50%, -50%) scaleX(0.98) scaleY(1); }
+  36% { opacity: 0.84; transform: translate(-50%, -50%) scaleX(1.02) scaleY(1.2); }
+  52% { opacity: 0.86; transform: translate(-50%, -50%) scaleX(0.96) scaleY(0.8); }
+  74% { opacity: 0.66; transform: translate(-50%, -50%) scaleX(0.03) scaleY(0.8); }
+  84%, 100% { opacity: 0; transform: translate(-50%, -50%) scaleX(0) scaleY(0.4); }
+}
+@keyframes crtLogoutDot {
+  0%, 62% { opacity: 0; transform: translate(-50%, -50%) scale(0.2); }
+  75% { opacity: 0.85; transform: translate(-50%, -50%) scale(1.2); }
+  88% { opacity: 0.55; transform: translate(-50%, -50%) scale(0.65); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.is-logging-out > header.topbar,
+  body.is-logging-out > main.layout,
+  .crt-logout-overlay,
+  .crt-logout-flash,
+  .crt-logout-beam,
+  .crt-logout-dot {
+    animation: none;
+  }
+}

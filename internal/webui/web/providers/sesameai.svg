@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" role="img" aria-label="Sesame AI">
+  <title>Sesame AI Logo</title>
+  <path fill="#000000" fill-rule="evenodd" d="M 100 20 A 80 80 0 1 0 100 180 A 80 80 0 1 0 100 20 Z M 100 26 C 117 26, 121 55, 133 67 C 145 79, 174 83, 174 100 C 174 117, 145 121, 133 133 C 121 145, 117 174, 100 174 C 83 174, 79 145, 67 133 C 55 121, 26 117, 26 100 C 26 83, 55 79, 67 67 C 79 55, 83 26, 100 26 Z" />
+</svg>
