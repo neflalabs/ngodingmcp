@@ -10,11 +10,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func callSkillTool(t *testing.T, s *mcp.ClientSession, name string, args map[string]any) (string, bool) {
+func callSkillTool(t *testing.T, s *mcp.ClientSession, args map[string]any) (string, bool) {
 	t.Helper()
-	res, err := s.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
+	res, err := s.CallTool(context.Background(), &mcp.CallToolParams{Name: "skill", Arguments: args})
 	if err != nil {
-		t.Fatalf("CallTool %s: %v", name, err)
+		t.Fatalf("CallTool skill: %v", err)
 	}
 	var b strings.Builder
 	for _, c := range res.Content {
@@ -42,70 +42,72 @@ func TestSkillTools(t *testing.T) {
 
 	s, _ := newExtraSession(t)
 
-	out, isErr := callSkillTool(t, s, "list_skills", map[string]any{})
+	out, isErr := callSkillTool(t, s, map[string]any{"action": "list"})
 	if isErr || !strings.Contains(out, "go-review: Review Go") {
-		t.Fatalf("list_skills = %q (error %v)", out, isErr)
+		t.Fatalf("skill list = %q (error %v)", out, isErr)
 	}
 
-	out, isErr = callSkillTool(t, s, "read_skill", map[string]any{"name": "go-review"})
+	out, isErr = callSkillTool(t, s, map[string]any{"action": "read", "name": "go-review"})
 	if isErr || !strings.Contains(out, "Check tests.") || strings.Contains(out, "description:") {
-		t.Fatalf("read_skill = %q (error %v)", out, isErr)
+		t.Fatalf("skill read = %q (error %v)", out, isErr)
 	}
 
-	out, isErr = callSkillTool(t, s, "read_skill", map[string]any{"name": "go-review", "path": "notes.md"})
+	out, isErr = callSkillTool(t, s, map[string]any{"action": "read", "name": "go-review", "path": "notes.md"})
 	if isErr || !strings.Contains(out, "note content") {
-		t.Fatalf("read_skill path = %q (error %v)", out, isErr)
+		t.Fatalf("skill read path = %q (error %v)", out, isErr)
 	}
 
-	out, isErr = callSkillTool(t, s, "read_skill", map[string]any{"name": "go-review", "path": "../../config.json"})
+	out, isErr = callSkillTool(t, s, map[string]any{"action": "read", "name": "go-review", "path": "../../config.json"})
 	if !isErr || strings.Contains(out, tmpConfig) {
 		t.Fatalf("traversal not rejected: %q (error %v)", out, isErr)
 	}
 
-	out, isErr = callSkillTool(t, s, "read_skill", map[string]any{"name": "missing"})
-	if !isErr || !strings.Contains(out, "list_skills") {
+	out, isErr = callSkillTool(t, s, map[string]any{"action": "read", "name": "missing"})
+	if !isErr || !strings.Contains(out, "action=list") {
 		t.Fatalf("missing skill = %q (error %v)", out, isErr)
 	}
 
-	// Verify write_skill and delete_skill.
-	out, isErr = callSkillTool(t, s, "write_skill", map[string]any{
+	out, isErr = callSkillTool(t, s, map[string]any{
+		"action":  "write",
 		"name":    "new-skill",
 		"content": "---\nname: new-skill\ndescription: Added via tool\n---\nHello.\n",
 	})
 	if isErr || !strings.Contains(out, "wrote new-skill/SKILL.md") {
-		t.Fatalf("write_skill = %q (error %v)", out, isErr)
+		t.Fatalf("skill write = %q (error %v)", out, isErr)
 	}
 
-	out, isErr = callSkillTool(t, s, "list_skills", map[string]any{})
+	out, isErr = callSkillTool(t, s, map[string]any{"action": "list"})
 	if isErr || !strings.Contains(out, "new-skill: Added via tool") {
-		t.Fatalf("list_skills after write = %q (error %v)", out, isErr)
+		t.Fatalf("skill list after write = %q (error %v)", out, isErr)
 	}
 
-	out, isErr = callSkillTool(t, s, "write_skill", map[string]any{
+	out, isErr = callSkillTool(t, s, map[string]any{
+		"action":  "write",
 		"name":    "new-skill",
 		"path":    "notes.md",
 		"content": "extra note\n",
 	})
 	if isErr || !strings.Contains(out, "wrote new-skill/notes.md") {
-		t.Fatalf("write_skill path = %q (error %v)", out, isErr)
+		t.Fatalf("skill write path = %q (error %v)", out, isErr)
 	}
 
-	out, isErr = callSkillTool(t, s, "write_skill", map[string]any{
+	out, isErr = callSkillTool(t, s, map[string]any{
+		"action":  "write",
 		"name":    "new-skill",
 		"path":    "../escape.md",
 		"content": "nope",
 	})
 	if !isErr {
-		t.Fatalf("write_skill traversal not rejected: %q", out)
+		t.Fatalf("skill write traversal not rejected: %q", out)
 	}
 
-	out, isErr = callSkillTool(t, s, "delete_skill", map[string]any{"name": "new-skill", "path": "notes.md"})
+	out, isErr = callSkillTool(t, s, map[string]any{"action": "delete", "name": "new-skill", "path": "notes.md"})
 	if isErr || !strings.Contains(out, "deleted new-skill/notes.md") {
-		t.Fatalf("delete_skill path = %q (error %v)", out, isErr)
+		t.Fatalf("skill delete path = %q (error %v)", out, isErr)
 	}
 
-	out, isErr = callSkillTool(t, s, "delete_skill", map[string]any{"name": "new-skill"})
+	out, isErr = callSkillTool(t, s, map[string]any{"action": "delete", "name": "new-skill"})
 	if isErr || !strings.Contains(out, "deleted skill new-skill") {
-		t.Fatalf("delete_skill dir = %q (error %v)", out, isErr)
+		t.Fatalf("skill delete dir = %q (error %v)", out, isErr)
 	}
 }

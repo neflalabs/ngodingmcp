@@ -42,11 +42,8 @@ func TestDisabledModules(t *testing.T) {
 		removed []string
 	}{
 		{mcpserver.ModuleInspect, []string{"count_tokens", "validate_syntax", "workspace_stats"}},
-		{mcpserver.ModuleGitWrite, []string{"git_add", "git_commit", "git_create_branch", "git_init", "git_switch_branch", "git_unstage"}},
-		{mcpserver.ModuleGitRemote, []string{
-			"git_fetch", "git_github_create_repo", "git_github_run_rerun", "git_github_run_view",
-			"git_github_runs", "git_merge", "git_pull", "git_push", "git_remote",
-		}},
+		{mcpserver.ModuleGitWrite, []string{"git_write"}},
+		{mcpserver.ModuleGitRemote, []string{"git_remote", "github"}},
 	}
 	for _, c := range cases {
 		t.Run(string(c.module), func(t *testing.T) {

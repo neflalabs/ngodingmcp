@@ -82,26 +82,10 @@ func TestServer_CoreToolsRegisteredAndSchemas(t *testing.T) {
 		"git_status":             {isReadOnly: true, isDestructive: nil},
 		"git_diff":               {isReadOnly: true, isDestructive: nil},
 		"git_log":                {isReadOnly: true, isDestructive: nil},
-		"git_init":               {isReadOnly: false, isDestructive: boolPtr(false)},
-		"git_add":                {isReadOnly: false, isDestructive: boolPtr(false)},
-		"git_unstage":            {isReadOnly: false, isDestructive: boolPtr(false)},
-		"git_commit":             {isReadOnly: false, isDestructive: boolPtr(false)},
-		"git_create_branch":      {isReadOnly: false, isDestructive: boolPtr(false)},
-		"git_switch_branch":      {isReadOnly: false, isDestructive: boolPtr(true)},
-		"git_remote":             {isReadOnly: false, isDestructive: boolPtr(true)},
-		"git_fetch":              {isReadOnly: false, isDestructive: boolPtr(false)},
-		"git_pull":               {isReadOnly: false, isDestructive: boolPtr(false)},
-		"git_push":               {isReadOnly: false, isDestructive: boolPtr(false)},
-		"git_merge":              {isReadOnly: false, isDestructive: boolPtr(false)},
-		"git_github_create_repo": {isReadOnly: false, isDestructive: boolPtr(false)},
-		"git_github_runs":        {isReadOnly: true, isDestructive: nil},
-		"git_github_run_view":    {isReadOnly: true, isDestructive: nil},
-		"git_github_run_rerun":   {isReadOnly: false, isDestructive: boolPtr(false)},
-		"list_skills":            {isReadOnly: true, isDestructive: nil},
-		"read_skill":             {isReadOnly: true, isDestructive: nil},
-		"write_skill":            {isReadOnly: false, isDestructive: boolPtr(true)},
-		"delete_skill":           {isReadOnly: false, isDestructive: boolPtr(true)},
-		"import_skill":           {isReadOnly: false, isDestructive: boolPtr(true)},
+		"git_write":          {isReadOnly: false, isDestructive: boolPtr(true)},
+		"git_remote":         {isReadOnly: false, isDestructive: boolPtr(true)},
+		"github":             {isReadOnly: false, isDestructive: boolPtr(false)},
+		"skill":              {isReadOnly: false, isDestructive: boolPtr(true)},
 		"project_tree":           {isReadOnly: true, isDestructive: nil},
 		"list_history":           {isReadOnly: true, isDestructive: nil},
 		"undo_file":              {isReadOnly: false, isDestructive: boolPtr(true)},
@@ -531,10 +515,7 @@ func TestServer_ProcessTools(t *testing.T) {
 	for _, tool := range res.Tools {
 		tools[tool.Name] = true
 	}
-	for _, name := range []string{
-		"start_process", "list_processes", "process_logs", "stop_process",
-		"restart_process", "stop_all_processes",
-	} {
+	for _, name := range []string{"process", "sysproc"} {
 		if !tools[name] {
 			t.Errorf("tool %q missing", name)
 		}
@@ -542,25 +523,25 @@ func TestServer_ProcessTools(t *testing.T) {
 
 	helper := []string{"-test.run=TestServer_ProcessTools", "--"}
 
-	// start_process with an auto-generated name.
+	// process action=start with an auto-generated name.
 	startRes, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name:      "start_process",
-		Arguments: mustMarshal(t, map[string]any{"command": os.Args[0], "args": append(helper, "sleep")}),
+		Name:      "process",
+		Arguments: mustMarshal(t, map[string]any{"action": "start", "command": os.Args[0], "args": append(helper, "sleep")}),
 	})
 	if err != nil {
-		t.Fatalf("start_process: %v", err)
+		t.Fatalf("process start: %v", err)
 	}
 	if startRes.IsError {
-		t.Fatalf("start_process error: %s", getTextContent(startRes))
+		t.Fatalf("process start error: %s", getTextContent(startRes))
 	}
 	if !strings.Contains(getTextContent(startRes), "started proc-1") {
 		t.Errorf("unexpected start output: %s", getTextContent(startRes))
 	}
 
-	// list_processes shows it running.
-	listRes, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "list_processes", Arguments: json.RawMessage(`{}`)})
+	// process action=list shows it running.
+	listRes, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "process", Arguments: mustMarshal(t, map[string]any{"action": "list"})})
 	if err != nil {
-		t.Fatalf("list_processes: %v", err)
+		t.Fatalf("process list: %v", err)
 	}
 	listText := getTextContent(listRes)
 	if !strings.Contains(listText, "proc-1") || !strings.Contains(listText, "running") {
@@ -569,8 +550,8 @@ func TestServer_ProcessTools(t *testing.T) {
 
 	// A short-lived process; its output becomes readable.
 	startLog, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name:      "start_process",
-		Arguments: mustMarshal(t, map[string]any{"command": os.Args[0], "args": append(helper, "logs"), "name": "logger"}),
+		Name:      "process",
+		Arguments: mustMarshal(t, map[string]any{"action": "start", "command": os.Args[0], "args": append(helper, "logs"), "name": "logger"}),
 	})
 	if err != nil || startLog.IsError {
 		t.Fatalf("start logger: %v %+v", err, startLog)
@@ -579,11 +560,11 @@ func TestServer_ProcessTools(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		logRes, err := session.CallTool(ctx, &mcp.CallToolParams{
-			Name:      "process_logs",
-			Arguments: mustMarshal(t, map[string]any{"name": "logger", "tail_lines": 10}),
+			Name:      "process",
+			Arguments: mustMarshal(t, map[string]any{"action": "logs", "name": "logger", "tail_lines": 10}),
 		})
 		if err != nil || logRes.IsError {
-			t.Fatalf("process_logs: %v %+v", err, logRes)
+			t.Fatalf("process logs: %v %+v", err, logRes)
 		}
 		logs = getTextContent(logRes)
 		if strings.Contains(logs, "hello from logs") {
@@ -598,10 +579,10 @@ func TestServer_ProcessTools(t *testing.T) {
 		t.Errorf("logs missing cursor: %s", logs)
 	}
 
-	// stop_process terminates the running process.
+	// process action=stop terminates the running process.
 	stopRes, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name:      "stop_process",
-		Arguments: mustMarshal(t, map[string]any{"name": "proc-1", "timeout_seconds": 2}),
+		Name:      "process",
+		Arguments: mustMarshal(t, map[string]any{"action": "stop", "name": "proc-1", "timeout_seconds": 2}),
 	})
 	if err != nil || stopRes.IsError {
 		t.Fatalf("stop_process: %v %+v", err, stopRes)
@@ -610,25 +591,25 @@ func TestServer_ProcessTools(t *testing.T) {
 		t.Errorf("unexpected stop output: %s", getTextContent(stopRes))
 	}
 
-	// restart_process starts it again with the same argv.
+	// process action=restart starts it again with the same argv.
 	restartRes, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name:      "restart_process",
-		Arguments: mustMarshal(t, map[string]any{"name": "proc-1", "timeout_seconds": 2}),
+		Name:      "process",
+		Arguments: mustMarshal(t, map[string]any{"action": "restart", "name": "proc-1", "timeout_seconds": 2}),
 	})
 	if err != nil || restartRes.IsError {
-		t.Fatalf("restart_process: %v %+v", err, restartRes)
+		t.Fatalf("process restart: %v %+v", err, restartRes)
 	}
 	if !strings.Contains(getTextContent(restartRes), "restarted proc-1") {
 		t.Errorf("unexpected restart output: %s", getTextContent(restartRes))
 	}
 
-	// stop_all_processes cleans up everything.
+	// process action=stop_all cleans up everything.
 	allRes, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name:      "stop_all_processes",
-		Arguments: mustMarshal(t, map[string]any{"timeout_seconds": 2}),
+		Name:      "process",
+		Arguments: mustMarshal(t, map[string]any{"action": "stop_all", "timeout_seconds": 2}),
 	})
 	if err != nil || allRes.IsError {
-		t.Fatalf("stop_all_processes: %v %+v", err, allRes)
+		t.Fatalf("process stop_all: %v %+v", err, allRes)
 	}
 	if !strings.Contains(getTextContent(allRes), "0 still running") {
 		t.Errorf("unexpected stop-all output: %s", getTextContent(allRes))
@@ -636,16 +617,16 @@ func TestServer_ProcessTools(t *testing.T) {
 
 	// Unknown names and non-allowlisted commands are tool errors.
 	if r, _ := session.CallTool(ctx, &mcp.CallToolParams{
-		Name:      "process_logs",
-		Arguments: mustMarshal(t, map[string]any{"name": "missing"}),
+		Name:      "process",
+		Arguments: mustMarshal(t, map[string]any{"action": "logs", "name": "missing"}),
 	}); r == nil || !r.IsError {
-		t.Error("process_logs for unknown name should fail")
+		t.Error("process logs for unknown name should fail")
 	}
 	if r, _ := session.CallTool(ctx, &mcp.CallToolParams{
-		Name:      "start_process",
-		Arguments: mustMarshal(t, map[string]any{"command": "sh", "args": []string{"-c", "echo pwned"}}),
+		Name:      "process",
+		Arguments: mustMarshal(t, map[string]any{"action": "start", "command": "sh", "args": []string{"-c", "echo pwned"}}),
 	}); r == nil || !r.IsError {
-		t.Error("start_process for denied command should fail")
+		t.Error("process start for denied command should fail")
 	}
 }
 

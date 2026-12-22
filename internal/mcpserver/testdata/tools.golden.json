@@ -129,32 +129,6 @@
     "annotations": {
       "destructiveHint": true,
       "idempotentHint": false,
-      "readOnlyHint": false
-    },
-    "description": "Delete a user skill directory (or a single supporting file with path) from ~/.config/ngodingmcp/skills.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "name": {
-          "description": "skill directory name under ~/.config/ngodingmcp/skills",
-          "type": "string"
-        },
-        "path": {
-          "description": "supporting file to remove; omit to delete the entire skill directory",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "type": "object"
-    },
-    "name": "delete_skill"
-  },
-  {
-    "annotations": {
-      "destructiveHint": true,
-      "idempotentHint": false,
       "openWorldHint": true,
       "readOnlyHint": false
     },
@@ -295,95 +269,6 @@
   },
   {
     "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "readOnlyHint": false
-    },
-    "description": "Stage paths, or everything with all=true. Ignored files are never staged; sensitive files (.env, keys) are skipped and listed.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "all": {
-          "description": "stage every change in the workspace when paths is empty",
-          "type": "boolean"
-        },
-        "paths": {
-          "description": "paths to stage",
-          "items": {
-            "type": "string"
-          },
-          "type": [
-            "null",
-            "array"
-          ]
-        }
-      },
-      "type": "object"
-    },
-    "name": "git_add"
-  },
-  {
-    "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "readOnlyHint": false
-    },
-    "description": "Commit the staged changes. Never amends, runs hooks or signs; refuses when nothing or a sensitive file is staged.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "author_email": {
-          "description": "author email; defaults to git config user.email",
-          "type": "string"
-        },
-        "author_name": {
-          "description": "author name; defaults to git config user.name",
-          "type": "string"
-        },
-        "message": {
-          "description": "commit message: a subject line, optionally a blank line and a body",
-          "type": "string"
-        }
-      },
-      "required": [
-        "message"
-      ],
-      "type": "object"
-    },
-    "name": "git_commit"
-  },
-  {
-    "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "readOnlyHint": false
-    },
-    "description": "Create a local branch at HEAD or start, optionally switching to it; never overwrites.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "name": {
-          "description": "new branch name, e.g. feature/git-write",
-          "type": "string"
-        },
-        "start": {
-          "description": "commit or branch to start from (default HEAD)",
-          "type": "string"
-        },
-        "switch": {
-          "description": "switch to the new branch after creating it",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "type": "object"
-    },
-    "name": "git_create_branch"
-  },
-  {
-    "annotations": {
       "idempotentHint": false,
       "readOnlyHint": true
     },
@@ -418,181 +303,6 @@
   },
   {
     "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": true,
-      "readOnlyHint": false
-    },
-    "description": "Download new commits and branches from a remote into remote-tracking branches (origin/main etc.). Local branches and files are unchanged.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "prune": {
-          "description": "prune deleted remote branches",
-          "type": "boolean"
-        },
-        "remote": {
-          "description": "remote to fetch (default: the current branch's upstream remote, else origin)",
-          "type": "string"
-        }
-      },
-      "type": "object"
-    },
-    "name": "git_fetch"
-  },
-  {
-    "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": false
-    },
-    "description": "Create an empty GitHub repo with gh and add it as remote origin; private by default; nothing is pushed.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "description": {
-          "description": "one-line description",
-          "type": "string"
-        },
-        "name": {
-          "description": "repository name",
-          "type": "string"
-        },
-        "owner": {
-          "description": "org; defaults to the gh account",
-          "type": "string"
-        },
-        "remote": {
-          "description": "remote (default origin)",
-          "type": "string"
-        },
-        "skip_remote": {
-          "description": "create only; no remote",
-          "type": "boolean"
-        },
-        "visibility": {
-          "description": "private (default), public or internal",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "type": "object"
-    },
-    "name": "git_github_create_repo"
-  },
-  {
-    "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": false
-    },
-    "description": "Re-run an Actions run; failed_only only failed jobs.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "failed_only": {
-          "description": "only failed jobs",
-          "type": "boolean"
-        },
-        "run_id": {
-          "description": "run ID from git_github_runs",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "run_id"
-      ],
-      "type": "object"
-    },
-    "name": "git_github_run_rerun"
-  },
-  {
-    "annotations": {
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": true
-    },
-    "description": "Inspect an Actions run: jobs, steps, status; failed_logs adds failed step logs.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "branch": {
-          "description": "branch filter when run_id is 0",
-          "type": "string"
-        },
-        "failed_logs": {
-          "description": "include failed step logs (last 32 KiB)",
-          "type": "boolean"
-        },
-        "run_id": {
-          "description": "run ID; 0 = latest",
-          "type": "integer"
-        },
-        "workflow": {
-          "description": "workflow name when run_id is 0",
-          "type": "string"
-        }
-      },
-      "type": "object"
-    },
-    "name": "git_github_run_view"
-  },
-  {
-    "annotations": {
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": true
-    },
-    "description": "List recent GitHub Actions runs via gh.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "branch": {
-          "description": "branch filter",
-          "type": "string"
-        },
-        "limit": {
-          "description": "max runs (default 10, max 50)",
-          "type": "integer"
-        },
-        "status": {
-          "description": "status or conclusion",
-          "type": "string"
-        },
-        "workflow": {
-          "description": "workflow name, e.g. ci.yml",
-          "type": "string"
-        }
-      },
-      "type": "object"
-    },
-    "name": "git_github_runs"
-  },
-  {
-    "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "readOnlyHint": false
-    },
-    "description": "Create a git repository at the workspace root (branch main unless given).",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "branch": {
-          "description": "initial branch name (default main)",
-          "type": "string"
-        }
-      },
-      "type": "object"
-    },
-    "name": "git_init"
-  },
-  {
-    "annotations": {
       "idempotentHint": false,
       "readOnlyHint": true
     },
@@ -619,110 +329,57 @@
   },
   {
     "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "readOnlyHint": false
-    },
-    "description": "Merge a branch, origin/\u003cbranch\u003e or commit; needs a clean tree; conflicts abort and list files.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "ff_only": {
-          "description": "fast-forward only",
-          "type": "boolean"
-        },
-        "message": {
-          "description": "merge commit message",
-          "type": "string"
-        },
-        "ref": {
-          "description": "branch, origin/\u003cbranch\u003e or commit",
-          "type": "string"
-        }
-      },
-      "required": [
-        "ref"
-      ],
-      "type": "object"
-    },
-    "name": "git_merge"
-  },
-  {
-    "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": false
-    },
-    "description": "Fetch and fast-forward the current branch; diverged is refused (use git_merge).",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "branch": {
-          "description": "remote branch (default upstream, else current)",
-          "type": "string"
-        },
-        "remote": {
-          "description": "remote (default upstream, else origin)",
-          "type": "string"
-        }
-      },
-      "type": "object"
-    },
-    "name": "git_pull"
-  },
-  {
-    "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": false,
-      "openWorldHint": true,
-      "readOnlyHint": false
-    },
-    "description": "Push one local branch (default current) to a remote; never force, delete or push tags.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "branch": {
-          "description": "local branch (default current)",
-          "type": "string"
-        },
-        "remote": {
-          "description": "remote (default upstream, else origin)",
-          "type": "string"
-        },
-        "remote_branch": {
-          "description": "remote branch (default upstream, else same)",
-          "type": "string"
-        },
-        "set_upstream": {
-          "description": "set upstream (first push)",
-          "type": "boolean"
-        }
-      },
-      "type": "object"
-    },
-    "name": "git_push"
-  },
-  {
-    "annotations": {
       "destructiveHint": true,
       "idempotentHint": false,
+      "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "List, add, set_url or remove remotes; https/ssh only, no credentials.",
+    "description": "Manage remotes and sync with upstream. action: list (default), add, set_url, remove, fetch, pull (ff-only), push (no force/tags/delete) or merge (aborts on conflict).",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
         "action": {
-          "description": "list (default), add, set_url or remove",
+          "description": "list (default), add, set_url, remove, fetch, pull, push or merge",
+          "type": "string"
+        },
+        "branch": {
+          "description": "branch name (pull/push)",
+          "type": "string"
+        },
+        "ff_only": {
+          "description": "fast-forward only (merge)",
+          "type": "boolean"
+        },
+        "message": {
+          "description": "merge commit message (merge)",
           "type": "string"
         },
         "name": {
-          "description": "remote name, e.g. origin",
+          "description": "remote name, e.g. origin (add/set_url/remove)",
           "type": "string"
         },
+        "prune": {
+          "description": "prune deleted remote branches (fetch)",
+          "type": "boolean"
+        },
+        "ref": {
+          "description": "branch, origin/\u003cbranch\u003e or commit (merge)",
+          "type": "string"
+        },
+        "remote": {
+          "description": "remote name (fetch/pull/push; default upstream/origin)",
+          "type": "string"
+        },
+        "remote_branch": {
+          "description": "remote branch name (push)",
+          "type": "string"
+        },
+        "set_upstream": {
+          "description": "set upstream on first push (push)",
+          "type": "boolean"
+        },
         "url": {
-          "description": "https or ssh repository URL",
+          "description": "https or ssh repository URL (add/set_url)",
           "type": "string"
         }
       },
@@ -748,38 +405,40 @@
       "idempotentHint": false,
       "readOnlyHint": false
     },
-    "description": "Switch to an existing local branch. No force: git refuses when uncommitted changes would be lost.",
+    "description": "Local git write operations (non-destructive). action: init, add, unstage, commit, create_branch or switch_branch. Sensitive files are skipped/refused.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
-        "name": {
-          "description": "existing local branch to switch to",
+        "action": {
+          "description": "init, add, unstage, commit, create_branch or switch_branch",
           "type": "string"
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "type": "object"
-    },
-    "name": "git_switch_branch"
-  },
-  {
-    "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "readOnlyHint": false
-    },
-    "description": "Unstage paths, or everything with all=true; workspace files are unchanged.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
+        },
         "all": {
-          "description": "unstage everything when paths is empty",
+          "description": "stage/unstage all when paths is empty (add/unstage)",
           "type": "boolean"
         },
+        "author_email": {
+          "description": "author email (commit)",
+          "type": "string"
+        },
+        "author_name": {
+          "description": "author name (commit)",
+          "type": "string"
+        },
+        "branch": {
+          "description": "initial branch name (init, default main)",
+          "type": "string"
+        },
+        "message": {
+          "description": "commit message (commit)",
+          "type": "string"
+        },
+        "name": {
+          "description": "branch name (create_branch/switch_branch)",
+          "type": "string"
+        },
         "paths": {
-          "description": "paths to unstage",
+          "description": "paths to stage or unstage (add/unstage)",
           "items": {
             "type": "string"
           },
@@ -787,45 +446,97 @@
             "null",
             "array"
           ]
+        },
+        "start": {
+          "description": "commit or branch to start from (create_branch, default HEAD)",
+          "type": "string"
+        },
+        "switch": {
+          "description": "switch to the new branch after creating (create_branch)",
+          "type": "boolean"
         }
       },
+      "required": [
+        "action"
+      ],
       "type": "object"
     },
-    "name": "git_unstage"
+    "name": "git_write"
   },
   {
     "annotations": {
-      "destructiveHint": true,
+      "destructiveHint": false,
       "idempotentHint": false,
+      "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "Import skill(s) from a public GitHub URL into ~/.config/ngodingmcp/skills.",
+    "description": "GitHub operations via gh. action: create_repo, runs, run_view or run_rerun.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
+        "action": {
+          "description": "create_repo, runs, run_view or run_rerun",
+          "type": "string"
+        },
+        "branch": {
+          "description": "branch filter (runs/run_view)",
+          "type": "string"
+        },
+        "description": {
+          "description": "one-line description (create_repo)",
+          "type": "string"
+        },
+        "failed_logs": {
+          "description": "include failed step logs (run_view)",
+          "type": "boolean"
+        },
+        "failed_only": {
+          "description": "only failed jobs (run_rerun)",
+          "type": "boolean"
+        },
+        "limit": {
+          "description": "max runs, default 10, max 50 (runs)",
+          "type": "integer"
+        },
         "name": {
-          "description": "target skill name",
+          "description": "repository name (create_repo)",
           "type": "string"
         },
-        "path": {
-          "description": "subfolder with SKILL.md",
+        "owner": {
+          "description": "org; defaults to gh account (create_repo)",
           "type": "string"
         },
-        "ref": {
-          "description": "branch or tag",
+        "remote": {
+          "description": "remote name (create_repo, default origin)",
           "type": "string"
         },
-        "url": {
-          "description": "GitHub repo or folder URL",
+        "run_id": {
+          "description": "run ID; 0=latest (run_view/run_rerun)",
+          "type": "integer"
+        },
+        "skip_remote": {
+          "description": "create only; no remote (create_repo)",
+          "type": "boolean"
+        },
+        "status": {
+          "description": "status or conclusion (runs)",
+          "type": "string"
+        },
+        "visibility": {
+          "description": "private (default), public or internal (create_repo)",
+          "type": "string"
+        },
+        "workflow": {
+          "description": "workflow name, e.g. ci.yml (runs/run_view)",
           "type": "string"
         }
       },
       "required": [
-        "url"
+        "action"
       ],
       "type": "object"
     },
-    "name": "import_skill"
+    "name": "github"
   },
   {
     "annotations": {
@@ -920,112 +631,6 @@
       "idempotentHint": false,
       "readOnlyHint": true
     },
-    "description": "List this session's background processes: status, readiness, PID, exit code, runtime.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "type": "object"
-    },
-    "name": "list_processes",
-    "outputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "processes": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "argv": {
-                "items": {
-                  "type": "string"
-                },
-                "type": [
-                  "null",
-                  "array"
-                ]
-              },
-              "dir": {
-                "type": "string"
-              },
-              "durationMs": {
-                "type": "integer"
-              },
-              "endedAt": {
-                "type": "string"
-              },
-              "error": {
-                "type": "string"
-              },
-              "exitCode": {
-                "type": "integer"
-              },
-              "logBytes": {
-                "type": "integer"
-              },
-              "logDropped": {
-                "type": "boolean"
-              },
-              "name": {
-                "type": "string"
-              },
-              "pid": {
-                "type": "integer"
-              },
-              "ready": {
-                "type": "boolean"
-              },
-              "running": {
-                "type": "boolean"
-              },
-              "startedAt": {
-                "type": "string"
-              },
-              "stopping": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "name",
-              "argv",
-              "pid",
-              "running",
-              "stopping",
-              "ready",
-              "exitCode",
-              "startedAt",
-              "durationMs",
-              "logBytes",
-              "logDropped"
-            ],
-            "type": "object"
-          },
-          "type": [
-            "null",
-            "array"
-          ]
-        }
-      },
-      "required": [
-        "processes"
-      ],
-      "type": "object"
-    }
-  },
-  {
-    "annotations": {
-      "idempotentHint": false,
-      "readOnlyHint": true
-    },
-    "description": "List user skills (name and description) from the ngodingmcp skills directory.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "type": "object"
-    },
-    "name": "list_skills"
-  },
-  {
-    "annotations": {
-      "idempotentHint": false,
-      "readOnlyHint": true
-    },
     "description": "List saved workspaces (name, active status for this session, missing status) and any running background processes. Host paths are not exposed.",
     "inputSchema": {
       "additionalProperties": false,
@@ -1113,119 +718,88 @@
   },
   {
     "annotations": {
+      "destructiveHint": true,
       "idempotentHint": false,
-      "readOnlyHint": true
+      "readOnlyHint": false
     },
-    "description": "List TCP ports currently in LISTEN state with owning PID and process name (Linux /proc, read-only).",
+    "description": "Manage background processes (no shell). action: start, list, logs, stop, restart or stop_all. Allowed prefixes: go test, go vet. Exact commands (no extra args): bun run dev. ",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
-        "ports": {
-          "description": "optional list of TCP ports to filter (e.g. [3000, 5173, 5432])",
+        "action": {
+          "description": "start, list, logs, stop, restart or stop_all",
+          "type": "string"
+        },
+        "after_seq": {
+          "description": "nextSeq from previous logs call (logs)",
+          "type": "integer"
+        },
+        "args": {
+          "description": "additional command arguments (start)",
           "items": {
-            "type": "integer"
+            "type": "string"
           },
           "type": [
             "null",
             "array"
           ]
-        }
-      },
-      "type": "object"
-    },
-    "name": "port_check"
-  },
-  {
-    "annotations": {
-      "idempotentHint": false,
-      "readOnlyHint": true
-    },
-    "description": "Find running OS processes by name/cmdline or workspace cwd (Linux /proc, read-only).",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "cwd_only": {
-          "description": "only return processes whose cwd is inside the active workspace",
-          "type": "boolean"
         },
-        "max_results": {
-          "description": "maximum processes to return (default 30, max 100)",
-          "type": "integer"
-        },
-        "query": {
-          "description": "case-insensitive substring to match against process name or cmdline",
+        "command": {
+          "description": "allowlisted command, e.g. \"bun run dev\" (start)",
           "type": "string"
-        }
-      },
-      "type": "object"
-    },
-    "name": "process_find"
-  },
-  {
-    "annotations": {
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "readOnlyHint": false
-    },
-    "description": "Stop an OS process by PID if its cwd is inside the active workspace (tier: ops).",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "force": {
-          "description": "send SIGKILL immediately instead of SIGTERM",
-          "type": "boolean"
         },
-        "pid": {
-          "description": "PID to terminate (must have cwd inside active workspace)",
-          "type": "integer"
+        "cwd": {
+          "description": "working directory relative to workspace root (start)",
+          "type": "string"
         },
-        "timeout_seconds": {
-          "description": "grace period before SIGKILL when force=false (default 5)",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "pid"
-      ],
-      "type": "object"
-    },
-    "name": "process_kill_pid"
-  },
-  {
-    "annotations": {
-      "idempotentHint": false,
-      "readOnlyHint": true
-    },
-    "description": "Read process output: after_seq = the last nextSeq for new lines only, else the last tail_lines.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "after_seq": {
-          "description": "nextSeq from the previous call",
-          "type": "integer"
+        "env": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "env vars: PORT, HOST, HOSTNAME, NODE_ENV, BUN_ENV, CI (start)",
+          "type": "object"
         },
         "name": {
-          "description": "process name returned by start_process",
+          "description": "process name (start/logs/stop/restart)",
           "type": "string"
         },
         "tail_lines": {
-          "description": "number of trailing lines when after_seq is 0 (default 100, max 1000)",
+          "description": "trailing lines when after_seq is 0, default 100 (logs)",
+          "type": "integer"
+        },
+        "timeout_seconds": {
+          "description": "timeout in seconds (start/stop/restart/stop_all)",
           "type": "integer"
         },
         "timestamps": {
-          "description": "prefix each line with its time (default true)",
+          "description": "prefix log lines with time, default true (logs)",
           "type": [
             "null",
             "boolean"
           ]
+        },
+        "wait": {
+          "description": "wait for exit, default true (stop)",
+          "type": [
+            "null",
+            "boolean"
+          ]
+        },
+        "wait_for_log": {
+          "description": "regex output must match before start returns (start)",
+          "type": "string"
+        },
+        "wait_for_port": {
+          "description": "TCP port that must accept connections (start)",
+          "type": "integer"
         }
       },
       "required": [
-        "name"
+        "action"
       ],
       "type": "object"
     },
-    "name": "process_logs"
+    "name": "process"
   },
   {
     "annotations": {
@@ -1344,31 +918,6 @@
       "idempotentHint": false,
       "readOnlyHint": true
     },
-    "description": "Read a skill's SKILL.md instructions, or a supporting file with path.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "name": {
-          "description": "skill directory name from list_skills",
-          "type": "string"
-        },
-        "path": {
-          "description": "supporting file inside the skill; omit for SKILL.md",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "type": "object"
-    },
-    "name": "read_skill"
-  },
-  {
-    "annotations": {
-      "idempotentHint": false,
-      "readOnlyHint": true
-    },
     "description": "Read one top-level function or type by name.",
     "inputSchema": {
       "additionalProperties": false,
@@ -1474,27 +1023,6 @@
       "type": "object"
     },
     "name": "replace_text"
-  },
-  {
-    "description": "Restart a background process with the same command, cwd and env.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "name": {
-          "description": "process name returned by start_process",
-          "type": "string"
-        },
-        "timeout_seconds": {
-          "description": "graceful shutdown grace period in seconds (default 5)",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "type": "object"
-    },
-    "name": "restart_process"
   },
   {
     "annotations": {
@@ -1637,110 +1165,46 @@
     "name": "session_info"
   },
   {
-    "description": "Start an allowlisted command (no shell) as a background process that outlives the call; read it with process_logs, end it with stop_process. Allowed prefixes: go test, go vet. Exact commands (no extra args): bun run dev. ",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "args": {
-          "description": "additional arguments appended to the command",
-          "items": {
-            "type": "string"
-          },
-          "type": [
-            "null",
-            "array"
-          ]
-        },
-        "command": {
-          "description": "allowlisted command, e.g. \"bun run dev\"",
-          "type": "string"
-        },
-        "cwd": {
-          "description": "working directory relative to the workspace root",
-          "type": "string"
-        },
-        "env": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "description": "env vars; keys: PORT, HOST, HOSTNAME, NODE_ENV, BUN_ENV, CI",
-          "type": "object"
-        },
-        "name": {
-          "description": "process name (letters, digits, _ or -); generated when empty",
-          "type": "string"
-        },
-        "timeout_seconds": {
-          "description": "readiness timeout in seconds (default 10, max 60)",
-          "type": "integer"
-        },
-        "wait_for_log": {
-          "description": "regex the output must match before start returns",
-          "type": "string"
-        },
-        "wait_for_port": {
-          "description": "TCP port that must accept connections before start returns",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "command"
-      ],
-      "type": "object"
-    },
-    "name": "start_process"
-  },
-  {
     "annotations": {
       "destructiveHint": true,
       "idempotentHint": false,
       "readOnlyHint": false
     },
-    "description": "Stop every background process.",
+    "description": "Manage user skills in ~/.config/ngodingmcp/skills. action: list, read, write, delete or import (from public GitHub URL).",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
-        "timeout_seconds": {
-          "description": "graceful shutdown grace period in seconds (default 5)",
-          "type": "integer"
-        }
-      },
-      "type": "object"
-    },
-    "name": "stop_all_processes"
-  },
-  {
-    "annotations": {
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "readOnlyHint": false
-    },
-    "description": "Stop a background process and its children (SIGTERM, then SIGKILL after the grace period).",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "name": {
-          "description": "process name returned by start_process",
+        "action": {
+          "description": "list, read, write, delete or import",
           "type": "string"
         },
-        "timeout_seconds": {
-          "description": "graceful shutdown grace period in seconds (default 5)",
-          "type": "integer"
+        "content": {
+          "description": "full file content (for write)",
+          "type": "string"
         },
-        "wait": {
-          "description": "wait for exit (default true)",
-          "type": [
-            "null",
-            "boolean"
-          ]
+        "name": {
+          "description": "skill directory name under ~/.config/ngodingmcp/skills",
+          "type": "string"
+        },
+        "path": {
+          "description": "supporting file inside the skill (or subfolder for import); omit for SKILL.md",
+          "type": "string"
+        },
+        "ref": {
+          "description": "branch or tag (for import)",
+          "type": "string"
+        },
+        "url": {
+          "description": "public GitHub repo or folder URL (for import)",
+          "type": "string"
         }
       },
       "required": [
-        "name"
+        "action"
       ],
       "type": "object"
     },
-    "name": "stop_process"
+    "name": "skill"
   },
   {
     "description": "Switch this session's active workspace to another saved workspace by name. Background processes in the previous workspace continue running.",
@@ -1762,6 +1226,62 @@
       "type": "object"
     },
     "name": "switch_workspace"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Inspect host TCP ports and OS processes (Linux /proc). action: port_check, find or kill_pid (cwd must be inside active workspace; tier: ops).",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "description": "port_check, find or kill_pid",
+          "type": "string"
+        },
+        "cwd_only": {
+          "description": "only processes with cwd inside active workspace (find)",
+          "type": "boolean"
+        },
+        "force": {
+          "description": "send SIGKILL immediately (kill_pid)",
+          "type": "boolean"
+        },
+        "max_results": {
+          "description": "max processes, default 30, max 100 (find)",
+          "type": "integer"
+        },
+        "pid": {
+          "description": "PID to terminate, cwd must be in workspace (kill_pid)",
+          "type": "integer"
+        },
+        "ports": {
+          "description": "optional TCP port filter, e.g. [3000, 5173] (port_check)",
+          "items": {
+            "type": "integer"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
+        },
+        "query": {
+          "description": "case-insensitive match on name or cmdline (find)",
+          "type": "string"
+        },
+        "timeout_seconds": {
+          "description": "grace period before SIGKILL, default 5 (kill_pid)",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "type": "object"
+    },
+    "name": "sysproc"
   },
   {
     "annotations": {
@@ -1852,36 +1372,5 @@
       "type": "object"
     },
     "name": "write_file"
-  },
-  {
-    "annotations": {
-      "destructiveHint": true,
-      "idempotentHint": false,
-      "readOnlyHint": false
-    },
-    "description": "Install or update a user skill's SKILL.md (or a supporting file with path) in ~/.config/ngodingmcp/skills.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "content": {
-          "description": "full file content to write",
-          "type": "string"
-        },
-        "name": {
-          "description": "skill directory name under ~/.config/ngodingmcp/skills",
-          "type": "string"
-        },
-        "path": {
-          "description": "supporting file inside the skill; omit for SKILL.md",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "content"
-      ],
-      "type": "object"
-    },
-    "name": "write_skill"
   }
 ]

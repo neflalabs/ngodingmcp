@@ -35,18 +35,19 @@ type OSProcess struct {
 	Cwd     string `json:"cwd,omitempty"`
 }
 
-type portCheckArgs struct {
-	Ports []int `json:"ports,omitempty" jsonschema:"optional list of TCP ports to filter (e.g. [3000, 5173, 5432])"`
+type sysprocArgs struct {
+	Action         string `json:"action" jsonschema:"port_check, find or kill_pid"`
+	Ports          []int  `json:"ports,omitempty" jsonschema:"optional TCP port filter, e.g. [3000, 5173] (port_check)"`
+	Query          string `json:"query,omitempty" jsonschema:"case-insensitive match on name or cmdline (find)"`
+	CwdOnly        bool   `json:"cwd_only,omitempty" jsonschema:"only processes with cwd inside active workspace (find)"`
+	MaxResults     int    `json:"max_results,omitempty" jsonschema:"max processes, default 30, max 100 (find)"`
+	PID            int    `json:"pid,omitempty" jsonschema:"PID to terminate, cwd must be in workspace (kill_pid)"`
+	Force          bool   `json:"force,omitempty" jsonschema:"send SIGKILL immediately (kill_pid)"`
+	TimeoutSeconds int    `json:"timeout_seconds,omitempty" jsonschema:"grace period before SIGKILL, default 5 (kill_pid)"`
 }
 
 type portCheckOut struct {
 	Listeners []ListeningPort `json:"listeners"`
-}
-
-type processFindArgs struct {
-	Query      string `json:"query,omitempty" jsonschema:"case-insensitive substring to match against process name or cmdline"`
-	CwdOnly    bool   `json:"cwd_only,omitempty" jsonschema:"only return processes whose cwd is inside the active workspace"`
-	MaxResults int    `json:"max_results,omitempty" jsonschema:"maximum processes to return (default 30, max 100)"`
 }
 
 type processFindOut struct {
@@ -64,64 +65,76 @@ func truncateRunes(s string, max int) string {
 	return string(r[:max-3]) + "..."
 }
 
-func addPortCheck(s *mcp.Server) {
-	addTextTool(s, &mcp.Tool{
-		Name:        "port_check",
-		Description: "List TCP ports currently in LISTEN state with owning PID and process name (Linux /proc, read-only).",
-		Annotations: readOnly(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in portCheckArgs) (*mcp.CallToolResult, portCheckOut, error) {
-		listeners := scanListeningPorts(in.Ports)
-		var b strings.Builder
-		if len(listeners) == 0 {
-			b.WriteString("no matching listening TCP ports\n")
-		} else {
-			fmt.Fprintf(&b, "%-7s %-7s %-18s %-8s %s\n", "port", "proto", "address", "pid", "process")
-			for _, l := range listeners {
-				pid := "-"
-				if l.PID > 0 {
-					pid = strconv.Itoa(l.PID)
+func addSysProcTool(s *mcp.Server, mgr *procman.Manager, allowKill bool) {
+	desc := "Inspect host TCP ports and OS processes (Linux /proc). action: port_check, find"
+	ann := readOnly()
+	if allowKill {
+		desc += " or kill_pid (cwd must be inside active workspace; tier: ops)"
+		ann = destructive()
+	}
+	desc += "."
+	addUntypedTool(s, &mcp.Tool{
+		Name:        "sysproc",
+		Description: desc,
+		Annotations: ann,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in sysprocArgs) (*mcp.CallToolResult, any, error) {
+		switch strings.ToLower(strings.TrimSpace(in.Action)) {
+		case "port_check":
+			listeners := scanListeningPorts(in.Ports)
+			var b strings.Builder
+			if len(listeners) == 0 {
+				b.WriteString("no matching listening TCP ports\n")
+			} else {
+				fmt.Fprintf(&b, "%-7s %-7s %-18s %-8s %s\n", "port", "proto", "address", "pid", "process")
+				for _, l := range listeners {
+					pid := "-"
+					if l.PID > 0 {
+						pid = strconv.Itoa(l.PID)
+					}
+					proc := l.Process
+					if proc == "" {
+						proc = "-"
+					}
+					fmt.Fprintf(&b, "%-7d %-7s %-18s %-8s %s\n", l.Port, l.Proto, l.Address, pid, proc)
 				}
-				proc := l.Process
-				if proc == "" {
-					proc = "-"
-				}
-				fmt.Fprintf(&b, "%-7d %-7s %-18s %-8s %s\n", l.Port, l.Proto, l.Address, pid, proc)
 			}
-		}
-		return textResult(b.String()), portCheckOut{Listeners: listeners}, nil
-	})
-}
-
-func addProcessFind(s *mcp.Server, mgr *procman.Manager) {
-	addTextTool(s, &mcp.Tool{
-		Name:        "process_find",
-		Description: "Find running OS processes by name/cmdline or workspace cwd (Linux /proc, read-only).",
-		Annotations: readOnly(),
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in processFindArgs) (*mcp.CallToolResult, processFindOut, error) {
-		root := resolveProcesses(ctx, mgr).Root()
-		limit := in.MaxResults
-		if limit <= 0 {
-			limit = 30
-		}
-		if limit > 100 {
-			limit = 100
-		}
-		procs := findOSProcesses(in.Query, in.CwdOnly, root, limit)
-		var b strings.Builder
-		if len(procs) == 0 {
-			b.WriteString("no matching processes\n")
-		} else {
-			fmt.Fprintf(&b, "%-8s %-18s %s\n", "pid", "name", "cmdline")
-			for _, p := range procs {
-				cmd := p.Cmdline
-				if cmd == "" {
-					cmd = p.Name
-				}
-				cmd = truncateRunes(cmd, 120)
-				fmt.Fprintf(&b, "%-8d %-18s %s\n", p.PID, p.Name, cmd)
+			return textResult(b.String()), portCheckOut{Listeners: listeners}, nil
+		case "find":
+			root := resolveProcesses(ctx, mgr).Root()
+			limit := in.MaxResults
+			if limit <= 0 {
+				limit = 30
 			}
+			if limit > 100 {
+				limit = 100
+			}
+			procs := findOSProcesses(in.Query, in.CwdOnly, root, limit)
+			var b strings.Builder
+			if len(procs) == 0 {
+				b.WriteString("no matching processes\n")
+			} else {
+				fmt.Fprintf(&b, "%-8s %-18s %s\n", "pid", "name", "cmdline")
+				for _, p := range procs {
+					cmd := p.Cmdline
+					if cmd == "" {
+						cmd = p.Name
+					}
+					cmd = truncateRunes(cmd, 120)
+					fmt.Fprintf(&b, "%-8d %-18s %s\n", p.PID, p.Name, cmd)
+				}
+			}
+			return textResult(b.String()), processFindOut{Processes: procs}, nil
+		case "kill_pid":
+			if !allowKill {
+				return nil, nil, fmt.Errorf("sysproc action=kill_pid requires tier ops")
+			}
+			return runProcessKillPID(ctx, mgr, in.PID, in.Force, in.TimeoutSeconds)
+		default:
+			if allowKill {
+				return nil, nil, fmt.Errorf("unknown action %q; use port_check, find or kill_pid", in.Action)
+			}
+			return nil, nil, fmt.Errorf("unknown action %q; use port_check or find", in.Action)
 		}
-		return textResult(b.String()), processFindOut{Processes: procs}, nil
 	})
 }
 

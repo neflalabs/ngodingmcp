@@ -1,7 +1,7 @@
 package mcpserver
 
-// Skill tools: list_skills, read_skill, write_skill, delete_skill, and import_skill.
-// They mirror the ngodingmcp://skills resources for clients that only surface tools.
+// Consolidated skill tool: skill (actions: list, read, write, delete, import).
+// Mirrors the ngodingmcp://skills resources for clients that only surface tools.
 
 import (
 	"context"
@@ -14,13 +14,42 @@ import (
 	"ngodingmcp/internal/skills"
 )
 
-// addSkillTools registers list_skills, read_skill, write_skill, delete_skill, and import_skill.
+type skillArgs struct {
+	Action  string `json:"action" jsonschema:"list, read, write, delete or import"`
+	Name    string `json:"name,omitempty" jsonschema:"skill directory name under ~/.config/ngodingmcp/skills"`
+	Path    string `json:"path,omitempty" jsonschema:"supporting file inside the skill (or subfolder for import); omit for SKILL.md"`
+	Content string `json:"content,omitempty" jsonschema:"full file content (for write)"`
+	URL     string `json:"url,omitempty" jsonschema:"public GitHub repo or folder URL (for import)"`
+	Ref     string `json:"ref,omitempty" jsonschema:"branch or tag (for import)"`
+}
+
+// addSkillTools registers the consolidated skill tool.
 func addSkillTools(s *mcp.Server) {
-	addListSkills(s)
-	addReadSkill(s)
-	addWriteSkill(s)
-	addDeleteSkill(s)
-	addImportSkill(s)
+	addTextTool(s, &mcp.Tool{
+		Name:        "skill",
+		Description: "Manage user skills in ~/.config/ngodingmcp/skills. action: list, read, write, delete or import (from public GitHub URL).",
+		Annotations: destructive(),
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in skillArgs) (*mcp.CallToolResult, any, error) {
+		switch strings.ToLower(strings.TrimSpace(in.Action)) {
+		case "list":
+			res, err := runListSkills()
+			return res, nil, err
+		case "read":
+			res, err := runReadSkill(in.Name, in.Path)
+			return res, nil, err
+		case "write":
+			res, err := runWriteSkill(in.Name, in.Path, in.Content)
+			return res, nil, err
+		case "delete":
+			res, err := runDeleteSkill(in.Name, in.Path)
+			return res, nil, err
+		case "import":
+			res, err := runImportSkill(ctx, in)
+			return res, nil, err
+		default:
+			return nil, nil, fmt.Errorf("unknown action %q; use list, read, write, delete or import", in.Action)
+		}
+	})
 }
 
 func skillsRoot() (string, error) {
@@ -30,8 +59,6 @@ func skillsRoot() (string, error) {
 	}
 	return dir, nil
 }
-
-type listSkillsArgs struct{}
 
 func runListSkills() (*mcp.CallToolResult, error) {
 	root, err := skillsRoot()
@@ -56,140 +83,77 @@ func runListSkills() (*mcp.CallToolResult, error) {
 	return textResult(b.String()), nil
 }
 
-func addListSkills(s *mcp.Server) {
-	addTextTool(s, &mcp.Tool{
-		Name:        "list_skills",
-		Description: "List user skills (name and description) from the ngodingmcp skills directory.",
-		Annotations: readOnly(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, _ listSkillsArgs) (*mcp.CallToolResult, any, error) {
-		res, err := runListSkills()
-		return res, nil, err
-	})
-}
-
-type readSkillArgs struct {
-	Name string `json:"name" jsonschema:"skill directory name from list_skills"`
-	Path string `json:"path,omitempty" jsonschema:"supporting file inside the skill; omit for SKILL.md"`
-}
-
-func runReadSkill(in readSkillArgs) (*mcp.CallToolResult, error) {
+func runReadSkill(name, path string) (*mcp.CallToolResult, error) {
 	root, err := skillsRoot()
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(in.Path) != "" {
-		content, err := skills.ReadFile(root, in.Name, in.Path)
+	if strings.TrimSpace(path) != "" {
+		content, err := skills.ReadFile(root, name, path)
 		if err != nil {
-			return nil, skillError(in.Name, err)
+			return nil, skillError(name, err)
 		}
 		return textResult(content), nil
 	}
-	sk, err := skills.ReadSkill(root, in.Name)
+	sk, err := skills.ReadSkill(root, name)
 	if err != nil {
-		return nil, skillError(in.Name, err)
+		return nil, skillError(name, err)
 	}
 	return textResult(sk.Body), nil
 }
 
-func addReadSkill(s *mcp.Server) {
-	addTextTool(s, &mcp.Tool{
-		Name:        "read_skill",
-		Description: "Read a skill's SKILL.md instructions, or a supporting file with path.",
-		Annotations: readOnly(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in readSkillArgs) (*mcp.CallToolResult, any, error) {
-		res, err := runReadSkill(in)
-		return res, nil, err
+func runWriteSkill(name, path, content string) (*mcp.CallToolResult, error) {
+	root, err := skillsRoot()
+	if err != nil {
+		return nil, err
+	}
+	rel, err := skills.WriteFile(root, name, path, content)
+	if err != nil {
+		return nil, skillError(name, err)
+	}
+	return textResult(fmt.Sprintf("wrote %s/%s (%d bytes)", name, rel, len(content))), nil
+}
+
+func runDeleteSkill(name, path string) (*mcp.CallToolResult, error) {
+	root, err := skillsRoot()
+	if err != nil {
+		return nil, err
+	}
+	if err := skills.Delete(root, name, path); err != nil {
+		return nil, skillError(name, err)
+	}
+	if strings.TrimSpace(path) != "" {
+		return textResult(fmt.Sprintf("deleted %s/%s", name, strings.TrimSpace(path))), nil
+	}
+	return textResult(fmt.Sprintf("deleted skill %s", name)), nil
+}
+
+func runImportSkill(ctx context.Context, in skillArgs) (*mcp.CallToolResult, error) {
+	root, err := skillsRoot()
+	if err != nil {
+		return nil, err
+	}
+	results, err := skills.ImportFromGitHub(ctx, root, skills.ImportOptions{
+		URL:  in.URL,
+		Name: in.Name,
+		Path: in.Path,
+		Ref:  in.Ref,
 	})
-}
-
-type writeSkillArgs struct {
-	Name    string `json:"name" jsonschema:"skill directory name under ~/.config/ngodingmcp/skills"`
-	Content string `json:"content" jsonschema:"full file content to write"`
-	Path    string `json:"path,omitempty" jsonschema:"supporting file inside the skill; omit for SKILL.md"`
-}
-
-func addWriteSkill(s *mcp.Server) {
-	addTextTool(s, &mcp.Tool{
-		Name:        "write_skill",
-		Description: "Install or update a user skill's SKILL.md (or a supporting file with path) in ~/.config/ngodingmcp/skills.",
-		Annotations: destructive(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in writeSkillArgs) (*mcp.CallToolResult, any, error) {
-		root, err := skillsRoot()
-		if err != nil {
-			return nil, nil, err
-		}
-		rel, err := skills.WriteFile(root, in.Name, in.Path, in.Content)
-		if err != nil {
-			return nil, nil, skillError(in.Name, err)
-		}
-		return textResult(fmt.Sprintf("wrote %s/%s (%d bytes)", in.Name, rel, len(in.Content))), nil, nil
-	})
-}
-
-type deleteSkillArgs struct {
-	Name string `json:"name" jsonschema:"skill directory name under ~/.config/ngodingmcp/skills"`
-	Path string `json:"path,omitempty" jsonschema:"supporting file to remove; omit to delete the entire skill directory"`
-}
-
-func addDeleteSkill(s *mcp.Server) {
-	addTextTool(s, &mcp.Tool{
-		Name:        "delete_skill",
-		Description: "Delete a user skill directory (or a single supporting file with path) from ~/.config/ngodingmcp/skills.",
-		Annotations: destructive(),
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in deleteSkillArgs) (*mcp.CallToolResult, any, error) {
-		root, err := skillsRoot()
-		if err != nil {
-			return nil, nil, err
-		}
-		if err := skills.Delete(root, in.Name, in.Path); err != nil {
-			return nil, nil, skillError(in.Name, err)
-		}
-		if strings.TrimSpace(in.Path) != "" {
-			return textResult(fmt.Sprintf("deleted %s/%s", in.Name, strings.TrimSpace(in.Path))), nil, nil
-		}
-		return textResult(fmt.Sprintf("deleted skill %s", in.Name)), nil, nil
-	})
-}
-
-type importSkillArgs struct {
-	URL  string `json:"url" jsonschema:"GitHub repo or folder URL"`
-	Name string `json:"name,omitempty" jsonschema:"target skill name"`
-	Path string `json:"path,omitempty" jsonschema:"subfolder with SKILL.md"`
-	Ref  string `json:"ref,omitempty" jsonschema:"branch or tag"`
-}
-
-func addImportSkill(s *mcp.Server) {
-	addTextTool(s, &mcp.Tool{
-		Name:        "import_skill",
-		Description: "Import skill(s) from a public GitHub URL into ~/.config/ngodingmcp/skills.",
-		Annotations: destructive(),
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in importSkillArgs) (*mcp.CallToolResult, any, error) {
-		root, err := skillsRoot()
-		if err != nil {
-			return nil, nil, err
-		}
-		results, err := skills.ImportFromGitHub(ctx, root, skills.ImportOptions{
-			URL:  in.URL,
-			Name: in.Name,
-			Path: in.Path,
-			Ref:  in.Ref,
-		})
-		if err != nil {
-			return nil, nil, skillError(in.Name, err)
-		}
-		var b strings.Builder
-		for _, r := range results {
-			fmt.Fprintf(&b, "imported %s (%d files, %d bytes)\n", r.Name, r.Files, r.Bytes)
-		}
-		return textResult(strings.TrimSpace(b.String())), nil, nil
-	})
+	if err != nil {
+		return nil, skillError(in.Name, err)
+	}
+	var b strings.Builder
+	for _, r := range results {
+		fmt.Fprintf(&b, "imported %s (%d files, %d bytes)\n", r.Name, r.Files, r.Bytes)
+	}
+	return textResult(strings.TrimSpace(b.String())), nil
 }
 
 // skillError maps skills errors to messages without host paths.
 func skillError(name string, err error) error {
 	switch {
 	case errors.Is(err, skills.ErrNotFound):
-		return fmt.Errorf("skill %q or file not found; call list_skills", name)
+		return fmt.Errorf("skill %q or file not found; call skill with action=list", name)
 	case errors.Is(err, skills.ErrInvalidSkill):
 		return fmt.Errorf("invalid skill name or path")
 	default:

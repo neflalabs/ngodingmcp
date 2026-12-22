@@ -52,8 +52,7 @@ func newGitWriteSession(t *testing.T) (*mcp.ClientSession, string) {
 	return session, ws.Root()
 }
 
-// The git write tools are a core module: registered by plain New, with no
-// flag or option.
+// The consolidated git write/remote/github tools are registered by plain New.
 func TestGitWriteToolsAreCore(t *testing.T) {
 	session, _ := newGitWriteSession(t)
 	res, err := session.ListTools(context.Background(), nil)
@@ -64,9 +63,7 @@ func TestGitWriteToolsAreCore(t *testing.T) {
 	for _, tool := range res.Tools {
 		have[tool.Name] = true
 	}
-	for _, name := range []string{"git_init", "git_add", "git_unstage", "git_commit", "git_create_branch", "git_switch_branch",
-		"git_remote", "git_fetch", "git_pull", "git_push", "git_merge", "git_github_create_repo",
-		"git_github_runs", "git_github_run_view", "git_github_run_rerun"} {
+	for _, name := range []string{"git_write", "git_remote", "github"} {
 		if !have[name] {
 			t.Errorf("%s not registered by default", name)
 		}
@@ -81,18 +78,18 @@ func TestGitWriteToolsAreCore(t *testing.T) {
 func TestGitWriteToolsEndToEnd(t *testing.T) {
 	session, root := newGitWriteSession(t)
 
-	// Read-only tools point at git_init before a repository exists.
+	// Read-only tools point at git_write action=init before a repository exists.
 	res := callTool(t, session, "git_status", map[string]any{})
-	if res.IsError || !strings.Contains(getTextContent(res), "git_init") {
+	if res.IsError || !strings.Contains(getTextContent(res), "git_write") {
 		t.Fatalf("git_status before init: %s", getTextContent(res))
 	}
 
-	res = callTool(t, session, "git_init", map[string]any{})
+	res = callTool(t, session, "git_write", map[string]any{"action": "init"})
 	if res.IsError || !strings.Contains(getTextContent(res), "main") {
-		t.Fatalf("git_init: %s", getTextContent(res))
+		t.Fatalf("git_write init: %s", getTextContent(res))
 	}
 	if strings.Contains(getTextContent(res), root) {
-		t.Fatalf("git_init leaks host path: %s", getTextContent(res))
+		t.Fatalf("git_write init leaks host path: %s", getTextContent(res))
 	}
 
 	for name, body := range map[string]string{"main.go": "package main\n", ".env": "SECRET=1\n"} {
@@ -100,50 +97,50 @@ func TestGitWriteToolsEndToEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	res = callTool(t, session, "git_add", map[string]any{"all": true})
+	res = callTool(t, session, "git_write", map[string]any{"action": "add", "all": true})
 	text := getTextContent(res)
 	if res.IsError || !strings.Contains(text, "main.go") || !strings.Contains(text, "skipped 1 sensitive") {
-		t.Fatalf("git_add: %s", text)
+		t.Fatalf("git_write add: %s", text)
 	}
 
-	res = callTool(t, session, "git_commit", map[string]any{"message": "feat: first"})
+	res = callTool(t, session, "git_write", map[string]any{"action": "commit", "message": "feat: first"})
 	text = getTextContent(res)
 	if res.IsError || !strings.Contains(text, "[main ") || !strings.Contains(text, "feat: first") {
-		t.Fatalf("git_commit: %s", text)
+		t.Fatalf("git_write commit: %s", text)
 	}
 
-	res = callTool(t, session, "git_commit", map[string]any{"message": "empty"})
+	res = callTool(t, session, "git_write", map[string]any{"action": "commit", "message": "empty"})
 	if !res.IsError || !strings.Contains(getTextContent(res), "nothing staged") {
-		t.Fatalf("empty git_commit: %s", getTextContent(res))
+		t.Fatalf("empty git_write commit: %s", getTextContent(res))
 	}
 
-	res = callTool(t, session, "git_create_branch", map[string]any{"name": "feature/x", "switch": true})
+	res = callTool(t, session, "git_write", map[string]any{"action": "create_branch", "name": "feature/x", "switch": true})
 	if res.IsError {
-		t.Fatalf("git_create_branch: %s", getTextContent(res))
+		t.Fatalf("git_write create_branch: %s", getTextContent(res))
 	}
-	res = callTool(t, session, "git_create_branch", map[string]any{"name": "--force"})
+	res = callTool(t, session, "git_write", map[string]any{"action": "create_branch", "name": "--force"})
 	if !res.IsError {
 		t.Fatal("option-like branch name accepted")
 	}
-	res = callTool(t, session, "git_switch_branch", map[string]any{"name": "main"})
+	res = callTool(t, session, "git_write", map[string]any{"action": "switch_branch", "name": "main"})
 	if res.IsError || !strings.Contains(getTextContent(res), "main") {
-		t.Fatalf("git_switch_branch: %s", getTextContent(res))
+		t.Fatalf("git_write switch_branch: %s", getTextContent(res))
 	}
 
 	res = callTool(t, session, "git_log", map[string]any{})
 	if res.IsError || !strings.Contains(getTextContent(res), "feat: first") {
 		t.Fatalf("git_log: %s", getTextContent(res))
 	}
-	res = callTool(t, session, "git_add", map[string]any{"paths": []string{"../outside"}})
+	res = callTool(t, session, "git_write", map[string]any{"action": "add", "paths": []string{"../outside"}})
 	if !res.IsError || strings.Contains(getTextContent(res), root) {
-		t.Fatalf("git_add outside workspace: %s", getTextContent(res))
+		t.Fatalf("git_write add outside workspace: %s", getTextContent(res))
 	}
 }
 
 func TestGitRemoteToolsEndToEnd(t *testing.T) {
 	session, root := newGitWriteSession(t)
-	if res := callTool(t, session, "git_init", map[string]any{}); res.IsError {
-		t.Fatalf("git_init: %s", getTextContent(res))
+	if res := callTool(t, session, "git_write", map[string]any{"action": "init"}); res.IsError {
+		t.Fatalf("git_write init: %s", getTextContent(res))
 	}
 
 	res := callTool(t, session, "git_remote", map[string]any{})
@@ -166,11 +163,11 @@ func TestGitRemoteToolsEndToEnd(t *testing.T) {
 	}
 
 	// No commits yet, and a remote that is never contacted.
-	res = callTool(t, session, "git_push", map[string]any{})
+	res = callTool(t, session, "git_remote", map[string]any{"action": "push"})
 	if !res.IsError || strings.Contains(getTextContent(res), root) {
-		t.Fatalf("git_push without commits: %s", getTextContent(res))
+		t.Fatalf("git_remote push without commits: %s", getTextContent(res))
 	}
-	res = callTool(t, session, "git_merge", map[string]any{"ref": "--abort"})
+	res = callTool(t, session, "git_remote", map[string]any{"action": "merge", "ref": "--abort"})
 	if !res.IsError {
 		t.Fatal("option-like merge ref accepted")
 	}

@@ -1,14 +1,13 @@
 package mcpserver
 
-// Git tools, always registered. Read-only: git_status, git_diff, git_log
-// (internal/gitread). Write: git_init, git_add, git_unstage, git_commit,
-// git_create_branch, git_switch_branch (internal/gitwrite). Remote tools
-// (remotes, fetch, pull, push, merge, GitHub repo creation) live in
+// Git tools. Read-only: git_status, git_diff, git_log (internal/gitread).
+// Write (consolidated): git_write (init, add, unstage, commit, create_branch,
+// switch_branch in internal/gitwrite). Remote and GitHub tools live in
 // tools_git_remote.go.
 //
-// The write tools in this file cover the local, non-destructive part of a
-// git workflow. Nothing can discard work: there is no reset --hard, clean,
-// checkout of files, branch delete, amend or force option.
+// The write actions cover the local, non-destructive part of a git workflow.
+// Nothing can discard work: there is no reset --hard, clean, checkout of files,
+// branch delete, amend or force option.
 
 import (
 	"context"
@@ -40,7 +39,7 @@ func addGitTools(s *mcp.Server, ws Workspace, on moduleSet) {
 // ===========================================================================
 
 const notRepoMessage = "The workspace is not a git repository, so there is no git status, diff or log to show. " +
-	"Call git_init to create a repository at the workspace root, then git_status, git_diff and git_log will work."
+	"Call git_write with action=init to create a repository at the workspace root, then git_status, git_diff and git_log will work."
 
 type gitOut struct {
 	Repository bool   `json:"repository"`
@@ -142,37 +141,20 @@ func gitResult(res gitread.Result, err error, empty string, notes ...string) (*m
 }
 
 // ===========================================================================
-// Git write
+// Git write (consolidated)
 // ===========================================================================
 
-type gitInitArgs struct {
-	Branch string `json:"branch,omitempty" jsonschema:"initial branch name (default main)"`
-}
-
-type gitAddArgs struct {
-	Paths []string `json:"paths,omitempty" jsonschema:"paths to stage"`
-	All   bool     `json:"all,omitempty" jsonschema:"stage every change in the workspace when paths is empty"`
-}
-
-type gitUnstageArgs struct {
-	Paths []string `json:"paths,omitempty" jsonschema:"paths to unstage"`
-	All   bool     `json:"all,omitempty" jsonschema:"unstage everything when paths is empty"`
-}
-
-type gitCommitArgs struct {
-	Message     string `json:"message" jsonschema:"commit message: a subject line, optionally a blank line and a body"`
-	AuthorName  string `json:"author_name,omitempty" jsonschema:"author name; defaults to git config user.name"`
-	AuthorEmail string `json:"author_email,omitempty" jsonschema:"author email; defaults to git config user.email"`
-}
-
-type gitCreateBranchArgs struct {
-	Name   string `json:"name" jsonschema:"new branch name, e.g. feature/git-write"`
-	Start  string `json:"start,omitempty" jsonschema:"commit or branch to start from (default HEAD)"`
-	Switch bool   `json:"switch,omitempty" jsonschema:"switch to the new branch after creating it"`
-}
-
-type gitSwitchArgs struct {
-	Name string `json:"name" jsonschema:"existing local branch to switch to"`
+type gitWriteArgs struct {
+	Action      string   `json:"action" jsonschema:"init, add, unstage, commit, create_branch or switch_branch"`
+	Branch      string   `json:"branch,omitempty" jsonschema:"initial branch name (init, default main)"`
+	Paths       []string `json:"paths,omitempty" jsonschema:"paths to stage or unstage (add/unstage)"`
+	All         bool     `json:"all,omitempty" jsonschema:"stage/unstage all when paths is empty (add/unstage)"`
+	Message     string   `json:"message,omitempty" jsonschema:"commit message (commit)"`
+	AuthorName  string   `json:"author_name,omitempty" jsonschema:"author name (commit)"`
+	AuthorEmail string   `json:"author_email,omitempty" jsonschema:"author email (commit)"`
+	Name        string   `json:"name,omitempty" jsonschema:"branch name (create_branch/switch_branch)"`
+	Start       string   `json:"start,omitempty" jsonschema:"commit or branch to start from (create_branch, default HEAD)"`
+	Switch      bool     `json:"switch,omitempty" jsonschema:"switch to the new branch after creating (create_branch)"`
 }
 
 type gitWriteOut struct {
@@ -187,101 +169,67 @@ func additiveIdempotent() *mcp.ToolAnnotations {
 	return a
 }
 
-// gitMessageResult is the shared result shape for git write tools that only
+// gitMessageResult is the shared result shape for git write actions that only
 // report one line.
-func gitMessageResult(msg string, err error) (*mcp.CallToolResult, gitWriteOut, error) {
+func gitMessageResult(msg string, err error) (*mcp.CallToolResult, any, error) {
 	if err != nil {
-		return nil, gitWriteOut{}, err
+		return nil, nil, err
 	}
 	return textResult(msg), gitWriteOut{Message: msg}, nil
 }
 
 func addGitWriteTools(s *mcp.Server, g *gitwrite.Git) {
 	addUntypedTool(s, &mcp.Tool{
-		Name:        "git_init",
-		Description: "Create a git repository at the workspace root (branch main unless given).",
-		Annotations: additive(),
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitInitArgs) (*mcp.CallToolResult, gitWriteOut, error) {
-		unlock := lockWrite(ctx)
-		defer unlock()
-		return gitMessageResult(sessionGitWrite(ctx, g).Init(ctx, in.Branch))
-	})
-
-	addUntypedTool(s, &mcp.Tool{
-		Name:        "git_add",
-		Description: "Stage paths, or everything with all=true. Ignored files are never staged; sensitive files (.env, keys) are skipped and listed.",
-		Annotations: additiveIdempotent(),
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitAddArgs) (*mcp.CallToolResult, gitwrite.AddResult, error) {
-		unlock := lockWrite(ctx)
-		defer unlock()
-		res, err := sessionGitWrite(ctx, g).Add(ctx, gitwrite.AddOptions{Paths: in.Paths, All: in.All})
-		if err != nil {
-			return nil, gitwrite.AddResult{}, err
-		}
-		var b strings.Builder
-		if len(res.Staged) == 0 {
-			b.WriteString("nothing to stage\n")
-		} else {
-			fmt.Fprintf(&b, "staged %d file(s):\n", len(res.Staged))
-			for _, p := range res.Staged {
-				b.WriteString("  " + p + "\n")
-			}
-		}
-		if len(res.Skipped) > 0 {
-			fmt.Fprintf(&b, "skipped %d sensitive file(s) (never staged):\n", len(res.Skipped))
-			for _, p := range res.Skipped {
-				b.WriteString("  " + p + "\n")
-			}
-		}
-		return textResult(b.String()), res, nil
-	})
-
-	addUntypedTool(s, &mcp.Tool{
-		Name:        "git_unstage",
-		Description: "Unstage paths, or everything with all=true; workspace files are unchanged.",
-		Annotations: additiveIdempotent(),
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitUnstageArgs) (*mcp.CallToolResult, gitWriteOut, error) {
-		unlock := lockWrite(ctx)
-		defer unlock()
-		return gitMessageResult("unstaged; workspace files unchanged", sessionGitWrite(ctx, g).Unstage(ctx, in.Paths, in.All))
-	})
-
-	addUntypedTool(s, &mcp.Tool{
-		Name:        "git_commit",
-		Description: "Commit the staged changes. Never amends, runs hooks or signs; refuses when nothing or a sensitive file is staged.",
-		Annotations: additive(),
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitCommitArgs) (*mcp.CallToolResult, gitwrite.CommitResult, error) {
-		unlock := lockWrite(ctx)
-		defer unlock()
-		res, err := sessionGitWrite(ctx, g).Commit(ctx, gitwrite.CommitOptions{Message: in.Message, AuthorName: in.AuthorName, AuthorEmail: in.AuthorEmail})
-		if err != nil {
-			return nil, gitwrite.CommitResult{}, err
-		}
-		branch := res.Branch
-		if branch == "" {
-			branch = "detached HEAD"
-		}
-		text := fmt.Sprintf("[%s %s] %s\n%d file(s) committed", branch, res.Hash, res.Subject, len(res.Files))
-		return textResult(text), res, nil
-	})
-
-	addUntypedTool(s, &mcp.Tool{
-		Name:        "git_create_branch",
-		Description: "Create a local branch at HEAD or start, optionally switching to it; never overwrites.",
-		Annotations: additive(),
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitCreateBranchArgs) (*mcp.CallToolResult, gitWriteOut, error) {
-		unlock := lockWrite(ctx)
-		defer unlock()
-		return gitMessageResult(sessionGitWrite(ctx, g).CreateBranch(ctx, in.Name, in.Start, in.Switch))
-	})
-
-	addUntypedTool(s, &mcp.Tool{
-		Name:        "git_switch_branch",
-		Description: "Switch to an existing local branch. No force: git refuses when uncommitted changes would be lost.",
+		Name:        "git_write",
+		Description: "Local git write operations (non-destructive). action: init, add, unstage, commit, create_branch or switch_branch. Sensitive files are skipped/refused.",
 		Annotations: destructive(),
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitSwitchArgs) (*mcp.CallToolResult, gitWriteOut, error) {
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitWriteArgs) (*mcp.CallToolResult, any, error) {
 		unlock := lockWrite(ctx)
 		defer unlock()
-		return gitMessageResult(sessionGitWrite(ctx, g).Switch(ctx, in.Name))
+		active := sessionGitWrite(ctx, g)
+		switch strings.ToLower(strings.TrimSpace(in.Action)) {
+		case "init":
+			return gitMessageResult(active.Init(ctx, in.Branch))
+		case "add":
+			res, err := active.Add(ctx, gitwrite.AddOptions{Paths: in.Paths, All: in.All})
+			if err != nil {
+				return nil, nil, err
+			}
+			var b strings.Builder
+			if len(res.Staged) == 0 {
+				b.WriteString("nothing to stage\n")
+			} else {
+				fmt.Fprintf(&b, "staged %d file(s):\n", len(res.Staged))
+				for _, p := range res.Staged {
+					b.WriteString("  " + p + "\n")
+				}
+			}
+			if len(res.Skipped) > 0 {
+				fmt.Fprintf(&b, "skipped %d sensitive file(s) (never staged):\n", len(res.Skipped))
+				for _, p := range res.Skipped {
+					b.WriteString("  " + p + "\n")
+				}
+			}
+			return textResult(b.String()), res, nil
+		case "unstage":
+			return gitMessageResult("unstaged; workspace files unchanged", active.Unstage(ctx, in.Paths, in.All))
+		case "commit":
+			res, err := active.Commit(ctx, gitwrite.CommitOptions{Message: in.Message, AuthorName: in.AuthorName, AuthorEmail: in.AuthorEmail})
+			if err != nil {
+				return nil, nil, err
+			}
+			branch := res.Branch
+			if branch == "" {
+				branch = "detached HEAD"
+			}
+			text := fmt.Sprintf("[%s %s] %s\n%d file(s) committed", branch, res.Hash, res.Subject, len(res.Files))
+			return textResult(text), res, nil
+		case "create_branch":
+			return gitMessageResult(active.CreateBranch(ctx, in.Name, in.Start, in.Switch))
+		case "switch_branch":
+			return gitMessageResult(active.Switch(ctx, in.Name))
+		default:
+			return nil, nil, fmt.Errorf("unknown action %q; use init, add, unstage, commit, create_branch or switch_branch", in.Action)
+		}
 	})
 }
