@@ -3,6 +3,7 @@ package workspace
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -303,6 +304,133 @@ func (w *Workspace) renameFromLocked(source, from, to string) (string, error) {
 	w.recordMetaChange(source, "rename", toRel, fromRel)
 	w.hub.notify("rename", toRel, fromRel)
 	return toRel, nil
+}
+
+// Copy duplicates a file or directory inside the workspace without overwriting
+// an existing destination.
+func (w *Workspace) Copy(from, to string) (string, error) {
+	return w.CopyFrom("mcp", from, to)
+}
+
+// CopyFrom is Copy tagged with a mutation source ("mcp" or "webui").
+func (w *Workspace) CopyFrom(source, from, to string) (string, error) {
+	w.writeMu.Lock()
+	defer w.writeMu.Unlock()
+	src, err := w.resolve(from)
+	if err != nil {
+		return "", err
+	}
+	dst, err := w.resolve(to)
+	if err != nil {
+		return "", err
+	}
+	srcInfo, err := os.Lstat(src)
+	if err != nil {
+		return "", err
+	}
+	if !srcInfo.Mode().IsRegular() && !srcInfo.IsDir() {
+		return "", ErrSpecialFile
+	}
+	fromRel := w.relPath(src)
+	if _, err := os.Lstat(dst); err == nil {
+		return "", ErrRenameExists
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	if srcInfo.IsDir() {
+		if dst == src || strings.HasPrefix(dst, src+string(os.PathSeparator)) {
+			return "", errors.New("cannot copy a directory into itself")
+		}
+		if err := w.checkNoSensitiveInside(src); err != nil {
+			return "", err
+		}
+		if err := w.copyDirLocked(src, dst, srcInfo.Mode().Perm()); err != nil {
+			return "", err
+		}
+		toRel := w.relPath(dst)
+		w.recordMetaChange(source, "copy", toRel, fromRel)
+		w.hub.notify("copy", toRel, fromRel)
+		return toRel, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return "", err
+	}
+	if err := copyRegularFile(src, dst, srcInfo.Mode().Perm()); err != nil {
+		return "", err
+	}
+	toRel := w.relPath(dst)
+	if data, ok := w.readSnapshotForHistory(dst); ok {
+		w.recordFileDiff(source, "copy", toRel, fromRel, nil, data)
+	} else {
+		w.recordMetaChange(source, "copy", toRel, fromRel)
+	}
+	w.hub.notify("copy", toRel, fromRel)
+	return toRel, nil
+}
+
+func (w *Workspace) copyDirLocked(src, dst string, rootPerm fs.FileMode) error {
+	if err := os.MkdirAll(dst, rootPerm|0o700); err != nil {
+		return err
+	}
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if p == src {
+			return nil
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		info, err := os.Lstat(p)
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			return os.MkdirAll(target, info.Mode().Perm()|0o700)
+		}
+		if !info.Mode().IsRegular() {
+			return nil // skip symlinks and special files
+		}
+		return copyRegularFile(p, target, info.Mode().Perm())
+	})
+}
+
+func copyRegularFile(src, dst string, perm fs.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".copy-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if _, err := io.Copy(tmp, in); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, dst); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 // Delete removes a file or directory. If recursive is true and rel is a directory,

@@ -78,4 +78,40 @@ func TestScopeAndAuditMiddleware(t *testing.T) {
 	if e.PrincipalID != "key:ro1" || e.AuthMethod != "api_key" || e.Tool != "read_file" || e.Result != "ok" {
 		t.Fatalf("unexpected audit entry: %+v", e)
 	}
+
+	// Consolidated action-based tools: read-only action succeeds for read-only principal.
+	res, err = session.CallTool(roCtx, &mcp.CallToolParams{
+		Name:      "skill",
+		Arguments: map[string]any{"action": "list"},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("skill(list) should be allowed for read-only principal: err=%v res=%+v", err, res)
+	}
+
+	// Mutating action on consolidated tool is rejected for read-only principal.
+	_, err = session.CallTool(roCtx, &mcp.CallToolParams{
+		Name:      "skill",
+		Arguments: map[string]any{"action": "delete", "name": "demo"},
+	})
+	if err == nil || !strings.Contains(err.Error(), auth.ErrInsufficientScope.Error()) {
+		t.Fatalf("skill(delete) expected insufficient_scope, got %v", err)
+	}
+
+	// git_write requires write scope (not admin).
+	_, err = session.CallTool(roCtx, &mcp.CallToolParams{
+		Name:      "git_write",
+		Arguments: map[string]any{"action": "add", "all": true},
+	})
+	if err == nil || !strings.Contains(err.Error(), string(auth.ScopeWrite)) {
+		t.Fatalf("git_write(add) expected ScopeWrite requirement, got %v", err)
+	}
+
+	// Unknown action fails closed to admin scope.
+	_, err = session.CallTool(roCtx, &mcp.CallToolParams{
+		Name:      "git_remote",
+		Arguments: map[string]any{"action": "bogus"},
+	})
+	if err == nil || !strings.Contains(err.Error(), string(auth.ScopeAdmin)) {
+		t.Fatalf("git_remote(bogus) expected ScopeAdmin requirement, got %v", err)
+	}
 }

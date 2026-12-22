@@ -45,7 +45,7 @@ func TestResponsiveUIAssets(t *testing.T) {
 	if i, j := strings.Index(css, "calc(100vh - 46px)"), strings.Index(css, "calc(100dvh - 46px)"); i < 0 || j < 0 || i > j {
 		t.Error("mobile .layout must declare 100vh fallback before 100dvh")
 	}
-	if !strings.Contains(css, "min-height: 100dvh") {
+	if i, j := strings.Index(css, "height: 100vh;"), strings.Index(css, "height: 100dvh;"); i < 0 || j < 0 || i > j {
 		t.Error("login body missing 100dvh with 100vh fallback")
 	}
 	for _, want := range []string{

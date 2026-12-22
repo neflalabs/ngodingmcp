@@ -161,14 +161,6 @@ type gitWriteOut struct {
 	Message string `json:"message"`
 }
 
-// additiveIdempotent marks a tool that only adds to the repository state and
-// gives the same result when repeated (staging and unstaging).
-func additiveIdempotent() *mcp.ToolAnnotations {
-	a := additive()
-	a.IdempotentHint = true
-	return a
-}
-
 // gitMessageResult is the shared result shape for git write actions that only
 // report one line.
 func gitMessageResult(msg string, err error) (*mcp.CallToolResult, any, error) {

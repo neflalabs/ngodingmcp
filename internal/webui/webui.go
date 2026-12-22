@@ -240,6 +240,7 @@ func (u *UI) filesAPI() http.Handler {
 	mux.HandleFunc("DELETE /file", u.handleDelete)
 	mux.HandleFunc("POST /mkdir", u.handleMkdir)
 	mux.HandleFunc("POST /rename", u.handleRename)
+	mux.HandleFunc("POST /copy", u.handleCopy)
 	mux.HandleFunc("GET /search", u.handleSearch)
 	mux.HandleFunc("GET /stats", u.handleStats)
 	mux.HandleFunc("GET /validate", u.handleValidate)

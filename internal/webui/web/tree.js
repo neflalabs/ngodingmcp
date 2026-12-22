@@ -61,6 +61,22 @@ export async function renderDir(parent, dir, token = treeLoadToken) {
     const actions = document.createElement("span");
     actions.className = "node-actions";
 
+    const btnCopy = document.createElement("button");
+    btnCopy.title = entry.isDir ? "Copy folder" : "Copy file";
+    btnCopy.appendChild(iconEl("copy"));
+    btnCopy.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      await copyPath(entry.path, entry.isDir);
+    });
+
+    const btnMove = document.createElement("button");
+    btnMove.title = entry.isDir ? "Move folder" : "Move file";
+    btnMove.appendChild(iconEl("move"));
+    btnMove.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      await movePath(entry.path, entry.isDir);
+    });
+
     const btnRename = document.createElement("button");
     btnRename.title = entry.isDir ? "Rename folder" : "Rename file";
     btnRename.appendChild(iconEl("pencil"));
@@ -78,7 +94,7 @@ export async function renderDir(parent, dir, token = treeLoadToken) {
       await deletePath(entry.path, entry.isDir);
     });
 
-    actions.append(btnRename, btnDel);
+    actions.append(btnCopy, btnMove, btnRename, btnDel);
 
     if (entry.isDir) {
       const btnAddFile = document.createElement("button");
@@ -88,7 +104,7 @@ export async function renderDir(parent, dir, token = treeLoadToken) {
         ev.stopPropagation();
         await newFileIn(entry.path);
       });
-      actions.insertBefore(btnAddFile, btnRename);
+      actions.insertBefore(btnAddFile, btnCopy);
     }
 
     row.appendChild(actions);
@@ -185,6 +201,57 @@ export async function renamePath(oldPath, isDir) {
     await loadTree();
     setActiveNode(state.currentPath);
     setStatus(`Renamed to ${data.path}`);
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+export async function movePath(oldPath, isDir) {
+  const to = await uiPrompt(`Move ${isDir ? "folder" : "file"} to (relative path):`, oldPath, {
+    title: "Move",
+    placeholder: "target/folder/name",
+  });
+  if (!to || to === oldPath) return;
+  try {
+    const data = await api("/rename", {
+      method: "POST",
+      body: { from: oldPath, to },
+    });
+    if (isDir) remapExpandedDirs(oldPath, data.path);
+    ctx.remapTabPaths(oldPath, data.path);
+    await loadTree();
+    setActiveNode(state.currentPath);
+    setStatus(`Moved to ${data.path}`);
+  } catch (err) {
+    setStatus(err.message, true);
+  }
+}
+
+function defaultCopyPath(srcPath, isDir) {
+  const slash = srcPath.lastIndexOf("/");
+  const dir = slash >= 0 ? srcPath.slice(0, slash + 1) : "";
+  const base = slash >= 0 ? srcPath.slice(slash + 1) : srcPath;
+  if (isDir) return `${dir}${base}-copy`;
+  const dot = base.lastIndexOf(".");
+  if (dot > 0) return `${dir}${base.slice(0, dot)}-copy${base.slice(dot)}`;
+  return `${dir}${base}-copy`;
+}
+
+export async function copyPath(oldPath, isDir) {
+  const suggested = defaultCopyPath(oldPath, isDir);
+  const to = await uiPrompt(`Copy ${isDir ? "folder" : "file"} to (relative path):`, suggested, {
+    title: "Copy",
+    placeholder: "target/folder/name",
+  });
+  if (!to || to === oldPath) return;
+  try {
+    const data = await api("/copy", {
+      method: "POST",
+      body: { from: oldPath, to },
+    });
+    await loadTree();
+    setActiveNode(state.currentPath);
+    setStatus(`Copied to ${data.path}`);
   } catch (err) {
     setStatus(err.message, true);
   }

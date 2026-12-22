@@ -2,39 +2,104 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"ngodingmcp/internal/auth"
 )
 
-// toolScope returns the minimum auth.Scope required to invoke toolName.
-// It is fail-closed: unknown tools require auth.ScopeAdmin.
-func toolScope(toolName string) auth.Scope {
+func parseToolAction(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var payload struct {
+		Action string `json:"action"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return ""
+	}
+	return strings.ToLower(strings.TrimSpace(payload.Action))
+}
+
+// toolScopeForCall returns the minimum auth.Scope required for a tool call,
+// inspecting the "action" argument for consolidated multi-action domain tools.
+// Unknown tools or actions fail closed to auth.ScopeAdmin.
+func toolScopeForCall(toolName string, args json.RawMessage) auth.Scope {
 	switch toolName {
 	// Read-only tools
 	case "read_file", "read_files", "list_files", "file_info", "project_tree",
 		"list_history", "outline", "read_symbol", "search_text",
 		"list_workspaces", "session_info", "workspace_stats", "validate_syntax",
-		"count_tokens", "list_processes", "process_logs", "port_check",
-		"process_find", "list_skills", "read_skill", "git_status", "git_diff", "git_log",
-		"git_github_runs", "git_github_run_view":
+		"count_tokens", "git_status", "git_diff", "git_log":
 		return auth.ScopeRead
 	// Write / mutation tools
 	case "write_file", "replace_text", "edit_file", "insert_text",
 		"delete_lines", "replace_lines", "apply_patch", "mkdir_path",
 		"move_path", "delete_path", "undo_file", "search_and_replace",
-		"download_file", "switch_workspace", "write_skill", "delete_skill",
-		"import_skill", "git_add", "git_unstage", "git_commit",
-		"git_create_branch", "git_switch_branch", "git_init", "git_merge",
-		"git_remote", "git_push", "git_pull", "git_fetch",
-		"git_github_create_repo", "git_github_run_rerun":
+		"download_file", "switch_workspace", "copy_between_workspaces":
 		return auth.ScopeWrite
-	// Process / command execution tools
-	case "run_command", "start_process", "stop_process", "restart_process",
-		"stop_all_processes", "process_kill_pid":
+	// Admin tools
+	case "register_workspace":
+		return auth.ScopeAdmin
+	// Execution tools
+	case "run_command":
 		return auth.ScopeRun
+	// Consolidated domain tools (action-aware)
+	case "git_write":
+		switch parseToolAction(args) {
+		case "init", "add", "unstage", "commit", "create_branch", "switch_branch":
+			return auth.ScopeWrite
+		default:
+			return auth.ScopeAdmin
+		}
+	case "git_remote":
+		switch parseToolAction(args) {
+		case "", "list":
+			return auth.ScopeRead
+		case "add", "set_url", "set-url", "remove", "rm", "fetch", "pull", "push", "merge":
+			return auth.ScopeWrite
+		default:
+			return auth.ScopeAdmin
+		}
+	case "github":
+		switch parseToolAction(args) {
+		case "runs", "run_view":
+			return auth.ScopeRead
+		case "create_repo", "run_rerun":
+			return auth.ScopeWrite
+		default:
+			return auth.ScopeAdmin
+		}
+	case "skill":
+		switch parseToolAction(args) {
+		case "list", "read":
+			return auth.ScopeRead
+		case "write", "delete", "import":
+			return auth.ScopeWrite
+		default:
+			return auth.ScopeAdmin
+		}
+	case "process":
+		switch parseToolAction(args) {
+		case "list", "logs":
+			return auth.ScopeRead
+		case "start", "stop", "restart", "stop_all":
+			return auth.ScopeRun
+		default:
+			return auth.ScopeAdmin
+		}
+	case "sysproc":
+		switch parseToolAction(args) {
+		case "port_check", "find":
+			return auth.ScopeRead
+		case "kill_pid":
+			return auth.ScopeRun
+		default:
+			return auth.ScopeAdmin
+		}
 	// Unknown tools fail closed to admin scope
 	default:
 		return auth.ScopeAdmin
@@ -58,7 +123,7 @@ func ScopeMiddleware() mcp.Middleware {
 			if !isTool || r.Params == nil {
 				return next(ctx, method, req)
 			}
-			needed := toolScope(r.Params.Name)
+			needed := toolScopeForCall(r.Params.Name, r.Params.Arguments)
 			if !p.Has(needed) {
 				return nil, fmt.Errorf("%w: tool %q requires %s", auth.ErrInsufficientScope, r.Params.Name, needed)
 			}

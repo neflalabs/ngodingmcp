@@ -192,6 +192,20 @@ func (u *UI) handleRename(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"path": p})
 }
 
+func (u *UI) handleCopy(w http.ResponseWriter, r *http.Request) {
+	var req renameRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, err)
+		return
+	}
+	p, err := u.requestWS(r).CopyFrom("webui", req.From, req.To)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"path": p})
+}
+
 func (u *UI) handleSearch(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	matches, err := u.requestWS(r).SearchText(q.Get("path"), q.Get("q"), q.Get("glob"), 200)
