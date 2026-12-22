@@ -186,6 +186,63 @@
   border-radius: 6px;
   border: 1px solid var(--border);
 }
+/* Mermaid diagrams (built-in SVG renderer) */
+.md-mermaid {
+  position: relative;
+  margin: 0.9em 0;
+  padding: 18px 16px;
+  background: var(--log-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-x: auto;
+  text-align: center;
+}
+.md-mermaid .mm-svg {
+  display: block;
+  margin: 0 auto;
+  max-width: 100%;
+  height: auto;
+  font-family: var(--mono);
+}
+.md-mermaid .mm-shape {
+  fill: var(--bg-2);
+  stroke: var(--accent);
+  stroke-width: 1.25;
+}
+.md-mermaid .mm-shape-detail {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1;
+  opacity: 0.7;
+}
+.md-mermaid .mm-label {
+  fill: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+}
+.md-mermaid .mm-edge {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.4;
+}
+.md-mermaid .mm-edge.mm-dashed {
+  stroke-dasharray: 5 4;
+}
+.md-mermaid .mm-edge.mm-thick {
+  stroke-width: 2.2;
+}
+.md-mermaid .mm-arrow {
+  fill: var(--muted);
+}
+.md-mermaid .mm-edge-label-bg {
+  fill: var(--log-bg);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.md-mermaid .mm-edge-text {
+  fill: var(--muted);
+  font-size: 11px;
+}
 @media (max-width: 768px) {
   .md-preview { padding: 14px 16px; }
 }

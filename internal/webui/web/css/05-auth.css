@@ -1,15 +1,28 @@
 /* Login */
 .login-body {
+  position: relative;
   display: grid;
   place-items: center;
   min-height: 100vh;
   min-height: 100dvh;
   padding: 20px max(12px, env(safe-area-inset-left)) 20px max(12px, env(safe-area-inset-right));
+  background-color: var(--bg);
   background-image: radial-gradient(var(--border) 1px, transparent 1px);
   background-size: 20px 20px;
 }
+.login-bg-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  z-index: 0;
+}
 .consent-card { width: min(440px, calc(100vw - 40px)); }
 .login-card {
+  position: relative;
+  z-index: 1;
   width: min(360px, calc(100vw - 40px));
   display: flex;
   flex-direction: column;
@@ -99,6 +112,9 @@ button.busy { cursor: progress; }
   to { transform: rotate(360deg); }
 }
 @media (prefers-reduced-motion: reduce) {
+  .login-bg-canvas {
+    opacity: 0.55;
+  }
   .login-card,
   .login-card:has(.error.visible),
   .login-card button[type="submit"].busy::before {

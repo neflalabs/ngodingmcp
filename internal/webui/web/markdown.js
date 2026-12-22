@@ -2,6 +2,7 @@
 // for the Web UI Edit / Preview toggle.
 
 import { escapeHtml } from "./core.js";
+import { renderMermaid } from "./mermaid.js";
 
 const MD_EXT_RE = /\.(md|markdown|mdown|mkd)$/i;
 
@@ -187,9 +188,17 @@ export function renderMarkdown(source) {
         i++;
       }
       if (i < lines.length) i++; // skip closing fence
+      const rawCode = codeLines.join("\n");
+      if (lang.toLowerCase() === "mermaid") {
+        const svg = renderMermaid(rawCode);
+        if (svg) {
+          out.push(`<div class="md-mermaid"><span class="md-code-lang">mermaid</span>${svg}</div>`);
+          continue;
+        }
+      }
       const langAttr = lang ? ` class="lang-${escapeHtml(lang)}"` : "";
       const badge = lang ? `<span class="md-code-lang">${escapeHtml(lang)}</span>` : "";
-      out.push(`<div class="md-code-block">${badge}<pre><code${langAttr}>${escapeHtml(codeLines.join("\n"))}</code></pre></div>`);
+      out.push(`<div class="md-code-block">${badge}<pre><code${langAttr}>${escapeHtml(rawCode)}</code></pre></div>`);
       continue;
     }
 
