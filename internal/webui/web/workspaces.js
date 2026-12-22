@@ -3,10 +3,294 @@
 import { $, searchResults, state, api, setStatus, formatBytes, ctx, iconEl, getActiveWorkspace, setActiveWorkspace } from "./core.js";
 import { uiConfirm, uiAlert } from "./dialog.js";
 
-export const wsState = { data: null, busy: false };
+export const wsState = {
+  data: null,
+  busy: false,
+  tab: "list",
+  filter: "",
+  searchOpen: false,
+  rootsDraft: [],
+  picker: { path: "", parent: "", home: "", dirs: [], loading: false, error: "" },
+  collapsedGroups: { saved: false, discovered: true },
+};
+
+function setWsSearchOpen(open, focusInput) {
+  wsState.searchOpen = Boolean(open);
+  const toolbar = $("wsToolbar");
+  const toggleBtn = $("btnWsSearchToggle");
+  const input = $("wsFilter");
+  if (toolbar) toolbar.classList.toggle("search-open", wsState.searchOpen);
+  if (toggleBtn) toggleBtn.setAttribute("aria-expanded", String(wsState.searchOpen));
+  if (wsState.searchOpen && focusInput && input) {
+    input.focus();
+  }
+}
 
 function wsSensitiveLabel(allow) {
-  return allow ? "sensitive files allowed" : "sensitive files blocked";
+  return allow ? "sensitive allowed" : "sensitive blocked";
+}
+
+function parseRulesInput(val) {
+  return String(val || "")
+    .split(/[\n,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function formatRulesInput(arr) {
+  return Array.isArray(arr) ? arr.join(", ") : "";
+}
+
+function makeTag(text, cls) {
+  const t = document.createElement("span");
+  t.className = "ws-tag" + (cls ? " " + cls : "");
+  t.textContent = text;
+  return t;
+}
+
+function switchWsTab(tab) {
+  wsState.tab = (tab === "form" || tab === "roots") ? tab : "list";
+  const isList = wsState.tab === "list";
+  const isForm = wsState.tab === "form";
+  const isRoots = wsState.tab === "roots";
+  $("wsTabList").classList.toggle("active", isList);
+  $("wsTabList").setAttribute("aria-selected", String(isList));
+  $("wsTabForm").classList.toggle("active", isForm);
+  $("wsTabForm").setAttribute("aria-selected", String(isForm));
+  $("wsTabRoots").classList.toggle("active", isRoots);
+  $("wsTabRoots").setAttribute("aria-selected", String(isRoots));
+  $("wsPaneList").classList.toggle("hidden", !isList);
+  $("wsPaneForm").classList.toggle("hidden", !isForm);
+  $("wsPaneRoots").classList.toggle("hidden", !isRoots);
+  if (isRoots && wsState.data) {
+    const roots = Array.isArray(wsState.data.workspaceRoots) ? wsState.data.workspaceRoots : [];
+    wsState.rootsDraft = [...roots];
+    renderRootsList();
+    updateRootsFormState();
+    loadPickerDirs(wsState.picker.path || "~");
+  }
+}
+
+function getCurrentDraftRoots() {
+  return wsState.rootsDraft;
+}
+
+function countDiscoveredUnderRoot(rootPath) {
+  const all = wsState.data && Array.isArray(wsState.data.workspaces) ? wsState.data.workspaces : [];
+  const discovered = all.filter((w) => w.discovered && w.path);
+  if (!discovered.length) return 0;
+  const cleanRoot = String(rootPath || "").replace(/\/+$/, "");
+  if (!cleanRoot) return 0;
+  if (cleanRoot.startsWith("~/")) {
+    const suffix = "/" + cleanRoot.slice(2) + "/";
+    return discovered.filter((w) => w.path.includes(suffix)).length;
+  }
+  const prefix = cleanRoot + "/";
+  return discovered.filter((w) => w.path.startsWith(prefix)).length;
+}
+
+function normalizeRootForCompare(p) {
+  return String(p || "").trim().replace(/\/+$/, "");
+}
+
+function isRootSelected(p) {
+  const norm = normalizeRootForCompare(p);
+  if (!norm) return false;
+  return wsState.rootsDraft.some((r) => normalizeRootForCompare(r) === norm);
+}
+
+function addRootPath(p) {
+  const val = normalizeRootForCompare(p);
+  if (!val) return false;
+  if (isRootSelected(val)) {
+    setStatus("root path already in list");
+    return false;
+  }
+  wsState.rootsDraft.push(val);
+  renderRootsList();
+  renderPicker();
+  updateRootsFormState();
+  return true;
+}
+
+async function loadPickerDirs(path) {
+  wsState.picker.loading = true;
+  wsState.picker.error = "";
+  renderPicker();
+  try {
+    const target = path || "~";
+    const res = await api("/workspaces/browse?path=" + encodeURIComponent(target));
+    wsState.picker.path = res.path || "";
+    wsState.picker.parent = res.parent || "";
+    wsState.picker.home = res.home || "";
+    wsState.picker.dirs = Array.isArray(res.dirs) ? res.dirs : [];
+  } catch (err) {
+    wsState.picker.error = err.message || "failed to load folders";
+  } finally {
+    wsState.picker.loading = false;
+    renderPicker();
+  }
+}
+
+function renderPicker() {
+  const pathEl = $("wsPickerPath");
+  const upBtn = $("btnWsPickerUp");
+  const homeBtn = $("btnWsPickerHome");
+  const addCurBtn = $("btnWsPickerAddCurrent");
+  const listEl = $("wsPickerList");
+  if (!listEl || !pathEl) return;
+
+  const p = wsState.picker;
+  pathEl.textContent = p.path || "~";
+  pathEl.title = p.path || "";
+  if (upBtn) upBtn.disabled = p.loading || !p.parent;
+  if (homeBtn) homeBtn.disabled = p.loading || !p.home || p.path === p.home;
+  if (addCurBtn) {
+    const already = isRootSelected(p.path);
+    addCurBtn.disabled = p.loading || !p.path || already;
+    addCurBtn.textContent = already ? "Added" : "+ Add this";
+  }
+
+  listEl.innerHTML = "";
+  if (p.loading) {
+    const li = document.createElement("li");
+    li.className = "ws-picker-empty";
+    li.textContent = "Loading folders…";
+    listEl.appendChild(li);
+    return;
+  }
+  if (p.error) {
+    const li = document.createElement("li");
+    li.className = "ws-picker-empty";
+    li.textContent = p.error;
+    listEl.appendChild(li);
+    return;
+  }
+  if (!p.dirs.length) {
+    const li = document.createElement("li");
+    li.className = "ws-picker-empty";
+    li.textContent = "No subfolders here.";
+    listEl.appendChild(li);
+    return;
+  }
+  for (const dir of p.dirs) {
+    const li = document.createElement("li");
+    li.className = "ws-picker-item";
+
+    const navBtn = document.createElement("button");
+    navBtn.type = "button";
+    navBtn.className = "ws-picker-nav";
+    navBtn.title = "Open " + dir.path;
+    navBtn.append(iconEl("folder", "ws-root-icon"));
+    const nameSpan = document.createElement("span");
+    nameSpan.className = "ws-picker-name";
+    nameSpan.textContent = dir.name;
+    navBtn.append(nameSpan);
+    navBtn.addEventListener("click", () => loadPickerDirs(dir.path));
+
+    const addBtn = document.createElement("button");
+    addBtn.type = "button";
+    const selected = isRootSelected(dir.path);
+    addBtn.className = selected ? "ghost ws-picker-add added" : "ghost ws-picker-add";
+    addBtn.textContent = selected ? "Added" : "+ Add";
+    addBtn.disabled = selected;
+    addBtn.addEventListener("click", () => addRootPath(dir.path));
+
+    li.append(navBtn, addBtn);
+    listEl.appendChild(li);
+  }
+}
+
+function renderRootsList() {
+  const list = $("wsRootsList");
+  if (!list) return;
+  list.innerHTML = "";
+  const savedSet = new Set(
+    wsState.data && Array.isArray(wsState.data.workspaceRoots) ? wsState.data.workspaceRoots : []
+  );
+  if (wsState.rootsDraft.length === 0) {
+    const empty = document.createElement("li");
+    empty.className = "ws-root-empty";
+    empty.textContent = "No discovery roots selected yet — pick a folder below.";
+    list.appendChild(empty);
+    return;
+  }
+  wsState.rootsDraft.forEach((rootPath, idx) => {
+    const li = document.createElement("li");
+    li.className = "ws-root-item";
+    const ico = iconEl("folder", "ws-root-icon");
+    const pathEl = document.createElement("code");
+    pathEl.className = "ws-root-path";
+    pathEl.textContent = rootPath;
+    pathEl.title = rootPath;
+
+    const meta = document.createElement("span");
+    meta.className = "ws-tag ws-root-badge";
+    if (!savedSet.has(rootPath)) {
+      meta.textContent = "new";
+      meta.classList.add("on");
+    } else {
+      const count = countDiscoveredUnderRoot(rootPath);
+      meta.textContent = count > 0 ? count + (count === 1 ? " folder" : " folders") : "saved";
+    }
+
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "ghost danger ws-root-remove";
+    del.title = "Remove root";
+    del.setAttribute("aria-label", "Remove " + rootPath);
+    del.appendChild(iconEl("x"));
+    del.addEventListener("click", () => {
+      wsState.rootsDraft.splice(idx, 1);
+      renderRootsList();
+      renderPicker();
+      updateRootsFormState();
+    });
+
+    li.append(ico, pathEl, meta, del);
+    list.appendChild(li);
+  });
+}
+
+function addRootFromInput() {
+  const input = $("wsRootsAddInput");
+  if (!input) return;
+  const val = input.value.trim();
+  if (!val) return;
+  addRootPath(val);
+  input.value = "";
+  input.focus();
+}
+
+function updateRootsFormState() {
+  const clearBtn = $("btnWsRootsClear");
+  const saveBtn = $("btnWsRootsSave");
+  const summaryEl = $("wsRootsSummary");
+  const savedRoots = wsState.data && Array.isArray(wsState.data.workspaceRoots)
+    ? wsState.data.workspaceRoots
+    : [];
+  const currentLines = getCurrentDraftRoots();
+  const isDirty = currentLines.join("\n") !== savedRoots.join("\n");
+  if (clearBtn) {
+    clearBtn.disabled = currentLines.length === 0;
+    clearBtn.textContent = currentLines.length === 0 && savedRoots.length > 0 ? "Clear all" : "Clear";
+  }
+  if (saveBtn) saveBtn.disabled = !isDirty;
+  if (summaryEl) {
+    const discCount = wsState.data && Array.isArray(wsState.data.workspaces)
+      ? wsState.data.workspaces.filter((w) => w.discovered).length
+      : 0;
+    if (isDirty) {
+      summaryEl.textContent = currentLines.length
+        ? currentLines.length + (currentLines.length === 1 ? " root path" : " root paths") + " — unsaved changes"
+        : "All discovery roots will be cleared on save";
+    } else if (savedRoots.length === 0) {
+      summaryEl.textContent = "No discovery roots configured yet.";
+    } else {
+      summaryEl.textContent = savedRoots.length + (savedRoots.length === 1 ? " root active · " : " roots active · ") +
+        discCount + (discCount === 1 ? " workspace auto-discovered" : " workspaces auto-discovered");
+    }
+  }
 }
 
 export function renderWorkspaceButton() {
@@ -112,73 +396,200 @@ function startSessionPolling() {
   }, 4000);
 }
 
-export function renderWorkspaces() {
-  const d = wsState.data;
-  if (!d) return;
-  const active = $("wsActive");
-  active.innerHTML = "";
-  active.append("Active: ");
-  const code = document.createElement("code");
-  code.textContent = d.activeRoot;
-  active.append(code);
-  active.append(" · " + wsSensitiveLabel(d.effective.allowSensitive) + " · max " + formatBytes(d.effective.maxFileBytes) + " per file");
+function matchesFilter(w, q) {
+  if (!q) return true;
+  const hay = [
+    w.name,
+    w.path,
+    w.active ? "active" : "",
+    w.discovered ? "discovered" : "saved",
+    w.missing ? "missing" : "",
+    w.runTier || "",
+  ]
+    .join(" ")
+    .toLowerCase();
+  return hay.includes(q);
+}
 
-  const list = $("wsList");
-  list.innerHTML = "";
-  for (const w of d.workspaces) {
-    const li = document.createElement("li");
-    li.className = "ws-item" + (w.active ? " active" : "");
+function shortPath(p) {
+  if (!p) return "";
+  const parts = p.split("/").filter(Boolean);
+  if (parts.length <= 3) return p;
+  return "…/" + parts.slice(-3).join("/");
+}
 
-    const main = document.createElement("div");
-    main.className = "ws-item-main";
-    const nameRow = document.createElement("div");
-    nameRow.className = "ws-item-name";
-    nameRow.append(w.name);
-    if (w.active) {
-      const t = document.createElement("span");
-      t.className = "ws-tag on";
-      t.textContent = "active";
-      nameRow.append(t);
-    }
-    if (w.missing) {
-      const t = document.createElement("span");
-      t.className = "ws-tag warn";
-      t.textContent = "folder missing";
-      nameRow.append(t);
-    }
-    const path = document.createElement("div");
-    path.className = "ws-item-path";
-    path.textContent = w.path;
-    path.title = w.path;
+function buildWorkspaceItem(w) {
+  const li = document.createElement("li");
+  li.className = "ws-item" + (w.active ? " active" : "") + (w.discovered ? " discovered" : "") + (w.missing ? " missing" : "");
+
+  const dot = document.createElement("span");
+  dot.className = "ws-dot" + (w.active ? " on" : (w.missing ? " warn" : (w.discovered ? " auto" : "")));
+  dot.setAttribute("aria-hidden", "true");
+
+  const main = document.createElement("div");
+  main.className = "ws-item-main";
+
+  const nameRow = document.createElement("div");
+  nameRow.className = "ws-item-name";
+  const title = document.createElement("span");
+  title.className = "ws-item-title";
+  title.textContent = w.name;
+  nameRow.append(title);
+  if (w.missing) nameRow.append(makeTag("missing", "warn"));
+  if (w.discovered) nameRow.append(makeTag("auto", "discovered"));
+
+  const path = document.createElement("div");
+  path.className = "ws-item-path";
+  path.textContent = shortPath(w.path);
+  path.title = w.path;
+
+  main.append(nameRow, path);
+
+  const badges = [];
+  if (w.runTier) badges.push(makeTag("tier: " + w.runTier, "tier"));
+  if (w.allowSensitive === true) badges.push(makeTag("sensitive: on", "warn"));
+  else if (w.allowSensitive === false) badges.push(makeTag("sensitive: off"));
+  if (w.maxFileBytes > 0) badges.push(makeTag("max " + formatBytes(w.maxFileBytes)));
+  const ruleCount = (Array.isArray(w.customAllow) ? w.customAllow.length : 0) +
+    (Array.isArray(w.customDeny) ? w.customDeny.length : 0);
+  if (ruleCount > 0) badges.push(makeTag(ruleCount + (ruleCount === 1 ? " rule" : " rules")));
+
+  if (badges.length > 0) {
     const meta = document.createElement("div");
     meta.className = "ws-item-meta";
-    const sens = w.allowSensitive === null || w.allowSensitive === undefined
-      ? "sensitive: default"
-      : (w.allowSensitive ? "sensitive: allowed" : "sensitive: blocked");
-    const max = w.maxFileBytes > 0 ? "max " + formatBytes(w.maxFileBytes) : "max: default";
-    meta.textContent = sens + " · " + max;
-    main.append(nameRow, path, meta);
+    meta.append(...badges);
+    main.append(meta);
+  }
 
-    const actions = document.createElement("div");
-    actions.className = "ws-item-actions";
+  const actions = document.createElement("div");
+  actions.className = "ws-item-actions";
+  if (w.active) {
+    const badge = document.createElement("span");
+    badge.className = "ws-current-pill";
+    badge.textContent = "Current";
+    actions.append(badge);
+  } else {
     const open = document.createElement("button");
-    open.className = "primary";
-    open.textContent = w.active ? "active" : "open";
-    open.disabled = w.active || w.missing || wsState.busy;
+    open.className = "primary ws-btn-open";
+    open.textContent = "Open";
+    open.disabled = w.missing || wsState.busy;
     open.addEventListener("click", () => switchWorkspace(w.name));
+    actions.append(open);
+  }
+
+  if (w.discovered) {
+    const saveDisc = document.createElement("button");
+    saveDisc.className = "ghost";
+    saveDisc.textContent = "Save";
+    saveDisc.title = "Save this discovered folder to customize its settings";
+    saveDisc.addEventListener("click", () => saveDiscoveredWorkspace(w));
+    actions.append(saveDisc);
+  } else {
     const edit = document.createElement("button");
     edit.className = "ghost";
-    edit.textContent = "edit";
+    edit.textContent = "Edit";
     edit.addEventListener("click", () => editWorkspace(w));
     const del = document.createElement("button");
-    del.className = "ghost danger";
+    del.className = "ghost danger ws-btn-del";
     del.appendChild(iconEl("x"));
     del.title = "Remove from the list (the folder is not touched)";
     del.addEventListener("click", () => deleteWorkspace(w.name));
-    actions.append(open, edit, del);
+    actions.append(edit, del);
+  }
 
-    li.append(main, actions);
-    list.appendChild(li);
+  li.append(dot, main, actions);
+  return li;
+}
+
+export function renderWorkspaces() {
+  const d = wsState.data;
+  if (!d) return;
+
+  const total = Array.isArray(d.workspaces) ? d.workspaces.length : 0;
+  const countEl = $("wsCount");
+  if (countEl) countEl.textContent = total ? String(total) : "";
+
+  const active = $("wsActive");
+  active.innerHTML = "";
+  const activeLabel = document.createElement("span");
+  activeLabel.className = "ws-active-label";
+  activeLabel.textContent = d.activeName || "unsaved folder";
+  const code = document.createElement("code");
+  code.textContent = shortPath(d.activeRoot);
+  code.title = d.activeRoot;
+  const eff = document.createElement("span");
+  eff.className = "ws-active-eff";
+  eff.textContent = wsSensitiveLabel(d.effective.allowSensitive) + " · max " + formatBytes(d.effective.maxFileBytes);
+  active.append(activeLabel, code, eff);
+
+  const rootsInfo = $("wsRootsInfo");
+  if (rootsInfo) {
+    const roots = Array.isArray(d.workspaceRoots) ? d.workspaceRoots : [];
+    rootsInfo.classList.remove("hidden");
+    if (roots.length > 0) {
+      rootsInfo.textContent = "Discovery roots (" + roots.length + "): " + roots.join(", ");
+      rootsInfo.title = roots.join("\n") + "\nClick to edit discovery roots";
+    } else {
+      rootsInfo.textContent = "No discovery roots configured — click to add in Roots";
+      rootsInfo.title = "Open Roots tab to configure workspaceRoots";
+    }
+  }
+
+  const list = $("wsList");
+  list.innerHTML = "";
+  const q = wsState.filter.trim().toLowerCase();
+  const visible = (d.workspaces || []).filter((w) => matchesFilter(w, q));
+
+  const emptyFilter = $("wsEmptyFilter");
+  if (emptyFilter) {
+    emptyFilter.classList.toggle("hidden", !(total > 0 && visible.length === 0));
+  }
+
+  const saved = visible.filter((w) => !w.discovered);
+  const discovered = visible.filter((w) => w.discovered);
+  const showHeaders = saved.length > 0 && discovered.length > 0;
+
+  if (saved.length > 0) {
+    const isCollapsed = showHeaders && !q && wsState.collapsedGroups.saved;
+    if (showHeaders) {
+      const h = document.createElement("li");
+      h.className = "ws-group-label" + (isCollapsed ? " collapsed" : "");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ws-group-toggle";
+      btn.setAttribute("aria-expanded", String(!isCollapsed));
+      btn.append(iconEl("chevron", "ws-group-chev"), document.createTextNode("Saved (" + saved.length + ")"));
+      btn.addEventListener("click", () => {
+        wsState.collapsedGroups.saved = !wsState.collapsedGroups.saved;
+        renderWorkspaces();
+      });
+      h.appendChild(btn);
+      list.appendChild(h);
+    }
+    if (!isCollapsed) {
+      for (const w of saved) list.appendChild(buildWorkspaceItem(w));
+    }
+  }
+  if (discovered.length > 0) {
+    const isCollapsed = showHeaders && !q && wsState.collapsedGroups.discovered;
+    if (showHeaders) {
+      const h = document.createElement("li");
+      h.className = "ws-group-label" + (isCollapsed ? " collapsed" : "");
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ws-group-toggle";
+      btn.setAttribute("aria-expanded", String(!isCollapsed));
+      btn.append(iconEl("chevron", "ws-group-chev"), document.createTextNode("Auto-discovered (" + discovered.length + ")"));
+      btn.addEventListener("click", () => {
+        wsState.collapsedGroups.discovered = !wsState.collapsedGroups.discovered;
+        renderWorkspaces();
+      });
+      h.appendChild(btn);
+      list.appendChild(h);
+    }
+    if (!isCollapsed) {
+      for (const w of discovered) list.appendChild(buildWorkspaceItem(w));
+    }
   }
 
   const warn = $("wsProcWarn");
@@ -193,7 +604,7 @@ export function renderWorkspaces() {
   renderActiveSessions(d);
 
   $("wsDefaults").textContent = "Defaults: " + wsSensitiveLabel(d.defaults.allowSensitive) +
-    ", max " + formatBytes(d.defaults.maxFileBytes) + " per file. Empty settings inherit these.";
+    ", max " + formatBytes(d.defaults.maxFileBytes) + " per file. Empty settings inherit global defaults.";
 }
 
 export function resetWorkspaceForm() {
@@ -203,7 +614,9 @@ export function resetWorkspaceForm() {
   $("wsFormPath").value = "";
   $("wsFormSensitive").value = "";
   $("wsFormMaxMB").value = "";
-  $("btnWsCancelEdit").classList.add("hidden");
+  $("wsFormRunTier").value = "";
+  $("wsFormCustomAllow").value = "";
+  $("wsFormCustomDeny").value = "";
 }
 
 function editWorkspace(w) {
@@ -214,12 +627,29 @@ function editWorkspace(w) {
   $("wsFormSensitive").value = w.allowSensitive === null || w.allowSensitive === undefined
     ? "" : (w.allowSensitive ? "allow" : "block");
   $("wsFormMaxMB").value = w.maxFileBytes > 0 ? String(+(w.maxFileBytes / 1048576).toFixed(2)) : "";
-  $("btnWsCancelEdit").classList.remove("hidden");
+  $("wsFormRunTier").value = w.runTier || "";
+  $("wsFormCustomAllow").value = formatRulesInput(w.customAllow);
+  $("wsFormCustomDeny").value = formatRulesInput(w.customDeny);
+  switchWsTab("form");
+  $("wsFormName").focus();
+}
+
+function saveDiscoveredWorkspace(w) {
+  resetWorkspaceForm();
+  $("wsFormTitle").textContent = "Save “" + w.name + "”";
+  $("wsFormName").value = w.name;
+  $("wsFormPath").value = w.path;
+  switchWsTab("form");
   $("wsFormName").focus();
 }
 
 export async function openWorkspacesModal() {
   resetWorkspaceForm();
+  wsState.filter = "";
+  const filterEl = $("wsFilter");
+  if (filterEl) filterEl.value = "";
+  setWsSearchOpen(false, false);
+  switchWsTab("list");
   $("workspacesModal").showModal();
   startSessionPolling();
   try {
@@ -235,11 +665,17 @@ export async function saveWorkspace(ev) {
   const original = $("wsOriginal").value;
   const sens = $("wsFormSensitive").value;
   const mb = parseFloat($("wsFormMaxMB").value);
+  const runTier = $("wsFormRunTier").value;
+  const customAllow = parseRulesInput($("wsFormCustomAllow").value);
+  const customDeny = parseRulesInput($("wsFormCustomDeny").value);
   const body = {
     name: $("wsFormName").value.trim(),
     path: $("wsFormPath").value.trim(),
     allowSensitive: sens === "" ? null : sens === "allow",
     maxFileBytes: mb > 0 ? Math.round(mb * 1048576) : 0,
+    runTier: runTier || "",
+    customAllow,
+    customDeny,
   };
   if (body.allowSensitive === true && !(await uiConfirm("Allow .env files and private keys in this workspace? The AI will be able to read them.", {
     danger: true,
@@ -253,6 +689,7 @@ export async function saveWorkspace(ev) {
     renderWorkspaceButton();
     renderWorkspaces();
     resetWorkspaceForm();
+    switchWsTab("list");
     setStatus(original ? "workspace updated" : "workspace saved");
   } catch (err) {
     setStatus(err.message, true);
@@ -312,12 +749,106 @@ async function switchWorkspace(name) {
   }
 }
 
+async function saveWorkspaceRoots(ev) {
+  ev.preventDefault();
+  const lines = getCurrentDraftRoots();
+  try {
+    wsState.data = await api("/workspaces/roots", {
+      method: "PUT",
+      body: { workspaceRoots: lines },
+    });
+    wsState.rootsDraft = [...lines];
+    renderWorkspaceButton();
+    renderWorkspaces();
+    renderRootsList();
+    renderPicker();
+    updateRootsFormState();
+    switchWsTab("list");
+    setStatus(lines.length ? "discovery roots saved" : "discovery roots cleared");
+  } catch (err) {
+    setStatus(err.message, true);
+    await uiAlert(err.message, { title: "Discovery roots" });
+  }
+}
+
 export function bindWorkspaceListeners() {
   $("btnWorkspaces").addEventListener("click", openWorkspacesModal);
   $("btnCloseWorkspaces").addEventListener("click", () => $("workspacesModal").close());
   $("workspacesModal").addEventListener("close", stopSessionPolling);
+  $("wsTabList").addEventListener("click", () => switchWsTab("list"));
+  $("wsTabForm").addEventListener("click", () => switchWsTab("form"));
+  $("wsTabRoots").addEventListener("click", () => {
+    switchWsTab("roots");
+  });
+  $("wsRootsInfo").addEventListener("click", () => {
+    switchWsTab("roots");
+  });
+  $("wsRootsForm").addEventListener("submit", saveWorkspaceRoots);
+  $("btnWsPickerUp").addEventListener("click", () => {
+    if (wsState.picker.parent) loadPickerDirs(wsState.picker.parent);
+  });
+  $("btnWsPickerHome").addEventListener("click", () => loadPickerDirs(wsState.picker.home || "~"));
+  $("btnWsPickerAddCurrent").addEventListener("click", () => {
+    if (wsState.picker.path) addRootPath(wsState.picker.path);
+  });
+  $("btnWsRootsAdd").addEventListener("click", addRootFromInput);
+  $("wsRootsAddInput").addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      addRootFromInput();
+    }
+  });
+  $("btnWsRootsClear").addEventListener("click", () => {
+    wsState.rootsDraft = [];
+    renderRootsList();
+    renderPicker();
+    updateRootsFormState();
+  });
+  $("btnWsClearFilter").addEventListener("click", () => {
+    wsState.filter = "";
+    const filterEl = $("wsFilter");
+    if (filterEl) {
+      filterEl.value = "";
+      filterEl.focus();
+    }
+    renderWorkspaces();
+  });
+  $("btnWsSearchToggle").addEventListener("click", () => {
+    if (wsState.searchOpen && !wsState.filter.trim()) {
+      setWsSearchOpen(false, false);
+    } else {
+      setWsSearchOpen(true, true);
+    }
+  });
+  $("wsFilter").addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") {
+      if (wsState.filter) {
+        wsState.filter = "";
+        ev.target.value = "";
+        renderWorkspaces();
+      }
+      setWsSearchOpen(false, false);
+    }
+  });
+  $("wsFilter").addEventListener("blur", () => {
+    if (!wsState.filter.trim()) {
+      setWsSearchOpen(false, false);
+    }
+  });
+  $("btnWsAddNew").addEventListener("click", () => {
+    resetWorkspaceForm();
+    switchWsTab("form");
+    $("wsFormName").focus();
+  });
+  $("wsFilter").addEventListener("input", (ev) => {
+    wsState.filter = ev.target.value;
+    renderWorkspaces();
+  });
   $("wsForm").addEventListener("submit", saveWorkspace);
-  $("btnWsCancelEdit").addEventListener("click", resetWorkspaceForm);
+  $("btnWsCancelEdit").addEventListener("click", () => {
+    resetWorkspaceForm();
+    switchWsTab("list");
+  });
   $("btnWsUseCurrent").addEventListener("click", () => {
     if (!wsState.data) return;
     $("wsFormPath").value = wsState.data.activeRoot;

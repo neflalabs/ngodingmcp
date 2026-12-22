@@ -11,7 +11,14 @@
   lintas-situs menuju halaman consent OAuth; POST lintas-situs tetap tidak
   membawa cookie, dan consent POST dilindungi CSRF token. Logout mencabut sesi
   di server. Restart server = semua sesi Web UI hilang. Login dibatasi 5
-  percobaan gagal per menit per IP.
+  percobaan gagal per menit per IP (throttle diperiksa sebelum validasi token).
+  Jalur header `Authorization: Bearer` / `X-API-Key` juga dibatasi 5 kegagalan
+  per menit per IP (atau `/64` untuk IPv6).
+- Endpoint `/api/*` menerapkan otorisasi *fail-closed* per method dan rute:
+  `/settings*`, `/restart`, dan mutasi `/processes*` wajib `workspace:admin`,
+  `GET`/`HEAD` lainnya wajib `workspace:read`, dan mutasi lainnya wajib
+  `workspace:write`. `clientTokens` ditolak (`403`) di `/api/*` karena hanya
+  diperuntukkan bagi `/mcp`.
 - Semua respons HTTP membawa header hardening: `Content-Security-Policy`
   (`default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self';
   frame-ancestors 'none'; base-uri 'self'; form-action 'self'`),

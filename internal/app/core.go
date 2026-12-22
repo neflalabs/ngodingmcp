@@ -9,6 +9,7 @@ import (
 	"context"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -152,20 +153,30 @@ func NewCore(cfg Config) (*Core, error) {
 	restarter := selfrestart.New(logger)
 
 	buildRunner := func(root string) (*runner.Runner, error) {
+		customAllow := append([]string(nil), cfg.RunCustomAllow...)
+		customDeny := append([]string(nil), cfg.RunCustomDeny...)
+		effectiveTier := cfg.RunTier
+		if saved := findSavedByRoot(config.Load().Workspaces, root); saved != nil {
+			if strings.TrimSpace(saved.RunTier) != "" {
+				effectiveTier = strings.TrimSpace(saved.RunTier)
+			}
+			customAllow = append(customAllow, saved.CustomAllow...)
+			customDeny = append(customDeny, saved.CustomDeny...)
+		}
 		if len(cfg.RunAllowlist) > 0 || len(cfg.RunExactAllowlist) > 0 {
 			return runner.New(runner.Options{
 				Root:           root,
 				Allowlist:      cfg.RunAllowlist,
 				ExactAllowlist: cfg.RunExactAllowlist,
-				CustomAllow:    cfg.RunCustomAllow,
-				CustomDeny:     cfg.RunCustomDeny,
+				CustomAllow:    customAllow,
+				CustomDeny:     customDeny,
 				Timeout:        cfg.RunTimeout,
 				Restart:        restarter.Schedule,
 			})
 		}
 		tier := runner.TierOps
-		if cfg.RunTier != "" {
-			t, err := runner.ParseTier(cfg.RunTier)
+		if effectiveTier != "" {
+			t, err := runner.ParseTier(effectiveTier)
 			if err != nil {
 				return nil, err
 			}
@@ -174,8 +185,8 @@ func NewCore(cfg Config) (*Core, error) {
 		return runner.New(runner.Options{
 			Root:        root,
 			Tier:        tier,
-			CustomAllow: cfg.RunCustomAllow,
-			CustomDeny:  cfg.RunCustomDeny,
+			CustomAllow: customAllow,
+			CustomDeny:  customDeny,
 			Timeout:     cfg.RunTimeout,
 			Restart:     restarter.Schedule,
 		})

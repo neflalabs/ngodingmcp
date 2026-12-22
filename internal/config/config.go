@@ -28,6 +28,9 @@ type Config struct {
 	AllowDownload bool `json:"allowDownload,omitempty"`
 	// Workspaces are the saved workspaces listed in the Web UI selector.
 	Workspaces []SavedWorkspace `json:"workspaces,omitempty"`
+	// WorkspaceRoots are parent directories whose direct subfolders are
+	// auto-discovered as workspaces and eligible for safe register_workspace.
+	WorkspaceRoots []string `json:"workspaceRoots,omitempty"`
 	// PublicURL is the external base URL of this server (e.g.
 	// "https://mcp.example.com"), used as the OAuth issuer/resource
 	// identifier. Empty means it is derived per request from the Host header.

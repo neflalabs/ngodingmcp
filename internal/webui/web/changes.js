@@ -7,10 +7,63 @@ import { uiConfirm } from "./dialog.js";
 const recentFileBadges = new Map(); // path -> "M" | "N"
 
 let activeFilter = "all";
+let searchQuery = "";
+let searchOpen = false;
+let allChanges = [];
 let changesList = [];
 let selectedId = null;
 let selectedDetail = null;
 let unreadCount = 0;
+
+function splitFilePath(p) {
+  const s = String(p || "");
+  const idx = s.lastIndexOf("/");
+  if (idx === -1) return { dir: "", name: s };
+  return { dir: s.slice(0, idx + 1), name: s.slice(idx + 1) };
+}
+
+function setChangesSearchOpen(open, focusInput) {
+  searchOpen = Boolean(open);
+  const toolbar = $("changesToolbar");
+  const toggleBtn = $("btnChangesSearchToggle");
+  const input = $("changesFilterInput");
+  if (toolbar) toolbar.classList.toggle("search-open", searchOpen);
+  if (toggleBtn) toggleBtn.setAttribute("aria-expanded", String(searchOpen));
+  if (searchOpen && focusInput && input) input.focus();
+}
+
+function updateFilterChips() {
+  const counts = { all: allChanges.length, edit: 0, create: 0, delete: 0 };
+  for (const chg of allChanges) {
+    if (chg.op === "edit" || chg.op === "create" || chg.op === "delete") {
+      counts[chg.op]++;
+    }
+  }
+  const labels = { all: "All", edit: "Edit", create: "Create", delete: "Delete" };
+  document.querySelectorAll(".changes-chip").forEach((chip) => {
+    const key = chip.dataset.changeFilter || "all";
+    const n = counts[key] ?? 0;
+    chip.textContent = `${labels[key] || key} (${n})`;
+    chip.classList.toggle("is-empty", key !== "all" && n === 0);
+  });
+}
+
+function applyChangesFilter() {
+  const q = searchQuery.trim().toLowerCase();
+  changesList = allChanges.filter((chg) => {
+    if (activeFilter !== "all" && chg.op !== activeFilter) return false;
+    if (!q) return true;
+    const hay = `${chg.path || ""} ${chg.oldPath || ""} ${chg.op || ""} ${chg.source || ""}`.toLowerCase();
+    return hay.includes(q);
+  });
+  updateFilterChips();
+  renderTimeline();
+  if (selectedId && !changesList.some((c) => c.id === selectedId)) {
+    selectedId = null;
+    selectedDetail = null;
+    renderDiffView(null);
+  }
+}
 
 export function getTreeChangeBadge(path) {
   return recentFileBadges.get(path) || "";
@@ -64,41 +117,58 @@ function renderTimeline() {
     listEl.textContent = "";
     const empty = document.createElement("div");
     empty.className = "logs-empty";
-    empty.textContent = "No code changes recorded yet.";
+    empty.textContent = allChanges.length ? "No changes match your filter." : "No code changes recorded yet.";
     listEl.appendChild(empty);
     return;
   }
   const frag = document.createDocumentFragment();
   for (const chg of changesList) {
+    const opType = chg.op || "edit";
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "change-item" + (chg.id === selectedId ? " is-selected" : "");
+    btn.className = `change-item change-item-${opType}` + (chg.id === selectedId ? " is-selected" : "");
     btn.dataset.id = chg.id;
 
-    const top = document.createElement("div");
-    top.className = "change-item-top";
+    const fullPath = opType === "rename" && chg.oldPath ? `${chg.oldPath} → ${chg.path}` : chg.path;
+    const { dir, name } = splitFilePath(chg.path);
 
-    const op = document.createElement("span");
-    op.className = `change-op change-op-${chg.op || "edit"}`;
-    op.textContent = `${opGlyph(chg.op)} ${chg.op || "change"}`;
-    top.appendChild(op);
-
-    const src = document.createElement("span");
-    src.className = `change-src change-src-${chg.source || "mcp"}`;
-    src.textContent = chg.source === "webui" ? "Web UI" : "MCP";
-    top.appendChild(src);
+    const fileRow = document.createElement("div");
+    fileRow.className = "change-file-row";
+    const fileName = document.createElement("span");
+    fileName.className = "change-filename";
+    fileName.textContent = opType === "rename" && chg.oldPath ? fullPath : (name || chg.path);
+    fileName.title = fullPath;
+    fileRow.appendChild(fileName);
 
     const time = document.createElement("span");
     time.className = "change-time";
     time.textContent = formatRelTime(chg.time);
-    top.appendChild(time);
+    fileRow.appendChild(time);
 
-    const pathRow = document.createElement("div");
-    pathRow.className = "change-path";
-    pathRow.textContent = chg.op === "rename" && chg.oldPath ? `${chg.oldPath} → ${chg.path}` : chg.path;
-    pathRow.title = pathRow.textContent;
+    btn.appendChild(fileRow);
 
-    const stats = document.createElement("div");
+    if (dir && !(opType === "rename" && chg.oldPath)) {
+      const dirEl = document.createElement("div");
+      dirEl.className = "change-dir";
+      dirEl.textContent = dir;
+      dirEl.title = fullPath;
+      btn.appendChild(dirEl);
+    }
+
+    const meta = document.createElement("div");
+    meta.className = "change-meta-row";
+
+    const opLabel = document.createElement("span");
+    opLabel.className = `change-op change-op-${opType}`;
+    opLabel.textContent = opType;
+    meta.appendChild(opLabel);
+
+    const src = document.createElement("span");
+    src.className = `change-src change-src-${chg.source || "mcp"}`;
+    src.textContent = chg.source === "webui" ? "Web UI" : "MCP";
+    meta.appendChild(src);
+
+    const stats = document.createElement("span");
     stats.className = "change-stats";
     if (chg.added > 0) {
       const add = document.createElement("span");
@@ -124,10 +194,9 @@ function renderTimeline() {
       tr.textContent = "truncated";
       stats.appendChild(tr);
     }
+    if (stats.childNodes.length > 0) meta.appendChild(stats);
 
-    btn.appendChild(top);
-    btn.appendChild(pathRow);
-    if (stats.childNodes.length > 0) btn.appendChild(stats);
+    btn.appendChild(meta);
     btn.addEventListener("click", () => selectChange(chg.id));
     frag.appendChild(btn);
   }
@@ -137,6 +206,7 @@ function renderTimeline() {
 
 function renderDiffView(detail) {
   const titleEl = $("changesDetailTitle");
+  const metaEl = $("changesDetailMeta");
   const diffEl = $("changesDiffView");
   const btnCopy = $("btnChangesCopy");
   const btnOpen = $("btnChangesOpen");
@@ -144,6 +214,7 @@ function renderDiffView(detail) {
 
   if (!detail) {
     titleEl.textContent = "Select a change";
+    if (metaEl) metaEl.textContent = "";
     if (btnCopy) btnCopy.classList.add("hidden");
     if (btnOpen) btnOpen.classList.add("hidden");
     diffEl.textContent = "";
@@ -157,6 +228,29 @@ function renderDiffView(detail) {
   titleEl.textContent = detail.op === "rename" && detail.oldPath
     ? `${detail.oldPath} → ${detail.path}`
     : detail.path;
+  titleEl.title = titleEl.textContent;
+
+  if (metaEl) {
+    metaEl.textContent = "";
+    const srcLabel = detail.source === "webui" ? "Web UI" : "MCP";
+    const rel = formatRelTime(detail.time);
+    const info = document.createElement("span");
+    info.textContent = `${detail.op || "edit"} · ${srcLabel}${rel ? " · " + rel : ""}`;
+    metaEl.appendChild(info);
+    if (detail.added > 0) {
+      const add = document.createElement("span");
+      add.className = "diff-stat-add";
+      add.textContent = `+${detail.added}`;
+      metaEl.appendChild(add);
+    }
+    if (detail.removed > 0) {
+      const rem = document.createElement("span");
+      rem.className = "diff-stat-rem";
+      rem.textContent = `-${detail.removed}`;
+      metaEl.appendChild(rem);
+    }
+  }
+
   if (btnCopy) {
     btnCopy.classList.toggle("hidden", !detail.diff);
   }
@@ -184,22 +278,55 @@ function renderDiffView(detail) {
   const lines = detail.diff.split("\n");
   const pre = document.createElement("div");
   pre.className = "diff-lines";
+  let oldLn = null;
+  let newLn = null;
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (i === lines.length - 1 && line === "") continue;
+    // Hide redundant --- / +++ git headers (kept in Copy diff).
+    if (line.startsWith("--- ") || line.startsWith("+++ ")) continue;
+
+    if (line.startsWith("@@")) {
+      const m = line.match(/@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@/);
+      if (m) {
+        oldLn = parseInt(m[1], 10);
+        newLn = parseInt(m[2], 10);
+      }
+      const row = document.createElement("div");
+      row.className = "diff-line diff-hunk";
+      row.textContent = line;
+      pre.appendChild(row);
+      continue;
+    }
+
     const row = document.createElement("div");
     let cls = "diff-line diff-ctx";
-    if (line.startsWith("+++") || line.startsWith("---")) {
-      cls = "diff-line diff-hdr";
-    } else if (line.startsWith("@@")) {
-      cls = "diff-line diff-hunk";
-    } else if (line.startsWith("+")) {
+    let oldText = "";
+    let newText = "";
+    if (line.startsWith("+")) {
       cls = "diff-line diff-add";
+      if (newLn !== null) newText = String(newLn++);
     } else if (line.startsWith("-")) {
       cls = "diff-line diff-rem";
+      if (oldLn !== null) oldText = String(oldLn++);
+    } else {
+      if (oldLn !== null) oldText = String(oldLn++);
+      if (newLn !== null) newText = String(newLn++);
     }
     row.className = cls;
-    row.textContent = line || " ";
+
+    const gOld = document.createElement("span");
+    gOld.className = "diff-ln";
+    gOld.textContent = oldText;
+    const gNew = document.createElement("span");
+    gNew.className = "diff-ln";
+    gNew.textContent = newText;
+    const code = document.createElement("span");
+    code.className = "diff-code";
+    code.textContent = line || " ";
+
+    row.append(gOld, gNew, code);
     pre.appendChild(row);
   }
   diffEl.textContent = "";
@@ -232,16 +359,10 @@ async function selectChange(id) {
 export async function loadChanges() {
   const seq = ++changesLoadSeq;
   try {
-    const opParam = activeFilter && activeFilter !== "all" ? `&op=${encodeURIComponent(activeFilter)}` : "";
-    const data = await api(`/changes?limit=100${opParam}`);
+    const data = await api("/changes?limit=100");
     if (seq !== changesLoadSeq) return;
-    changesList = Array.isArray(data.changes) ? data.changes : [];
-    renderTimeline();
-    if (selectedId && !changesList.some((c) => c.id === selectedId)) {
-      selectedId = null;
-      selectedDetail = null;
-      renderDiffView(null);
-    }
+    allChanges = Array.isArray(data.changes) ? data.changes : [];
+    applyChangesFilter();
     if (!selectedId && changesList.length > 0 && window.innerWidth > 720) {
       await selectChange(changesList[0].id);
     }
@@ -276,6 +397,7 @@ export function notifyWorkspaceChangeEvent(ev) {
 }
 
 export function resetChanges() {
+  allChanges = [];
   changesList = [];
   selectedId = null;
   selectedDetail = null;
@@ -288,6 +410,7 @@ export function resetChanges() {
   if (modal && modal.open) {
     loadChanges();
   } else {
+    updateFilterChips();
     renderTimeline();
     renderDiffView(null);
   }
@@ -298,6 +421,10 @@ export async function openChangesModal() {
   if (!modal) return;
   unreadCount = 0;
   updateUnreadBadge();
+  searchQuery = "";
+  const input = $("changesFilterInput");
+  if (input) input.value = "";
+  setChangesSearchOpen(false, false);
   if (!modal.open) modal.showModal();
   await loadChanges();
 }
@@ -327,10 +454,12 @@ export function bindChanges() {
       if (!ok) return;
       try {
         await api("/changes", { method: "DELETE" });
+        allChanges = [];
         changesList = [];
         selectedId = null;
         selectedDetail = null;
         recentFileBadges.clear();
+        updateFilterChips();
         renderTimeline();
         renderDiffView(null);
         setStatus("change history cleared");
@@ -358,12 +487,40 @@ export function bindChanges() {
     });
   }
 
+  const btnSearchToggle = $("btnChangesSearchToggle");
+  const filterInput = $("changesFilterInput");
+  if (btnSearchToggle) {
+    btnSearchToggle.addEventListener("click", () => {
+      if (searchOpen && !searchQuery.trim()) setChangesSearchOpen(false, false);
+      else setChangesSearchOpen(true, true);
+    });
+  }
+  if (filterInput) {
+    filterInput.addEventListener("input", (ev) => {
+      searchQuery = ev.target.value;
+      applyChangesFilter();
+    });
+    filterInput.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") {
+        if (searchQuery) {
+          searchQuery = "";
+          ev.target.value = "";
+          applyChangesFilter();
+        }
+        setChangesSearchOpen(false, false);
+      }
+    });
+    filterInput.addEventListener("blur", () => {
+      if (!searchQuery.trim()) setChangesSearchOpen(false, false);
+    });
+  }
+
   document.querySelectorAll(".changes-chip").forEach((chip) => {
     chip.addEventListener("click", () => {
       document.querySelectorAll(".changes-chip").forEach((c) => c.classList.remove("is-active"));
       chip.classList.add("is-active");
       activeFilter = chip.dataset.changeFilter || "all";
-      loadChanges();
+      applyChangesFilter();
     });
   });
 }

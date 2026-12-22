@@ -36,6 +36,8 @@ var (
 		"docker compose ps",
 		"docker compose logs",
 		"docker compose config",
+		"npm outdated",
+		"npm audit",
 	}
 	readExact = []string{
 		"go version",
@@ -53,6 +55,7 @@ var (
 	buildPrefixes = []string{
 		"gofmt",
 		"git branch",
+		"git clone",
 		"go build",
 		"go test",
 		"node",
@@ -147,9 +150,12 @@ var (
 		"pnpm run typecheck:*",
 		"npm run test:*",
 		"bun run test:*",
+		"npm outdated",
+		"npm audit",
 		"git status",
 		"git diff",
 		"git log",
+		"git clone",
 		"make build",
 		"make test",
 		"make check",
@@ -377,6 +383,9 @@ func checkTierFlags(t Tier, argv []string) error {
 					return fmt.Errorf("%w: blocked: %q writes output to disk and requires tier %q (active: %q)", ErrNotAllowed, FormatArgv(argv), TierBuild, t)
 				}
 			}
+		}
+		if cmd == "npm" && len(argv) > 2 && argv[1] == "audit" && argv[2] == "fix" {
+			return fmt.Errorf("%w: blocked: %q mutates dependencies and requires tier %q (active: %q)", ErrNotAllowed, FormatArgv(argv), TierBuild, t)
 		}
 	}
 	if (t == TierRead || t == TierBuild) && cmd == "git" && len(argv) > 1 && argv[1] == "branch" {

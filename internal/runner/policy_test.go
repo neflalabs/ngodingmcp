@@ -73,6 +73,9 @@ func TestDefaultPolicyJsCommands(t *testing.T) {
 		{"npm", "test"},
 		{"npm", "run", "build"},
 		{"npm", "run", "dev"},
+		{"npm", "outdated"},
+		{"npm", "audit"},
+		{"npm", "audit", "--omit=dev"},
 		{"pnpm", "run", "dev:hybrid"},
 	}
 	for _, argv := range allowed {
@@ -299,6 +302,9 @@ func TestTierGuardsAndCustomRulePrecedence(t *testing.T) {
 		{"git", "branch", "-a"},
 		{"git", "branch", "-r"},
 		{"git", "branch", "-v"},
+		{"npm", "outdated"},
+		{"npm", "audit"},
+		{"npm", "audit", "--omit=dev"},
 	} {
 		if err := rRead.Check(argv); err != nil {
 			t.Errorf("read should allow %v: %v", argv, err)
@@ -313,7 +319,10 @@ func TestTierGuardsAndCustomRulePrecedence(t *testing.T) {
 		{"git", "branch", "new-branch"},
 		{"git", "branch", "-m", "old", "new"},
 		{"git", "branch", "-D", "old"},
+		{"git", "clone", "https://example.com/repo.git"},
 		{"go", "vet", "-fix", "./..."},
+		{"npm", "audit", "fix"},
+		{"npm", "audit", "fix", "--force"},
 		{"go", "build", "."},
 		{"docker", "compose", "up"},
 	} {
@@ -335,6 +344,7 @@ func TestTierGuardsAndCustomRulePrecedence(t *testing.T) {
 	}
 	for _, argv := range [][]string{
 		{"go", "build", "."},
+		{"git", "clone", "https://example.com/repo.git"},
 		{"node", "script.js"},
 		{"node", "--check", "script.js"},
 		{"pnpm", "run", "db:migrate"},

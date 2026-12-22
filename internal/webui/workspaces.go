@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 
 	"ngodingmcp/internal/procman"
@@ -81,24 +84,38 @@ type Workspaces interface {
 	Switch(ctx context.Context, name string, stopProcesses bool) (SwitchResult, error)
 }
 
+// WorkspaceRootsEditor is optionally implemented by Workspaces to update the
+// configured workspaceRoots list directly from the Web UI.
+type WorkspaceRootsEditor interface {
+	SaveRoots(roots []string) (WorkspaceList, error)
+}
+
 // WorkspaceInput is the body of a create or update request. Nil or zero
 // settings inherit the global defaults.
 type WorkspaceInput struct {
-	Name           string `json:"name"`
-	Path           string `json:"path"`
-	AllowSensitive *bool  `json:"allowSensitive"`
-	MaxFileBytes   int64  `json:"maxFileBytes"`
+	Name           string   `json:"name"`
+	Path           string   `json:"path"`
+	AllowSensitive *bool    `json:"allowSensitive"`
+	MaxFileBytes   int64    `json:"maxFileBytes"`
+	RunTier        string   `json:"runTier,omitempty"`
+	CustomAllow    []string `json:"customAllow,omitempty"`
+	CustomDeny     []string `json:"customDeny,omitempty"`
 }
 
 // WorkspaceItem is one saved workspace in a listing.
 type WorkspaceItem struct {
-	Name           string `json:"name"`
-	Path           string `json:"path"`
-	AllowSensitive *bool  `json:"allowSensitive"`
-	MaxFileBytes   int64  `json:"maxFileBytes"`
-	Active         bool   `json:"active"`
+	Name           string   `json:"name"`
+	Path           string   `json:"path"`
+	AllowSensitive *bool    `json:"allowSensitive"`
+	MaxFileBytes   int64    `json:"maxFileBytes"`
+	RunTier        string   `json:"runTier,omitempty"`
+	CustomAllow    []string `json:"customAllow,omitempty"`
+	CustomDeny     []string `json:"customDeny,omitempty"`
+	Active         bool     `json:"active"`
 	// Missing is true when the folder no longer exists.
 	Missing bool `json:"missing"`
+	// Discovered is true when the workspace was auto-discovered from workspaceRoots.
+	Discovered bool `json:"discovered,omitempty"`
 }
 
 // WorkspaceDefaults are the global settings the server was started with.
@@ -126,6 +143,8 @@ type WorkspaceList struct {
 	Effective  WorkspaceDefaults `json:"effective"`
 	Defaults   WorkspaceDefaults `json:"defaults"`
 	Workspaces []WorkspaceItem   `json:"workspaces"`
+	// WorkspaceRoots lists configured auto-discovery roots.
+	WorkspaceRoots []string `json:"workspaceRoots,omitempty"`
 	// RunningProcesses names the background processes a switch would stop.
 	RunningProcesses []string `json:"runningProcesses"`
 	// ActiveSessions lists active MCP client sessions and their workspaces.
@@ -164,6 +183,8 @@ func (u *UI) addWorkspaceRoutes(mux *http.ServeMux) {
 		return
 	}
 	mux.HandleFunc("GET /workspaces", u.handleWorkspaces)
+	mux.HandleFunc("GET /workspaces/browse", u.handleBrowseWorkspaceDirs)
+	mux.HandleFunc("PUT /workspaces/roots", u.handleSaveWorkspaceRoots)
 	mux.HandleFunc("POST /workspaces", u.handleCreateWorkspace)
 	mux.HandleFunc("PUT /workspaces/{name}", u.handleUpdateWorkspace)
 	mux.HandleFunc("DELETE /workspaces/{name}", u.handleDeleteWorkspace)
@@ -212,6 +233,102 @@ func (u *UI) handleWorkspaces(w http.ResponseWriter, r *http.Request) {
 		} else {
 			list.RunningProcesses = []string{}
 		}
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+type workspaceRootsRequest struct {
+	WorkspaceRoots []string `json:"workspaceRoots"`
+}
+
+type browseDirEntry struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+type browseDirsResponse struct {
+	Path   string           `json:"path"`
+	Parent string           `json:"parent"`
+	Home   string           `json:"home"`
+	Dirs   []browseDirEntry `json:"dirs"`
+}
+
+func (u *UI) handleBrowseWorkspaceDirs(w http.ResponseWriter, r *http.Request) {
+	home, _ := os.UserHomeDir()
+	raw := strings.TrimSpace(r.URL.Query().Get("path"))
+	target := raw
+	if target == "" || target == "~" {
+		if home != "" {
+			target = home
+		} else {
+			target = "/"
+		}
+	} else if strings.HasPrefix(target, "~/") && home != "" {
+		target = filepath.Join(home, target[2:])
+	}
+	target = filepath.Clean(target)
+	if !filepath.IsAbs(target) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path must be absolute"})
+		return
+	}
+	entries, err := os.ReadDir(target)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	dirs := make([]browseDirEntry, 0, len(entries))
+	for _, e := range entries {
+		name := e.Name()
+		if strings.HasPrefix(name, ".") {
+			continue
+		}
+		isDir := e.IsDir()
+		if !isDir && e.Type()&os.ModeSymlink != 0 {
+			if info, statErr := os.Stat(filepath.Join(target, name)); statErr == nil && info.IsDir() {
+				isDir = true
+			}
+		}
+		if !isDir {
+			continue
+		}
+		dirs = append(dirs, browseDirEntry{
+			Name: name,
+			Path: filepath.Join(target, name),
+		})
+	}
+	sort.Slice(dirs, func(i, j int) bool {
+		return strings.ToLower(dirs[i].Name) < strings.ToLower(dirs[j].Name)
+	})
+	if len(dirs) > 200 {
+		dirs = dirs[:200]
+	}
+	parent := filepath.Dir(target)
+	if parent == target {
+		parent = ""
+	}
+	writeJSON(w, http.StatusOK, browseDirsResponse{
+		Path:   target,
+		Parent: parent,
+		Home:   home,
+		Dirs:   dirs,
+	})
+}
+
+func (u *UI) handleSaveWorkspaceRoots(w http.ResponseWriter, r *http.Request) {
+	editor, ok := u.workspaces.(WorkspaceRootsEditor)
+	if !ok {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "workspaceRoots editing is not supported"})
+		return
+	}
+	var in workspaceRootsRequest
+	if err := decodeJSON(r, &in); err != nil {
+		writeErr(w, err)
+		return
+	}
+	list, err := editor.SaveRoots(in.WorkspaceRoots)
+	if err != nil {
+		writeWorkspaceErr(w, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, list)
 }

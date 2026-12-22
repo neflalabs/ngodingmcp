@@ -51,11 +51,153 @@ export const scheduleLiveSearch = debounce(runSearch, 250);
 
 let statsTimer = null;
 let statsLoadSeq = 0;
+let lastStatsData = null;
+let statsSort = { key: "lines", dir: "desc" };
+let statsShowAllExt = false;
+
+const STATS_DEFAULT_EXT_LIMIT = 6;
+
+function splitStatsPath(p) {
+  const s = String(p || "");
+  const idx = s.lastIndexOf("/");
+  if (idx === -1) return { dir: "", name: s };
+  return { dir: s.slice(0, idx + 1), name: s.slice(idx + 1) };
+}
 
 export function openStatsModal() {
+  statsShowAllExt = false;
+  const wsPill = $("statsWsName");
+  const wsEl = $("wsName");
+  if (wsPill) {
+    wsPill.textContent = (wsEl && wsEl.textContent) || "";
+    wsPill.classList.toggle("hidden", !wsPill.textContent);
+  }
   $("statsModal").showModal();
   $("statsBody").textContent = "Fetching workspace stats…";
   loadStats();
+}
+
+function renderStats(st) {
+  const body = $("statsBody");
+  if (!body || !st) return;
+  const num = (v) => Number(v) || 0;
+  const totalLines = num(st.totalLines);
+  const totalFiles = num(st.totalFiles);
+  const totalBytes = num(st.totalBytes);
+
+  const extEntries = Object.entries(st.byExtension || {}).sort(([extA, a], [extB, b]) => {
+    const dir = statsSort.dir === "asc" ? 1 : -1;
+    if (statsSort.key === "ext") {
+      return dir * extA.localeCompare(extB);
+    }
+    const valA = num(a[statsSort.key]);
+    const valB = num(b[statsSort.key]);
+    if (valA !== valB) return dir * (valA - valB);
+    return extA.localeCompare(extB);
+  });
+
+  const hasMoreExt = extEntries.length > STATS_DEFAULT_EXT_LIMIT;
+  const visibleExt = statsShowAllExt || !hasMoreExt
+    ? extEntries
+    : extEntries.slice(0, STATS_DEFAULT_EXT_LIMIT);
+
+  let extRows = "";
+  for (const [ext, e] of visibleExt) {
+    const lines = num(e.lines);
+    const bytes = num(e.bytes);
+    const files = num(e.files);
+    const pctBase = statsSort.key === "bytes" ? totalBytes : (statsSort.key === "files" ? totalFiles : totalLines);
+    const pctVal = statsSort.key === "bytes" ? bytes : (statsSort.key === "files" ? files : lines);
+    const pct = pctBase > 0 ? Math.min(100, (pctVal / pctBase) * 100) : 0;
+    extRows += `<tr>
+      <td class="stats-ext-cell">
+        <div class="stats-ext-row"><span>${escapeHtml(ext)}</span><span class="stats-pct">${pct.toFixed(1)}%</span></div>
+        <progress class="stats-bar" value="${pct.toFixed(2)}" max="100" aria-label="${escapeHtml(ext)} ${pct.toFixed(1)}%"></progress>
+      </td>
+      <td class="num">${files.toLocaleString()}</td>
+      <td class="num">${lines.toLocaleString()}</td>
+      <td class="num">${formatBytes(bytes)}</td>
+    </tr>`;
+  }
+
+  let largestRows = "";
+  for (const f of st.largestFiles || []) {
+    const path = String(f.path || "");
+    const { dir, name } = splitStatsPath(path);
+    largestRows += `<tr>
+      <td>
+        <button type="button" class="stats-file-link" data-path="${escapeHtml(path)}" title="Open ${escapeHtml(path)}">
+          <span class="stats-file-name">${escapeHtml(name || path)}</span>
+          ${dir ? `<span class="stats-file-dir">${escapeHtml(dir)}</span>` : ""}
+        </button>
+      </td>
+      <td class="num">${num(f.lines).toLocaleString()} lines</td>
+    </tr>`;
+  }
+
+  const sortArrow = (key) => (statsSort.key === key ? (statsSort.dir === "asc" ? " ▴" : " ▾") : "");
+  const toggleBtn = hasMoreExt
+    ? `<button type="button" class="ghost stats-more-btn" id="btnStatsToggleExt">${statsShowAllExt ? "Show top " + STATS_DEFAULT_EXT_LIMIT : "Show all (" + extEntries.length + ")"}</button>`
+    : "";
+
+  body.innerHTML = `
+    <div class="stats-grid">
+      <div class="stat-box"><div class="stat-val">${totalFiles.toLocaleString()}</div><div class="stat-lbl">Files</div></div>
+      <div class="stat-box"><div class="stat-val">${totalLines.toLocaleString()}</div><div class="stat-lbl">Lines</div></div>
+      <div class="stat-box"><div class="stat-val">${formatBytes(totalBytes)}</div><div class="stat-lbl">Size</div></div>
+    </div>
+    <div class="stats-section-head">
+      <div class="stats-section-title">Files By Extension</div>
+      ${toggleBtn}
+    </div>
+    <div class="table-scroll">
+    <table class="stats-table">
+      <thead><tr>
+        <th><button type="button" class="stats-sort-btn${statsSort.key === "ext" ? " is-active" : ""}" data-sort="ext">Extension${sortArrow("ext")}</button></th>
+        <th class="num"><button type="button" class="stats-sort-btn${statsSort.key === "files" ? " is-active" : ""}" data-sort="files">Files${sortArrow("files")}</button></th>
+        <th class="num"><button type="button" class="stats-sort-btn${statsSort.key === "lines" ? " is-active" : ""}" data-sort="lines">Lines${sortArrow("lines")}</button></th>
+        <th class="num"><button type="button" class="stats-sort-btn${statsSort.key === "bytes" ? " is-active" : ""}" data-sort="bytes">Size${sortArrow("bytes")}</button></th>
+      </tr></thead>
+      <tbody>${extRows}</tbody>
+    </table>
+    </div>
+    <div class="stats-section-title">Largest Files</div>
+    <div class="table-scroll">
+    <table class="stats-table">
+      <thead><tr><th>Path</th><th class="num">Lines</th></tr></thead>
+      <tbody>${largestRows}</tbody>
+    </table>
+    </div>
+  `;
+
+  for (const btn of body.querySelectorAll(".stats-sort-btn")) {
+    btn.addEventListener("click", () => {
+      const key = btn.dataset.sort;
+      if (!key) return;
+      if (statsSort.key === key) {
+        statsSort.dir = statsSort.dir === "desc" ? "asc" : "desc";
+      } else {
+        statsSort.key = key;
+        statsSort.dir = key === "ext" ? "asc" : "desc";
+      }
+      renderStats(lastStatsData);
+    });
+  }
+  const moreBtn = $("btnStatsToggleExt");
+  if (moreBtn) {
+    moreBtn.addEventListener("click", () => {
+      statsShowAllExt = !statsShowAllExt;
+      renderStats(lastStatsData);
+    });
+  }
+  for (const btn of body.querySelectorAll(".stats-file-link")) {
+    btn.addEventListener("click", () => {
+      const path = btn.dataset.path;
+      if (!path) return;
+      $("statsModal").close();
+      ctx.openFile(path);
+    });
+  }
 }
 
 // scheduleStatsRefresh reloads the stats while the modal is open, so it follows
@@ -76,67 +218,8 @@ export async function loadStats() {
   try {
     const st = await api("/stats");
     if (seq !== statsLoadSeq || !$("statsModal").open) return;
-    const num = (v) => Number(v) || 0;
-    const totalLines = num(st.totalLines);
-    const extEntries = Object.entries(st.byExtension || {}).sort(([extA, a], [extB, b]) => {
-      const lineDiff = num(b.lines) - num(a.lines);
-      if (lineDiff !== 0) return lineDiff;
-      const byteDiff = num(b.bytes) - num(a.bytes);
-      if (byteDiff !== 0) return byteDiff;
-      return extA.localeCompare(extB);
-    });
-    let extRows = "";
-    for (const [ext, e] of extEntries) {
-      const lines = num(e.lines);
-      const pct = totalLines > 0 ? Math.min(100, (lines / totalLines) * 100) : 0;
-      extRows += `<tr>
-        <td class="stats-ext-cell">
-          <div class="stats-ext-row"><span>${escapeHtml(ext)}</span><span class="stats-pct">${pct.toFixed(1)}%</span></div>
-          <div class="stats-bar"><span style="width:${pct.toFixed(1)}%"></span></div>
-        </td>
-        <td class="num">${num(e.files).toLocaleString()}</td>
-        <td class="num">${lines.toLocaleString()}</td>
-        <td class="num">${formatBytes(num(e.bytes))}</td>
-      </tr>`;
-    }
-    let largestRows = "";
-    for (const f of st.largestFiles || []) {
-      const path = String(f.path || "");
-      largestRows += `<tr>
-        <td><button type="button" class="stats-file-link" data-path="${escapeHtml(path)}" title="Open ${escapeHtml(path)}">${escapeHtml(path)}</button></td>
-        <td class="num">${num(f.lines).toLocaleString()} lines</td>
-      </tr>`;
-    }
-
-    body.innerHTML = `
-      <div class="stats-grid">
-        <div class="stat-box"><div class="stat-val">${num(st.totalFiles).toLocaleString()}</div><div class="stat-lbl">Files</div></div>
-        <div class="stat-box"><div class="stat-val">${totalLines.toLocaleString()}</div><div class="stat-lbl">Lines</div></div>
-        <div class="stat-box"><div class="stat-val">${formatBytes(num(st.totalBytes))}</div><div class="stat-lbl">Size</div></div>
-      </div>
-      <div class="stats-section-title">Files By Extension</div>
-      <div class="table-scroll">
-      <table class="stats-table">
-        <thead><tr><th>Extension</th><th class="num">Files</th><th class="num">Lines</th><th class="num">Size</th></tr></thead>
-        <tbody>${extRows}</tbody>
-      </table>
-      </div>
-      <div class="stats-section-title">Largest Files</div>
-      <div class="table-scroll">
-      <table class="stats-table">
-        <thead><tr><th>Path</th><th class="num">Lines</th></tr></thead>
-        <tbody>${largestRows}</tbody>
-      </table>
-      </div>
-    `;
-    for (const btn of body.querySelectorAll(".stats-file-link")) {
-      btn.addEventListener("click", () => {
-        const path = btn.dataset.path;
-        if (!path) return;
-        $("statsModal").close();
-        ctx.openFile(path);
-      });
-    }
+    lastStatsData = st;
+    renderStats(st);
   } catch (err) {
     if (seq !== statsLoadSeq) return;
     body.innerHTML = `<span class="err-text">Failed to load stats: ${escapeHtml(err.message)}</span>`;

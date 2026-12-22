@@ -46,6 +46,11 @@ func TestLoginSubmitWrongTokenThrottles(t *testing.T) {
 		t.Fatalf("throttled status = %d, want %d", rec.Code, http.StatusTooManyRequests)
 	}
 
+	// Even the correct token from the throttled IP must be rejected with 429.
+	if rec := post(ip, "tok"); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("throttled valid token status = %d, want %d", rec.Code, http.StatusTooManyRequests)
+	}
+
 	// A correct token from another address still works and sets a cookie.
 	rec := post("203.0.113.8", "tok")
 	if rec.Code != http.StatusSeeOther {

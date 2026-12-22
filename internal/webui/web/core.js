@@ -196,12 +196,90 @@ export async function api(path, options = {}) {
   return data;
 }
 
+// --- Toast Notifications ---------------------------------------------------
+
+const TOAST_SUCCESS_RE = /\b(saved|updated|deleted|removed|renamed|created|uploaded|cleared|copied|restarted|synced|stopped)\b/i;
+let lastToastMsg = "";
+let lastToastAt = 0;
+
+function ensureToastLayer(stack) {
+  if (!stack) return;
+  if (typeof stack.showPopover === "function") {
+    try {
+      if (!stack.matches(":popover-open")) stack.showPopover();
+    } catch (_) {
+      // Fallback to regular fixed positioning if popover is unsupported.
+    }
+  }
+}
+
+export function showToast(msg, type = "info", durationMs) {
+  const text = String(msg || "").trim();
+  if (!text) return;
+  const now = Date.now();
+  if (text === lastToastMsg && now - lastToastAt < 800) return;
+  lastToastMsg = text;
+  lastToastAt = now;
+
+  const stack = $("toastStack");
+  if (!stack) return;
+  ensureToastLayer(stack);
+
+  while (stack.children.length >= 4) {
+    stack.firstElementChild.remove();
+  }
+
+  const toast = document.createElement("div");
+  toast.className = "toast toast-" + type;
+  toast.setAttribute("role", type === "error" ? "alert" : "status");
+
+  const dot = document.createElement("span");
+  dot.className = "toast-dot";
+  dot.setAttribute("aria-hidden", "true");
+
+  const body = document.createElement("span");
+  body.className = "toast-text";
+  body.textContent = text;
+
+  toast.append(dot, body);
+
+  const dismiss = () => {
+    if (toast.classList.contains("toast-out")) return;
+    toast.classList.add("toast-out");
+    setTimeout(() => {
+      toast.remove();
+      if (stack.children.length === 0 && typeof stack.hidePopover === "function") {
+        try {
+          if (stack.matches(":popover-open")) stack.hidePopover();
+        } catch (_) {}
+      }
+    }, 180);
+  };
+
+  toast.addEventListener("click", dismiss);
+  stack.appendChild(toast);
+
+  const ttl = durationMs || (type === "error" ? 4500 : 2800);
+  setTimeout(dismiss, ttl);
+}
+
 // --- Status & Formatters --------------------------------------------------
 
 export function setStatus(msg, isError = false) {
   const el = $("status");
   el.textContent = msg;
   el.classList.toggle("error", isError);
+  const text = String(msg || "").trim();
+  if (!text) return;
+  if (isError) {
+    showToast(text, "error");
+    return;
+  }
+  // Skip transient in-progress status lines (e.g. "switching…", "loading...").
+  if (text.endsWith("…") || text.endsWith("...")) return;
+  if (TOAST_SUCCESS_RE.test(text)) {
+    showToast(text, "success");
+  }
 }
 
 export function formatBytes(n) {

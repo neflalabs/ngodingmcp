@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -67,7 +68,10 @@ var _ webui.Workspaces = (*workspaceManager)(nil)
 var _ webui.WorkspaceResolver = (*workspaceManager)(nil)
 var _ webui.SessionEventSource = (*workspaceManager)(nil)
 var _ mcpserver.WorkspaceSwitcher = (*workspaceManager)(nil)
+var _ mcpserver.WorkspaceRegistrar = (*workspaceManager)(nil)
+var _ mcpserver.CrossWorkspaceCopier = (*workspaceManager)(nil)
 var _ mcpserver.SessionResolver = (*workspaceManager)(nil)
+var _ mcpserver.NamedWorkspaceResolver = (*workspaceManager)(nil)
 
 // SubscribeSessions exposes session-registry changes to the Web UI event
 // stream so the Active Sessions panel updates when MCP clients connect,
@@ -180,9 +184,11 @@ func (m *workspaceManager) ListWorkspaces(ctx context.Context) (mcpserver.Worksp
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	saved := m.store.Load().Workspaces
+	cfg := m.store.Load()
+	saved := cfg.Workspaces
+	discovered := discoverWorkspaces(cfg.WorkspaceRoots, saved)
 	activeRoot := m.activeRootForSession(ctx)
-	items := make([]mcpserver.WorkspaceSummary, 0, len(saved))
+	items := make([]mcpserver.WorkspaceSummary, 0, len(saved)+len(discovered))
 	activeName := ""
 	for _, s := range saved {
 		item := mcpserver.WorkspaceSummary{Name: s.Name}
@@ -192,6 +198,14 @@ func (m *workspaceManager) ListWorkspaces(ctx context.Context) (mcpserver.Worksp
 		if s.Path == activeRoot && activeName == "" {
 			item.Active = true
 			activeName = s.Name
+		}
+		items = append(items, item)
+	}
+	for _, d := range discovered {
+		item := mcpserver.WorkspaceSummary{Name: d.Name, Discovered: true}
+		if d.Path == activeRoot && activeName == "" {
+			item.Active = true
+			activeName = d.Name
 		}
 		items = append(items, item)
 	}
@@ -227,13 +241,18 @@ func (m *workspaceManager) SwitchWorkspace(ctx context.Context, name string, sto
 	}
 
 	m.mu.Lock()
-	saved := m.store.Load().Workspaces
-	idx := findWorkspace(saved, name)
+	cfg := m.store.Load()
+	all := append([]config.SavedWorkspace(nil), cfg.Workspaces...)
+	all = append(all, discoverWorkspaces(cfg.WorkspaceRoots, cfg.Workspaces)...)
+	idx, ambig := resolveWorkspaceMatch(all, name)
 	if idx < 0 {
 		m.mu.Unlock()
+		if len(ambig) > 1 {
+			return mcpserver.WorkspaceSwitchResult{}, fmt.Errorf("workspace %q is ambiguous (matches: %s); use exact name", name, strings.Join(ambig, ", "))
+		}
 		return mcpserver.WorkspaceSwitchResult{}, fmt.Errorf("workspace %q not found; call list_workspaces", name)
 	}
-	entry := saved[idx]
+	entry := all[idx]
 	root, err := workspace.ResolveRoot(entry.Path)
 	if err != nil {
 		m.mu.Unlock()
@@ -275,12 +294,22 @@ func (m *workspaceManager) SwitchWorkspace(ctx context.Context, name string, sto
 
 // SessionInfo reports the caller's path-free identity: its stable session ID,
 // the configured client-token label (when the session came from a client
-// token), and the name of its active saved workspace.
+// token), and the name of its active saved or auto-discovered workspace.
 func (m *workspaceManager) SessionInfo(ctx context.Context) (mcpserver.SessionInfoResult, error) {
 	m.mu.Lock()
-	saved := m.store.Load().Workspaces
+	cfg := m.store.Load()
 	m.mu.Unlock()
-	return m.sessionInfoLocked(ctx, saved), nil
+	res := m.sessionInfoLocked(ctx, cfg.Workspaces)
+	if res.Workspace == "" && len(cfg.WorkspaceRoots) > 0 {
+		activeRoot := m.activeRootForSession(ctx)
+		for _, d := range discoverWorkspaces(cfg.WorkspaceRoots, cfg.Workspaces) {
+			if d.Path == activeRoot {
+				res.Workspace = d.Name + " (discovered)"
+				break
+			}
+		}
+	}
+	return res, nil
 }
 
 func (m *workspaceManager) sessionInfoLocked(ctx context.Context, saved []config.SavedWorkspace) mcpserver.SessionInfoResult {
@@ -316,16 +345,18 @@ func (m *workspaceManager) sessionInfoLocked(ctx context.Context, saved []config
 func (m *workspaceManager) List() (webui.WorkspaceList, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.listLocked(m.store.Load().Workspaces), nil
+	return m.listLocked(m.store.Load()), nil
 }
 
-func (m *workspaceManager) listLocked(saved []config.SavedWorkspace) webui.WorkspaceList {
+func (m *workspaceManager) listLocked(cfg config.Config) webui.WorkspaceList {
+	saved := cfg.Workspaces
 	cur := m.ws.Current()
 	out := webui.WorkspaceList{
 		ActiveRoot:       cur.Root,
 		Effective:        webui.WorkspaceDefaults{AllowSensitive: cur.AllowSensitive, MaxFileBytes: cur.MaxRead},
 		Defaults:         m.defaults,
 		Workspaces:       []webui.WorkspaceItem{},
+		WorkspaceRoots:   append([]string(nil), cfg.WorkspaceRoots...),
 		RunningProcesses: m.runningProcesses(),
 		ActiveSessions:   []webui.ActiveSessionItem{},
 	}
@@ -346,6 +377,9 @@ func (m *workspaceManager) listLocked(saved []config.SavedWorkspace) webui.Works
 			Path:           s.Path,
 			AllowSensitive: s.AllowSensitive,
 			MaxFileBytes:   s.MaxFileBytes,
+			RunTier:        s.RunTier,
+			CustomAllow:    append([]string(nil), s.CustomAllow...),
+			CustomDeny:     append([]string(nil), s.CustomDeny...),
 		}
 		if info, err := os.Stat(s.Path); err != nil || !info.IsDir() {
 			item.Missing = true
@@ -353,6 +387,18 @@ func (m *workspaceManager) listLocked(saved []config.SavedWorkspace) webui.Works
 		if s.Path == cur.Root && out.ActiveName == "" {
 			item.Active = true
 			out.ActiveName = s.Name
+		}
+		out.Workspaces = append(out.Workspaces, item)
+	}
+	for _, d := range discoverWorkspaces(cfg.WorkspaceRoots, saved) {
+		item := webui.WorkspaceItem{
+			Name:       d.Name,
+			Path:       d.Path,
+			Discovered: true,
+		}
+		if d.Path == cur.Root && out.ActiveName == "" {
+			item.Active = true
+			out.ActiveName = d.Name
 		}
 		out.Workspaces = append(out.Workspaces, item)
 	}
@@ -438,6 +484,33 @@ func validateWorkspace(in webui.WorkspaceInput) (config.SavedWorkspace, error) {
 	if in.MaxFileBytes < 0 {
 		return config.SavedWorkspace{}, fmt.Errorf("%w: max file size must not be negative", webui.ErrWorkspaceInvalid)
 	}
+	runTier := strings.TrimSpace(strings.ToLower(in.RunTier))
+	if runTier != "" {
+		if _, err := runner.ParseTier(runTier); err != nil {
+			return config.SavedWorkspace{}, fmt.Errorf("%w: %v", webui.ErrWorkspaceInvalid, err)
+		}
+	}
+	var customAllow, customDeny []string
+	for _, rule := range in.CustomAllow {
+		rule = strings.TrimSpace(rule)
+		if rule == "" {
+			continue
+		}
+		if err := runner.ValidateCustomRule(rule); err != nil {
+			return config.SavedWorkspace{}, fmt.Errorf("%w: customAllow: %v", webui.ErrWorkspaceInvalid, err)
+		}
+		customAllow = append(customAllow, rule)
+	}
+	for _, rule := range in.CustomDeny {
+		rule = strings.TrimSpace(rule)
+		if rule == "" {
+			continue
+		}
+		if err := runner.ValidateCustomRule(rule); err != nil {
+			return config.SavedWorkspace{}, fmt.Errorf("%w: customDeny: %v", webui.ErrWorkspaceInvalid, err)
+		}
+		customDeny = append(customDeny, rule)
+	}
 	root, err := workspace.ResolveRoot(in.Path)
 	if err != nil {
 		return config.SavedWorkspace{}, fmt.Errorf("%w: %v", webui.ErrWorkspaceInvalid, err)
@@ -447,6 +520,9 @@ func validateWorkspace(in webui.WorkspaceInput) (config.SavedWorkspace, error) {
 		Path:           root,
 		AllowSensitive: in.AllowSensitive,
 		MaxFileBytes:   in.MaxFileBytes,
+		RunTier:        runTier,
+		CustomAllow:    customAllow,
+		CustomDeny:     customDeny,
 	}, nil
 }
 
@@ -457,6 +533,37 @@ func findWorkspace(list []config.SavedWorkspace, name string) int {
 		}
 	}
 	return -1
+}
+
+// resolveWorkspaceMatch finds a workspace by exact name first, then falls back
+// to a unique case-insensitive match. When multiple entries differ only by case,
+// it returns (-1, matchingNames) so the caller can ask for the exact name.
+func resolveWorkspaceMatch(list []config.SavedWorkspace, name string) (int, []string) {
+	if idx := findWorkspace(list, name); idx >= 0 {
+		return idx, nil
+	}
+	var matches []int
+	var names []string
+	for i, s := range list {
+		if strings.EqualFold(s.Name, name) {
+			matches = append(matches, i)
+			names = append(names, s.Name)
+		}
+	}
+	if len(matches) == 1 {
+		return matches[0], nil
+	}
+	return -1, names
+}
+
+func findSavedByRoot(list []config.SavedWorkspace, root string) *config.SavedWorkspace {
+	canon := canonicalRoot(root)
+	for i := range list {
+		if list[i].Path == root || canonicalRoot(list[i].Path) == canon {
+			return &list[i]
+		}
+	}
+	return nil
 }
 
 // restoreSaved applies the per-workspace settings of the saved entry whose
@@ -509,7 +616,7 @@ func (m *workspaceManager) Save(original string, in webui.WorkspaceInput) (webui
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	var saved []config.SavedWorkspace
+	var savedCfg config.Config
 	var applyActive bool
 	uerr := m.store.Update(func(c *config.Config) {
 		list := c.Workspaces
@@ -545,7 +652,7 @@ func (m *workspaceManager) Save(original string, in webui.WorkspaceInput) (webui
 			list = append(list, entry)
 		}
 		c.Workspaces = list
-		saved = list
+		savedCfg = *c
 	})
 	if err == nil {
 		err = uerr
@@ -571,13 +678,44 @@ func (m *workspaceManager) Save(original string, in webui.WorkspaceInput) (webui
 			}
 		}
 	}
-	return m.listLocked(saved), nil
+	return m.listLocked(savedCfg), nil
+}
+
+func (m *workspaceManager) SaveRoots(roots []string) (webui.WorkspaceList, error) {
+	seen := make(map[string]struct{}, len(roots))
+	cleaned := make([]string, 0, len(roots))
+	for _, raw := range roots {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		resolved, err := workspace.ResolveRoot(raw)
+		if err != nil {
+			return webui.WorkspaceList{}, fmt.Errorf("%w: %s: %v", webui.ErrWorkspaceInvalid, raw, err)
+		}
+		if _, dup := seen[resolved]; dup {
+			continue
+		}
+		seen[resolved] = struct{}{}
+		cleaned = append(cleaned, resolved)
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var savedCfg config.Config
+	if err := m.store.Update(func(c *config.Config) {
+		c.WorkspaceRoots = cleaned
+		savedCfg = *c
+	}); err != nil {
+		return webui.WorkspaceList{}, err
+	}
+	return m.listLocked(savedCfg), nil
 }
 
 func (m *workspaceManager) Delete(name string) (webui.WorkspaceList, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var saved []config.SavedWorkspace
+	var savedCfg config.Config
 	var err error
 	uerr := m.store.Update(func(c *config.Config) {
 		idx := findWorkspace(c.Workspaces, name)
@@ -590,7 +728,7 @@ func (m *workspaceManager) Delete(name string) (webui.WorkspaceList, error) {
 			return
 		}
 		c.Workspaces = append(c.Workspaces[:idx:idx], c.Workspaces[idx+1:]...)
-		saved = c.Workspaces
+		savedCfg = *c
 	})
 	if err == nil {
 		err = uerr
@@ -598,19 +736,24 @@ func (m *workspaceManager) Delete(name string) (webui.WorkspaceList, error) {
 	if err != nil {
 		return webui.WorkspaceList{}, err
 	}
-	return m.listLocked(saved), nil
+	return m.listLocked(savedCfg), nil
 }
 
 func (m *workspaceManager) Switch(ctx context.Context, name string, stopProcesses bool) (webui.SwitchResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	saved := m.store.Load().Workspaces
-	idx := findWorkspace(saved, name)
+	cfg := m.store.Load()
+	all := append([]config.SavedWorkspace(nil), cfg.Workspaces...)
+	all = append(all, discoverWorkspaces(cfg.WorkspaceRoots, cfg.Workspaces)...)
+	idx, ambig := resolveWorkspaceMatch(all, name)
 	if idx < 0 {
+		if len(ambig) > 1 {
+			return webui.SwitchResult{}, fmt.Errorf("%w: workspace %q is ambiguous (matches: %s); use exact name", webui.ErrWorkspaceInvalid, name, strings.Join(ambig, ", "))
+		}
 		return webui.SwitchResult{}, webui.ErrWorkspaceNotFound
 	}
-	entry := saved[idx]
+	entry := all[idx]
 	root, err := workspace.ResolveRoot(entry.Path)
 	if err != nil {
 		return webui.SwitchResult{}, fmt.Errorf("%w: %v", webui.ErrWorkspaceInvalid, err)
@@ -676,5 +819,379 @@ func (m *workspaceManager) Switch(ctx context.Context, name string, stopProcesse
 		Root:             root,
 		Effective:        webui.WorkspaceDefaults{AllowSensitive: settings.AllowSensitive, MaxFileBytes: m.ws.MaxRead()},
 		StoppedProcesses: stopped,
+	}, nil
+}
+
+// discoverWorkspaces lists direct non-hidden subdirectories under each configured
+// workspace root that are not already registered in saved. Symlinks that escape
+// their parent root are ignored.
+func discoverWorkspaces(roots []string, saved []config.SavedWorkspace) []config.SavedWorkspace {
+	if len(roots) == 0 {
+		return nil
+	}
+	seenPaths := make(map[string]bool, len(saved))
+	seenNames := make(map[string]bool, len(saved))
+	for _, s := range saved {
+		if resolved, err := workspace.ResolveRoot(s.Path); err == nil {
+			seenPaths[resolved] = true
+		} else {
+			seenPaths[s.Path] = true
+		}
+		seenNames[strings.ToLower(s.Name)] = true
+	}
+
+	var out []config.SavedWorkspace
+	for _, r := range roots {
+		parent, err := workspace.ResolveRoot(r)
+		if err != nil {
+			continue
+		}
+		entries, err := os.ReadDir(parent)
+		if err != nil {
+			continue
+		}
+		for _, de := range entries {
+			name := de.Name()
+			if strings.HasPrefix(name, ".") {
+				continue
+			}
+			if !de.IsDir() && de.Type()&os.ModeSymlink == 0 {
+				continue
+			}
+			full := filepath.Join(parent, name)
+			resolved, err := workspace.ResolveRoot(full)
+			if err != nil {
+				continue
+			}
+			if !isStrictlyInside(parent, resolved) {
+				continue
+			}
+			if seenPaths[resolved] || seenNames[strings.ToLower(name)] {
+				continue
+			}
+			seenPaths[resolved] = true
+			seenNames[strings.ToLower(name)] = true
+			out = append(out, config.SavedWorkspace{Name: name, Path: resolved})
+		}
+	}
+	return out
+}
+
+func isStrictlyInside(parent, target string) bool {
+	if parent == target {
+		return false
+	}
+	rel, err := filepath.Rel(parent, target)
+	if err != nil || rel == "." || rel == ".." {
+		return false
+	}
+	return !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// resolveRelUnderRoots resolves a relative subfolder path against the configured
+// workspaceRoots, rejecting absolute paths, traversal segments, and symlink escapes.
+func resolveRelUnderRoots(roots []string, relPath string) (string, error) {
+	if len(roots) == 0 {
+		return "", errors.New("no workspaceRoots configured")
+	}
+	relPath = strings.TrimSpace(relPath)
+	if relPath == "" {
+		return "", errors.New("path must not be empty")
+	}
+	norm := strings.ReplaceAll(relPath, "\\", "/")
+	if filepath.IsAbs(relPath) || strings.HasPrefix(norm, "/") || filepath.VolumeName(relPath) != "" {
+		return "", errors.New("absolute paths are not allowed; provide a relative subfolder inside workspaceRoots")
+	}
+	for _, seg := range strings.Split(norm, "/") {
+		if seg == ".." {
+			return "", errors.New("path traversal ('..') is not allowed")
+		}
+	}
+	cleanRel := filepath.Clean(filepath.FromSlash(norm))
+	if cleanRel == "." || cleanRel == ".." {
+		return "", errors.New("path must point to a subfolder inside workspaceRoots")
+	}
+	for _, r := range roots {
+		parent, err := workspace.ResolveRoot(r)
+		if err != nil {
+			continue
+		}
+		candidate := filepath.Join(parent, cleanRel)
+		resolved, err := workspace.ResolveRoot(candidate)
+		if err != nil {
+			continue
+		}
+		if !isStrictlyInside(parent, resolved) {
+			return "", errors.New("path escapes workspaceRoots via symlink")
+		}
+		return resolved, nil
+	}
+	return "", fmt.Errorf("subfolder %q not found under configured workspaceRoots", relPath)
+}
+
+// RegisterWorkspace validates a relative subfolder under workspaceRoots and
+// saves it into config.Workspaces without exposing host paths.
+func (m *workspaceManager) RegisterWorkspace(_ context.Context, name, relPath string) (mcpserver.WorkspaceSwitchResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	cfg := m.store.Load()
+	resolved, err := resolveRelUnderRoots(cfg.WorkspaceRoots, relPath)
+	if err != nil {
+		return mcpserver.WorkspaceSwitchResult{}, err
+	}
+	if strings.TrimSpace(name) == "" {
+		name = filepath.Base(resolved)
+	}
+	entry, err := validateWorkspace(webui.WorkspaceInput{Name: name, Path: resolved})
+	if err != nil {
+		return mcpserver.WorkspaceSwitchResult{}, err
+	}
+
+	var saveErr error
+	uerr := m.store.Update(func(c *config.Config) {
+		if len(c.Workspaces) >= maxSavedWorkspace {
+			saveErr = fmt.Errorf("at most %d saved workspaces", maxSavedWorkspace)
+			return
+		}
+		if findWorkspace(c.Workspaces, entry.Name) >= 0 {
+			saveErr = fmt.Errorf("workspace %q already exists", entry.Name)
+			return
+		}
+		for _, existing := range c.Workspaces {
+			if er, rerr := workspace.ResolveRoot(existing.Path); rerr == nil && er == entry.Path {
+				saveErr = fmt.Errorf("folder is already registered as workspace %q", existing.Name)
+				return
+			}
+		}
+		c.Workspaces = append(c.Workspaces, entry)
+	})
+	if saveErr != nil {
+		return mcpserver.WorkspaceSwitchResult{}, saveErr
+	}
+	if uerr != nil {
+		return mcpserver.WorkspaceSwitchResult{}, uerr
+	}
+	return mcpserver.WorkspaceSwitchResult{Name: entry.Name}, nil
+}
+
+// CopyBetweenWorkspaces streams a single regular file between two saved or
+// discovered workspaces, enforcing sensitive-file guards and path confinement on
+// both sides. When req.Move is true, the source file is deleted only after the
+// destination write completes successfully.
+func (m *workspaceManager) CopyBetweenWorkspaces(_ context.Context, req mcpserver.CrossWorkspaceCopyRequest) (mcpserver.CrossWorkspaceCopyResult, error) {
+	m.mu.Lock()
+	cfg := m.store.Load()
+	all := append([]config.SavedWorkspace(nil), cfg.Workspaces...)
+	all = append(all, discoverWorkspaces(cfg.WorkspaceRoots, cfg.Workspaces)...)
+
+	srcIdx, srcAmbig := resolveWorkspaceMatch(all, req.FromWorkspace)
+	if srcIdx < 0 {
+		m.mu.Unlock()
+		if len(srcAmbig) > 1 {
+			return mcpserver.CrossWorkspaceCopyResult{}, fmt.Errorf("source workspace %q is ambiguous (matches: %s); use exact name", req.FromWorkspace, strings.Join(srcAmbig, ", "))
+		}
+		return mcpserver.CrossWorkspaceCopyResult{}, fmt.Errorf("source workspace %q not found; call list_workspaces", req.FromWorkspace)
+	}
+	dstIdx, dstAmbig := resolveWorkspaceMatch(all, req.ToWorkspace)
+	if dstIdx < 0 {
+		m.mu.Unlock()
+		if len(dstAmbig) > 1 {
+			return mcpserver.CrossWorkspaceCopyResult{}, fmt.Errorf("destination workspace %q is ambiguous (matches: %s); use exact name", req.ToWorkspace, strings.Join(dstAmbig, ", "))
+		}
+		return mcpserver.CrossWorkspaceCopyResult{}, fmt.Errorf("destination workspace %q not found; call list_workspaces", req.ToWorkspace)
+	}
+	srcEntry := all[srcIdx]
+	dstEntry := all[dstIdx]
+	m.mu.Unlock()
+
+	srcRoot, err := workspace.ResolveRoot(srcEntry.Path)
+	if err != nil {
+		return mcpserver.CrossWorkspaceCopyResult{}, fmt.Errorf("source workspace %q is unavailable", srcEntry.Name)
+	}
+	dstRoot, err := workspace.ResolveRoot(dstEntry.Path)
+	if err != nil {
+		return mcpserver.CrossWorkspaceCopyResult{}, fmt.Errorf("destination workspace %q is unavailable", dstEntry.Name)
+	}
+	srcEntry.Path = srcRoot
+	dstEntry.Path = dstRoot
+
+	srcSettings := m.settingsFor(srcEntry)
+	dstSettings := m.settingsFor(dstEntry)
+
+	var srcWS, dstWS *workspace.Workspace
+	var srcWriteMu, dstWriteMu *sync.Mutex
+	if m.pool != nil {
+		se, err := m.pool.getOrCreate(srcSettings)
+		if err != nil {
+			return mcpserver.CrossWorkspaceCopyResult{}, fmt.Errorf("cannot open source workspace %q", srcEntry.Name)
+		}
+		de, err := m.pool.getOrCreate(dstSettings)
+		if err != nil {
+			return mcpserver.CrossWorkspaceCopyResult{}, fmt.Errorf("cannot open destination workspace %q", dstEntry.Name)
+		}
+		srcWS, srcWriteMu = se.ws, &se.writeMu
+		dstWS, dstWriteMu = de.ws, &de.writeMu
+	} else {
+		var err error
+		srcWS, err = workspace.New(srcSettings.Root, srcSettings.MaxRead)
+		if err != nil {
+			return mcpserver.CrossWorkspaceCopyResult{}, fmt.Errorf("cannot open source workspace %q", srcEntry.Name)
+		}
+		srcWS.SetAllowSensitive(srcSettings.AllowSensitive)
+		if srcSettings.Root == dstSettings.Root {
+			dstWS = srcWS
+		} else {
+			dstWS, err = workspace.New(dstSettings.Root, dstSettings.MaxRead)
+			if err != nil {
+				return mcpserver.CrossWorkspaceCopyResult{}, fmt.Errorf("cannot open destination workspace %q", dstEntry.Name)
+			}
+			dstWS.SetAllowSensitive(dstSettings.AllowSensitive)
+		}
+	}
+
+	// Lock holds and write mutexes in deterministic root order to avoid deadlocks.
+	if srcRoot == dstRoot {
+		rel := srcWS.Hold()
+		defer rel()
+		if dstWriteMu != nil {
+			dstWriteMu.Lock()
+			defer dstWriteMu.Unlock()
+		}
+	} else if srcRoot < dstRoot {
+		rel1 := srcWS.Hold()
+		defer rel1()
+		rel2 := dstWS.Hold()
+		defer rel2()
+		if req.Move && srcWriteMu != nil {
+			srcWriteMu.Lock()
+			defer srcWriteMu.Unlock()
+		}
+		if dstWriteMu != nil {
+			dstWriteMu.Lock()
+			defer dstWriteMu.Unlock()
+		}
+	} else {
+		rel1 := dstWS.Hold()
+		defer rel1()
+		rel2 := srcWS.Hold()
+		defer rel2()
+		if dstWriteMu != nil {
+			dstWriteMu.Lock()
+			defer dstWriteMu.Unlock()
+		}
+		if req.Move && srcWriteMu != nil {
+			srcWriteMu.Lock()
+			defer srcWriteMu.Unlock()
+		}
+	}
+
+	srcClean, err := srcWS.CleanPath(req.FromPath)
+	if err != nil {
+		return mcpserver.CrossWorkspaceCopyResult{}, srcWS.SafeError(err)
+	}
+	srcAbs := filepath.Join(srcWS.Root(), filepath.FromSlash(srcClean))
+	f, err := os.Open(srcAbs)
+	if err != nil {
+		return mcpserver.CrossWorkspaceCopyResult{}, srcWS.SafeError(err)
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return mcpserver.CrossWorkspaceCopyResult{}, srcWS.SafeError(err)
+	}
+	if !info.Mode().IsRegular() {
+		return mcpserver.CrossWorkspaceCopyResult{}, errors.New("source path must be a regular file")
+	}
+
+	streamRes, err := dstWS.WriteStream(req.ToPath, f, workspace.StreamOptions{
+		Overwrite: req.Overwrite,
+		MaxBytes:  dstWS.MaxRead(),
+	})
+	if err != nil {
+		return mcpserver.CrossWorkspaceCopyResult{}, dstWS.SafeError(err)
+	}
+	_ = f.Close()
+
+	moved := false
+	if req.Move {
+		dstClean, cerr := dstWS.CleanPath(req.ToPath)
+		dstAbs := filepath.Join(dstWS.Root(), filepath.FromSlash(dstClean))
+		if cerr == nil && srcAbs != dstAbs {
+			if derr := srcWS.Delete(req.FromPath, false); derr != nil {
+				return mcpserver.CrossWorkspaceCopyResult{}, fmt.Errorf("copied to %s:%s but failed to remove source: %w", dstEntry.Name, streamRes.Path, srcWS.SafeError(derr))
+			}
+			moved = true
+		}
+	}
+
+	if m.logger != nil {
+		action := "copied"
+		if moved {
+			action = "moved"
+		}
+		m.logger.Info("cross-workspace file "+action, "from", srcEntry.Name, "to", dstEntry.Name, "bytes", streamRes.Bytes)
+	}
+	return mcpserver.CrossWorkspaceCopyResult{
+		FromWorkspace: srcEntry.Name,
+		FromPath:      req.FromPath,
+		ToWorkspace:   dstEntry.Name,
+		ToPath:        streamRes.Path,
+		Bytes:         streamRes.Bytes,
+		Moved:         moved,
+	}, nil
+}
+
+// ResolveNamedWorkspace resolves a saved or discovered workspace by name (with
+// case-insensitive unique fallback) for a single cross-workspace tool call,
+// without changing the calling session's active workspace.
+func (m *workspaceManager) ResolveNamedWorkspace(_ context.Context, name string) (mcpserver.SessionContext, error) {
+	m.mu.Lock()
+	cfg := m.store.Load()
+	all := append([]config.SavedWorkspace(nil), cfg.Workspaces...)
+	all = append(all, discoverWorkspaces(cfg.WorkspaceRoots, cfg.Workspaces)...)
+	idx, ambig := resolveWorkspaceMatch(all, name)
+	if idx < 0 {
+		m.mu.Unlock()
+		if len(ambig) > 1 {
+			return mcpserver.SessionContext{}, fmt.Errorf("workspace %q is ambiguous (matches: %s); use exact name", name, strings.Join(ambig, ", "))
+		}
+		return mcpserver.SessionContext{}, fmt.Errorf("workspace %q not found; call list_workspaces", name)
+	}
+	entry := all[idx]
+	m.mu.Unlock()
+
+	root, err := workspace.ResolveRoot(entry.Path)
+	if err != nil {
+		return mcpserver.SessionContext{}, fmt.Errorf("workspace %q is unavailable", entry.Name)
+	}
+	entry.Path = root
+	settings := m.settingsFor(entry)
+
+	if m.pool != nil {
+		e, err := m.pool.getOrCreate(settings)
+		if err != nil {
+			return mcpserver.SessionContext{}, fmt.Errorf("cannot open workspace %q", entry.Name)
+		}
+		return mcpserver.SessionContext{
+			Name:      entry.Name,
+			Workspace: e.ws,
+			Runner:    e.runner,
+			Processes: e.procs,
+			WriteMu:   &e.writeMu,
+		}, nil
+	}
+
+	ws, err := workspace.New(settings.Root, settings.MaxRead)
+	if err != nil {
+		return mcpserver.SessionContext{}, fmt.Errorf("cannot open workspace %q", entry.Name)
+	}
+	ws.SetAllowSensitive(settings.AllowSensitive)
+	return mcpserver.SessionContext{
+		Name:      entry.Name,
+		Workspace: ws,
+		Runner:    m.runner,
+		Processes: m.procs,
 	}, nil
 }

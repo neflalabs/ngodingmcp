@@ -144,7 +144,50 @@ func (u *UI) API() http.Handler {
 	top.Handle("/changes/", u.withResolvedWorkspace(changesMux))
 	top.Handle("GET /events", u.withResolvedWorkspace(http.HandlerFunc(u.handleEvents)))
 	top.Handle("/", u.withResolvedWorkspace(u.holdWorkspace(u.filesAPI())))
-	return top
+	return authorizeAPI(top)
+}
+
+// apiScope returns the minimum auth.Scope required for a REST API request.
+// It is fail-closed: unknown mutating routes require auth.ScopeWrite, and
+// administrative routes require auth.ScopeAdmin.
+func apiScope(r *http.Request) auth.Scope {
+	p := r.URL.Path
+	switch {
+	case strings.HasPrefix(p, "/settings"), p == "/restart":
+		return auth.ScopeAdmin
+	case r.Method == http.MethodGet || r.Method == http.MethodHead:
+		return auth.ScopeRead
+	case strings.HasPrefix(p, "/processes"):
+		return auth.ScopeAdmin
+	default:
+		return auth.ScopeWrite
+	}
+}
+
+// authorizeAPI enforces Principal method and scope checks on /api/* when a
+// Principal has been attached to the request context by auth middleware.
+// Client tokens are restricted to machine endpoints (/mcp) and rejected here.
+func authorizeAPI(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, ok := auth.PrincipalFrom(r.Context())
+		if !ok {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if p.Method == "client_token" {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden: client tokens are not allowed on /api"})
+			return
+		}
+		needed := apiScope(r)
+		if !p.Has(needed) {
+			writeJSON(w, http.StatusForbidden, map[string]string{
+				"error":    "insufficient_scope",
+				"required": string(needed),
+			})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (u *UI) addSettingsRoutes(mux *http.ServeMux) {

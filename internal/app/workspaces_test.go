@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -16,6 +17,7 @@ import (
 
 	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/config"
+	"ngodingmcp/internal/mcpserver"
 	"ngodingmcp/internal/webui"
 	"ngodingmcp/internal/workspace"
 )
@@ -281,5 +283,291 @@ func TestWorkspaceSelectorNeedsAuth(t *testing.T) {
 	h.handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("unauthenticated list: %d, want 401", rec.Code)
+	}
+}
+
+func TestResolveWorkspaceMatch(t *testing.T) {
+	list := []config.SavedWorkspace{
+		{Name: "NgodingMCP", Path: "/a"},
+		{Name: "Netmeter", Path: "/b"},
+		{Name: "Demo", Path: "/c"},
+		{Name: "demo", Path: "/d"},
+	}
+
+	if idx, ambig := resolveWorkspaceMatch(list, "NgodingMCP"); idx != 0 || len(ambig) != 0 {
+		t.Fatalf("exact match: got (%d, %v), want (0, nil)", idx, ambig)
+	}
+	if idx, ambig := resolveWorkspaceMatch(list, "ngodingmcp"); idx != 0 || len(ambig) != 0 {
+		t.Fatalf("case-insensitive unique: got (%d, %v), want (0, nil)", idx, ambig)
+	}
+	if idx, ambig := resolveWorkspaceMatch(list, "DEMO"); idx != -1 || len(ambig) != 2 {
+		t.Fatalf("ambiguous case-insensitive: got (%d, %v), want (-1, 2 matches)", idx, ambig)
+	}
+	if idx, ambig := resolveWorkspaceMatch(list, "Demo"); idx != 2 || len(ambig) != 0 {
+		t.Fatalf("exact beats ambiguous case: got (%d, %v), want (2, nil)", idx, ambig)
+	}
+	if idx, ambig := resolveWorkspaceMatch(list, "missing"); idx != -1 || len(ambig) != 0 {
+		t.Fatalf("missing: got (%d, %v), want (-1, nil)", idx, ambig)
+	}
+}
+
+func TestWorkspaceRootsDiscoverAndRegister(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("XDG_CONFIG_HOME override is Linux-specific")
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	parent := t.TempDir()
+	outside := t.TempDir()
+	alpha := filepath.Join(parent, "alpha")
+	hidden := filepath.Join(parent, ".hidden")
+	if err := os.Mkdir(alpha, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(hidden, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(parent, "escape")); err != nil {
+		t.Fatal(err)
+	}
+
+	ws, err := workspace.New(alpha, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &workspaceManager{
+		store:    packageConfigStore{},
+		ws:       ws,
+		defaults: webui.WorkspaceDefaults{AllowSensitive: false, MaxFileBytes: 1 << 20},
+		logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	if err := config.Update(func(c *config.Config) {
+		c.WorkspaceRoots = []string{parent}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Auto-discover should find only "alpha" (not .hidden, not escaping symlink).
+	res, err := m.ListWorkspaces(context.Background())
+	if err != nil {
+		t.Fatalf("ListWorkspaces: %v", err)
+	}
+	if len(res.Workspaces) != 1 || res.Workspaces[0].Name != "alpha" || !res.Workspaces[0].Discovered {
+		t.Fatalf("discovered = %+v, want [alpha (discovered)]", res.Workspaces)
+	}
+
+	// Guard checks on RegisterWorkspace.
+	for _, bad := range []string{outside, "../outside", "escape", "."} {
+		if _, err := m.RegisterWorkspace(context.Background(), "", bad); err == nil {
+			t.Errorf("RegisterWorkspace(%q) = nil, want error", bad)
+		}
+	}
+
+	// Valid register saves alpha into config.Workspaces.
+	reg, err := m.RegisterWorkspace(context.Background(), "", "alpha")
+	if err != nil || reg.Name != "alpha" {
+		t.Fatalf("RegisterWorkspace(alpha) = (%+v, %v), want (alpha, nil)", reg, err)
+	}
+	// After registering, alpha is no longer marked Discovered.
+	res, err = m.ListWorkspaces(context.Background())
+	if err != nil {
+		t.Fatalf("ListWorkspaces after register: %v", err)
+	}
+	if len(res.Workspaces) != 1 || res.Workspaces[0].Discovered {
+		t.Fatalf("after register = %+v, want [alpha (saved)]", res.Workspaces)
+	}
+	// Registering the same folder again fails cleanly.
+	if _, err := m.RegisterWorkspace(context.Background(), "alpha-dup", "alpha"); err == nil {
+		t.Errorf("duplicate folder RegisterWorkspace = nil, want error")
+	}
+}
+
+func TestCopyBetweenWorkspaces(t *testing.T) {
+	h := newWSHarness(t)
+	m := &workspaceManager{
+		store:    packageConfigStore{},
+		ws:       h.ws,
+		defaults: webui.WorkspaceDefaults{AllowSensitive: false, MaxFileBytes: 1 << 20},
+		logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	if err := config.Update(func(c *config.Config) {
+		c.Workspaces = []config.SavedWorkspace{
+			{Name: "alpha", Path: h.a},
+			{Name: "beta", Path: h.b},
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Copy text file from alpha -> beta (using case-insensitive workspace names).
+	res, err := m.CopyBetweenWorkspaces(context.Background(), mcpserver.CrossWorkspaceCopyRequest{
+		FromWorkspace: "ALPHA",
+		FromPath:      "a.txt",
+		ToWorkspace:   "Beta",
+		ToPath:        "copied.txt",
+	})
+	if err != nil {
+		t.Fatalf("copy alpha -> beta: %v", err)
+	}
+	if res.FromWorkspace != "alpha" || res.ToWorkspace != "beta" || res.Moved || res.Bytes != int64(len("a.txt")) {
+		t.Fatalf("unexpected copy result: %+v", res)
+	}
+	got, err := os.ReadFile(filepath.Join(h.b, "copied.txt"))
+	if err != nil || string(got) != "a.txt" {
+		t.Fatalf("copied content = %q, err = %v", got, err)
+	}
+
+	// Overwrite=false must reject existing destination.
+	if _, err := m.CopyBetweenWorkspaces(context.Background(), mcpserver.CrossWorkspaceCopyRequest{
+		FromWorkspace: "alpha",
+		FromPath:      "a.txt",
+		ToWorkspace:   "beta",
+		ToPath:        "copied.txt",
+	}); err == nil {
+		t.Errorf("copy without overwrite succeeded, want error")
+	}
+
+	// Sensitive file (.env) must be blocked.
+	if _, err := m.CopyBetweenWorkspaces(context.Background(), mcpserver.CrossWorkspaceCopyRequest{
+		FromWorkspace: "beta",
+		FromPath:      ".env",
+		ToWorkspace:   "alpha",
+		ToPath:        "leaked.env",
+	}); err == nil {
+		t.Errorf("copy sensitive .env succeeded, want error")
+	}
+
+	// Traversal (..) must be blocked.
+	if _, err := m.CopyBetweenWorkspaces(context.Background(), mcpserver.CrossWorkspaceCopyRequest{
+		FromWorkspace: "alpha",
+		FromPath:      "../escape.txt",
+		ToWorkspace:   "beta",
+		ToPath:        "x.txt",
+	}); err == nil {
+		t.Errorf("copy traversal succeeded, want error")
+	}
+
+	// Move removes source after writing destination.
+	moveRes, err := m.CopyBetweenWorkspaces(context.Background(), mcpserver.CrossWorkspaceCopyRequest{
+		FromWorkspace: "alpha",
+		FromPath:      "a.txt",
+		ToWorkspace:   "beta",
+		ToPath:        "moved.txt",
+		Move:          true,
+	})
+	if err != nil || !moveRes.Moved {
+		t.Fatalf("move alpha -> beta = (%+v, %v), want moved=true", moveRes, err)
+	}
+	if _, err := os.Stat(filepath.Join(h.a, "a.txt")); !os.IsNotExist(err) {
+		t.Errorf("source still exists after move: err=%v", err)
+	}
+	gotMoved, err := os.ReadFile(filepath.Join(h.b, "moved.txt"))
+	if err != nil || string(gotMoved) != "a.txt" {
+		t.Fatalf("moved content = %q, err = %v", gotMoved, err)
+	}
+}
+
+func TestResolveNamedWorkspace(t *testing.T) {
+	h := newWSHarness(t)
+	allow := true
+	m := &workspaceManager{
+		store:    packageConfigStore{},
+		ws:       h.ws,
+		defaults: webui.WorkspaceDefaults{AllowSensitive: false, MaxFileBytes: 1 << 20},
+		logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	if err := config.Update(func(c *config.Config) {
+		c.Workspaces = []config.SavedWorkspace{
+			{Name: "alpha", Path: h.a},
+			{Name: "beta", Path: h.b, AllowSensitive: &allow},
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Resolving beta by case-insensitive name must apply beta's own policy
+	// without changing the active workspace (alpha).
+	sc, err := m.ResolveNamedWorkspace(context.Background(), "BETA")
+	if err != nil {
+		t.Fatalf("ResolveNamedWorkspace(BETA): %v", err)
+	}
+	if sc.Name != "beta" || sc.Workspace.Root() != h.b || !sc.Workspace.AllowSensitive() {
+		t.Fatalf("unexpected target session context: name=%q root=%q allowSensitive=%v", sc.Name, sc.Workspace.Root(), sc.Workspace.AllowSensitive())
+	}
+	if m.ws.Root() != h.a {
+		t.Errorf("active workspace mutated: got %q, want %q", m.ws.Root(), h.a)
+	}
+
+	if _, err := m.ResolveNamedWorkspace(context.Background(), "missing"); err == nil {
+		t.Errorf("ResolveNamedWorkspace(missing) = nil, want error")
+	}
+}
+
+func TestPerWorkspaceRunnerPolicy(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("XDG_CONFIG_HOME override is Linux-specific")
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+
+	rootA := t.TempDir()
+	rootB := t.TempDir()
+	ra, _ := workspace.ResolveRoot(rootA)
+	rb, _ := workspace.ResolveRoot(rootB)
+
+	if err := config.Update(func(c *config.Config) {
+		c.Workspaces = []config.SavedWorkspace{
+			{
+				Name:        "readonly-ws",
+				Path:        ra,
+				RunTier:     "read",
+				CustomDeny:  []string{"git log"},
+				CustomAllow: []string{"make custom-check"},
+			},
+			{
+				Name:    "ops-ws",
+				Path:    rb,
+				RunTier: "ops",
+			},
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	core, err := NewCore(Config{
+		Root:           ra,
+		AllowRun:       true,
+		RunTier:        "build",
+		RunCustomAllow: []string{"make global-ok"},
+		Logger:         slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if err != nil {
+		t.Fatalf("NewCore: %v", err)
+	}
+
+	// readonly-ws should enforce tier "read", workspace customDeny ("git log"),
+	// and allow both workspace customAllow ("make custom-check") and global customAllow.
+	if err := core.Runner.Check([]string{"go", "build", "."}); err == nil {
+		t.Errorf("readonly-ws allowed go build, want denied by read tier")
+	}
+	if err := core.Runner.Check([]string{"git", "log"}); err == nil {
+		t.Errorf("readonly-ws allowed git log, want denied by customDeny")
+	}
+	if err := core.Runner.Check([]string{"make", "custom-check"}); err != nil {
+		t.Errorf("readonly-ws denied make custom-check: %v", err)
+	}
+	if err := core.Runner.Check([]string{"make", "global-ok"}); err != nil {
+		t.Errorf("readonly-ws denied make global-ok: %v", err)
+	}
+
+	// ops-ws resolved via pool should get its own tier "ops" runner.
+	sc, err := core.Workspaces.ResolveNamedWorkspace(context.Background(), "ops-ws")
+	if err != nil {
+		t.Fatalf("ResolveNamedWorkspace(ops-ws): %v", err)
+	}
+	if sc.Runner == nil {
+		t.Fatalf("ops-ws runner is nil")
+	}
+	if err := sc.Runner.Check([]string{"docker", "compose", "up", "-d"}); err != nil {
+		t.Errorf("ops-ws denied docker compose up -d: %v", err)
 	}
 }

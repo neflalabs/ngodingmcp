@@ -117,14 +117,14 @@ func (u *UI) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := throttleKey(clientIP(r))
+	if u.loginThrottled(key) {
+		http.Error(w, "too many failed logins; try again in a minute", http.StatusTooManyRequests)
+		return
+	}
 	token := strings.TrimSpace(r.PostFormValue("token"))
 	if u.auth.Validate(token) {
 		u.clearLoginFailures(key)
 	} else {
-		if u.loginThrottled(key) {
-			http.Error(w, "too many failed logins; try again in a minute", http.StatusTooManyRequests)
-			return
-		}
 		if u.recordFailedLogin(key) {
 			http.Error(w, "too many failed logins; try again in a minute", http.StatusTooManyRequests)
 			return

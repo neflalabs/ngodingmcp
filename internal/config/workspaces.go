@@ -25,6 +25,13 @@ type SavedWorkspace struct {
 	AllowSensitive *bool `json:"allowSensitive,omitempty"`
 	// MaxFileBytes overrides the per-file read/write limit; 0 inherits.
 	MaxFileBytes int64 `json:"maxFileBytes,omitempty"`
+	// RunTier overrides the global run_command tier ("read", "build", or "ops")
+	// for this workspace. Empty inherits the global default.
+	RunTier string `json:"runTier,omitempty"`
+	// CustomAllow appends extra allow rules for this workspace.
+	CustomAllow []string `json:"customAllow,omitempty"`
+	// CustomDeny appends extra hard-block rules for this workspace.
+	CustomDeny []string `json:"customDeny,omitempty"`
 }
 
 // Update loads the config, applies fn and saves it, so fields other code

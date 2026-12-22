@@ -114,10 +114,13 @@
 </main>
 
 <!-- Stats Modal -->
-<dialog id="statsModal" class="modal">
+<dialog id="statsModal" class="modal stats-modal">
   <div class="modal-content">
     <div class="modal-header">
-      <h3>Workspace Statistics</h3>
+      <div class="ws-header-title">
+        <h3>Workspace Statistics</h3>
+        <span id="statsWsName" class="ws-count"></span>
+      </div>
       <button class="ghost close-modal" id="btnCloseStats"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="modal-body" id="statsBody">Loading stats…</div>
@@ -205,7 +208,7 @@
       <h3>Code Changes &amp; Diff History</h3>
       <button class="ghost close-modal" id="btnCloseChanges" type="button" aria-label="Close changes"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
-    <div class="changes-toolbar">
+    <div class="changes-toolbar" id="changesToolbar">
       <div class="logs-chips" role="tablist" aria-label="Change filter">
         <button type="button" class="changes-chip is-active" data-change-filter="all">All</button>
         <button type="button" class="changes-chip" data-change-filter="edit">Edit</button>
@@ -213,8 +216,12 @@
         <button type="button" class="changes-chip" data-change-filter="delete">Delete</button>
       </div>
       <div class="changes-controls">
-        <button type="button" id="btnChangesRefresh" class="ghost" title="Refresh history">refresh</button>
-        <button type="button" id="btnChangesClear" class="ghost" title="Clear change history">clear</button>
+        <div class="changes-search-wrap">
+          <button type="button" id="btnChangesSearchToggle" class="ghost changes-search-toggle" title="Search changed files" aria-label="Search changed files" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg></button>
+          <input id="changesFilterInput" class="changes-filter-input" type="search" placeholder="Filter files…" autocomplete="off" spellcheck="false" aria-label="Filter changed files">
+        </div>
+        <button type="button" id="btnChangesRefresh" class="ghost" title="Refresh history">Refresh</button>
+        <button type="button" id="btnChangesClear" class="ghost danger" title="Clear change history">Clear</button>
       </div>
     </div>
     <div class="changes-split" id="changesSplit">
@@ -224,7 +231,10 @@
       <div class="changes-detail" id="changesDetail">
         <div class="changes-detail-bar">
           <button type="button" id="btnChangesBack" class="ghost changes-back-btn">← Back</button>
-          <span class="changes-detail-title" id="changesDetailTitle">Select a change</span>
+          <div class="changes-detail-head">
+            <span class="changes-detail-title" id="changesDetailTitle">Select a change</span>
+            <span class="changes-detail-meta" id="changesDetailMeta"></span>
+          </div>
           <div class="changes-detail-actions">
             <button type="button" id="btnChangesOpen" class="ghost hidden">Open file</button>
             <button type="button" id="btnChangesCopy" class="ghost hidden">Copy diff</button>
@@ -411,53 +421,126 @@
 </dialog>
 
 <!-- Workspaces Modal -->
-<dialog id="workspacesModal" class="modal">
+<dialog id="workspacesModal" class="modal ws-modal">
   <div class="modal-content">
-    <div class="modal-header">
-      <h3>Workspaces</h3>
+    <div class="modal-header ws-modal-header">
+      <div class="ws-header-title">
+        <h3>Workspaces</h3>
+        <span id="wsCount" class="ws-count"></span>
+      </div>
+      <div class="ws-tabs" role="tablist" aria-label="Workspace modal views">
+        <button type="button" id="wsTabList" class="ws-tab active" role="tab" aria-selected="true">List</button>
+        <button type="button" id="wsTabForm" class="ws-tab" role="tab" aria-selected="false">Edit</button>
+        <button type="button" id="wsTabRoots" class="ws-tab" role="tab" aria-selected="false">Roots</button>
+      </div>
       <button class="ghost close-modal" id="btnCloseWorkspaces"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="modal-body">
-      <div class="ws-active" id="wsActive"></div>
-      <ul id="wsList" class="ws-list"></ul>
-      <div id="wsProcWarn" class="ws-warn hidden"></div>
-      <div id="wsSessionsWrap" class="ws-sessions hidden">
-        <h4>Active Sessions</h4>
-        <ul id="wsSessionsList" class="ws-sessions-list"></ul>
+      <div id="wsPaneList" class="ws-pane">
+        <div class="ws-active" id="wsActive"></div>
+        <div class="ws-toolbar" id="wsToolbar">
+          <div id="wsRootsInfo" class="ws-roots hidden"></div>
+          <div class="ws-toolbar-right">
+            <div class="ws-search-wrap" id="wsSearchWrap">
+              <button type="button" id="btnWsSearchToggle" class="ghost ws-search-toggle" title="Search workspaces" aria-label="Search workspaces" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg></button>
+              <input id="wsFilter" class="ws-filter" type="search" placeholder="Filter workspaces…" autocomplete="off" spellcheck="false" aria-label="Filter workspaces">
+            </div>
+            <button type="button" id="btnWsAddNew" class="primary">+ Add</button>
+          </div>
+        </div>
+        <ul id="wsList" class="ws-list"></ul>
+        <div id="wsEmptyFilter" class="ws-empty-filter hidden">
+          <span>No workspaces match your filter.</span>
+          <button type="button" id="btnWsClearFilter" class="ghost">Clear filter</button>
+        </div>
+        <div id="wsProcWarn" class="ws-warn hidden"></div>
+        <div id="wsSessionsWrap" class="ws-sessions hidden">
+          <h4>Active Sessions</h4>
+          <ul id="wsSessionsList" class="ws-sessions-list"></ul>
+        </div>
       </div>
 
-      <form id="wsForm" class="ws-form" autocomplete="off">
-        <h4 id="wsFormTitle">Add workspace</h4>
-        <input type="hidden" id="wsOriginal">
-        <div class="form-group">
-          <label for="wsFormName">Name</label>
-          <input id="wsFormName" placeholder="e.g. website-sekolah" maxlength="48" required>
-        </div>
-        <div class="form-group">
-          <label for="wsFormPath">Folder (absolute path, must already exist)</label>
-          <input id="wsFormPath" placeholder="/home/you/projects/app or ~/projects/app" required>
-        </div>
-        <div class="ws-form-row">
+      <div id="wsPaneForm" class="ws-pane hidden">
+        <form id="wsForm" class="ws-form" autocomplete="off">
+          <h4 id="wsFormTitle">Add workspace</h4>
+          <input type="hidden" id="wsOriginal">
           <div class="form-group">
-            <label for="wsFormSensitive">Sensitive files (.env, keys)</label>
-            <select id="wsFormSensitive">
-              <option value="">inherit default</option>
-              <option value="block">block</option>
-              <option value="allow">allow</option>
-            </select>
+            <label for="wsFormName">Name</label>
+            <input id="wsFormName" placeholder="e.g. website-sekolah" maxlength="48" required>
           </div>
           <div class="form-group">
-            <label for="wsFormMaxMB">Max file size (MB)</label>
-            <input id="wsFormMaxMB" type="number" min="0" step="0.5" placeholder="inherit default">
+            <label for="wsFormPath">Folder (absolute path, must already exist)</label>
+            <input id="wsFormPath" placeholder="/home/you/projects/app or ~/projects/app" required>
           </div>
-        </div>
-        <div class="upload-hint" id="wsDefaults"></div>
-        <div class="modal-actions">
-          <button type="button" id="btnWsUseCurrent" class="ghost">use current folder</button>
-          <button type="button" id="btnWsCancelEdit" class="ghost hidden">cancel edit</button>
-          <button type="submit" id="btnWsSave" class="primary">Save</button>
-        </div>
-      </form>
+          <div class="ws-form-row">
+            <div class="form-group">
+              <label for="wsFormSensitive">Sensitive files</label>
+              <select id="wsFormSensitive">
+                <option value="">inherit default</option>
+                <option value="block">block</option>
+                <option value="allow">allow</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="wsFormMaxMB">Max size (MB)</label>
+              <input id="wsFormMaxMB" type="number" min="0" step="0.5" placeholder="inherit default">
+            </div>
+            <div class="form-group">
+              <label for="wsFormRunTier">Command tier</label>
+              <select id="wsFormRunTier">
+                <option value="">inherit default</option>
+                <option value="read">read</option>
+                <option value="build">build</option>
+                <option value="ops">ops</option>
+              </select>
+            </div>
+          </div>
+          <div class="ws-form-row">
+            <div class="form-group">
+              <label for="wsFormCustomAllow">Always allow (comma or newline)</label>
+              <textarea id="wsFormCustomAllow" rows="2" placeholder="e.g. go test, make build" spellcheck="false"></textarea>
+            </div>
+            <div class="form-group">
+              <label for="wsFormCustomDeny">Always block (comma or newline)</label>
+              <textarea id="wsFormCustomDeny" rows="2" placeholder="e.g. docker push, rm -rf" spellcheck="false"></textarea>
+            </div>
+          </div>
+          <div class="upload-hint" id="wsDefaults"></div>
+          <div class="modal-actions">
+            <button type="button" id="btnWsUseCurrent" class="ghost">use current folder</button>
+            <button type="button" id="btnWsCancelEdit" class="ghost">cancel</button>
+            <button type="submit" id="btnWsSave" class="primary">Save</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="wsPaneRoots" class="ws-pane hidden">
+        <form id="wsRootsForm" class="ws-form" autocomplete="off">
+          <div class="ws-roots-header">
+            <h4>Discovery roots</h4>
+          </div>
+          <p class="upload-hint">Select parent folders whose direct subfolders should be auto-discovered as workspaces.</p>
+          <ul id="wsRootsList" class="ws-roots-list"></ul>
+          <div class="ws-picker" aria-label="Folder selector">
+            <div class="ws-picker-bar">
+              <button type="button" id="btnWsPickerUp" class="ghost ws-picker-icon-btn" title="Parent folder">↑</button>
+              <button type="button" id="btnWsPickerHome" class="ghost ws-picker-icon-btn" title="Home folder">~</button>
+              <code id="wsPickerPath" class="ws-picker-path" title="">~</code>
+              <button type="button" id="btnWsPickerAddCurrent" class="primary ws-picker-add-cur">+ Add this</button>
+            </div>
+            <ul id="wsPickerList" class="ws-picker-list"></ul>
+          </div>
+          <div class="ws-roots-add">
+            <input id="wsRootsAddInput" type="text" placeholder="Or type path: ~/projects" autocomplete="off" spellcheck="false" aria-label="Add root directory path">
+            <button type="button" id="btnWsRootsAdd" class="ghost">Add</button>
+          </div>
+          <div id="wsRootsSummary" class="ws-roots-summary"></div>
+          <div class="modal-actions">
+            <button type="button" id="btnWsRootsClear" class="ghost">Clear</button>
+            <button type="submit" id="btnWsRootsSave" class="primary">Save roots</button>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
 </dialog>
@@ -479,6 +562,8 @@
     </div>
   </div>
 </dialog>
+
+<div id="toastStack" class="toast-stack" popover="manual" aria-live="polite" aria-atomic="false"></div>
 
 <script src="/static/hljs.bundle.js" defer></script>
 <script type="module" src="/static/app.js"></script>

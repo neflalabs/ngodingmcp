@@ -5,11 +5,15 @@ package auth
 import (
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 )
 
 // ClientToken represents an extra per-client token accepted on machine
@@ -30,7 +34,20 @@ type Authenticator struct {
 	keys       *KeyStore
 	uiReadOnly bool
 	authMode   string // "mixed" (default), "token", "apikey", "oauth"
+
+	failMu   sync.Mutex
+	failures map[string]*authAttempts
 }
+
+type authAttempts struct {
+	count  int
+	window time.Time
+}
+
+const (
+	authMaxFailures = 5
+	authWindow      = time.Minute
+)
 
 type clientTokenEntry struct {
 	label  string
@@ -41,7 +58,12 @@ type clientTokenEntry struct {
 
 // New returns an Authenticator for token. cookieName is used by the web UI.
 func New(token, cookieName string) *Authenticator {
-	return &Authenticator{token: token, cookieName: cookieName, sessions: NewSessionStore()}
+	return &Authenticator{
+		token:      token,
+		cookieName: cookieName,
+		sessions:   NewSessionStore(),
+		failures:   map[string]*authAttempts{},
+	}
 }
 
 // CookieName returns the name of the UI session cookie.
@@ -317,10 +339,104 @@ func (a *Authenticator) Machine(next http.Handler) http.Handler {
 	return a.guard(next, a.AuthenticateHeader)
 }
 
+func hasCredentialHeader(r *http.Request) bool {
+	if h := r.Header.Get("Authorization"); h != "" && len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
+		return true
+	}
+	return r.Header.Get("X-API-Key") != ""
+}
+
+func authThrottleKey(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	parsed := net.ParseIP(strings.TrimSpace(host))
+	if parsed == nil {
+		return host
+	}
+	if v4 := parsed.To4(); v4 != nil {
+		return v4.String()
+	}
+	v6 := parsed.To16()
+	if v6 == nil {
+		return host
+	}
+	var prefix [8]byte
+	copy(prefix[:], v6[:8])
+	return "v6/64:" + fmt.Sprintf("%016x", binary.BigEndian.Uint64(prefix[:]))
+}
+
+func (a *Authenticator) headerThrottled(key string) bool {
+	a.failMu.Lock()
+	defer a.failMu.Unlock()
+	now := time.Now()
+	a.pruneFailuresLocked(now)
+	v, ok := a.failures[key]
+	return ok && now.Before(v.window) && v.count >= authMaxFailures
+}
+
+func (a *Authenticator) recordHeaderFailure(key string) bool {
+	a.failMu.Lock()
+	defer a.failMu.Unlock()
+	now := time.Now()
+	a.pruneFailuresLocked(now)
+	v, ok := a.failures[key]
+	if ok && now.Before(v.window) && v.count >= authMaxFailures {
+		return true
+	}
+	if !ok || now.After(v.window) {
+		v = &authAttempts{window: now.Add(authWindow)}
+		if a.failures == nil {
+			a.failures = map[string]*authAttempts{}
+		}
+		a.failures[key] = v
+	}
+	v.count++
+	if len(a.failures) > 4096 {
+		a.failures = map[string]*authAttempts{key: v}
+	}
+	return false
+}
+
+func (a *Authenticator) clearHeaderFailures(key string) {
+	a.failMu.Lock()
+	defer a.failMu.Unlock()
+	delete(a.failures, key)
+}
+
+func (a *Authenticator) pruneFailuresLocked(now time.Time) {
+	for k, v := range a.failures {
+		if now.After(v.window) {
+			delete(a.failures, k)
+		}
+	}
+}
+
 func (a *Authenticator) guard(next http.Handler, authn func(*http.Request) (Principal, bool)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hasCred := hasCredentialHeader(r)
+		key := ""
+		if hasCred {
+			key = authThrottleKey(r)
+			if a.headerThrottled(key) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusTooManyRequests)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "too many failed authentication attempts; try again in a minute"})
+				return
+			}
+		}
 		if p, ok := authn(r); ok {
+			if hasCred {
+				a.clearHeaderFailures(key)
+			}
 			next.ServeHTTP(w, r.WithContext(WithPrincipal(r.Context(), p)))
+			return
+		}
+		if hasCred && a.recordHeaderFailure(key) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "too many failed authentication attempts; try again in a minute"})
 			return
 		}
 		w.Header().Set("WWW-Authenticate", `Bearer realm="ngodingmcp"`)

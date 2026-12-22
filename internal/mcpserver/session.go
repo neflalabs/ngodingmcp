@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"sync"
 
@@ -27,6 +28,13 @@ type SessionContext struct {
 // SessionResolver maps an MCP session ID to its active workspace runtime.
 type SessionResolver interface {
 	ResolveSession(id string) (SessionContext, bool)
+}
+
+// NamedWorkspaceResolver is an optional extension of SessionResolver that
+// resolves a saved or discovered workspace by name for a single tool call
+// without changing the session's active workspace.
+type NamedWorkspaceResolver interface {
+	ResolveNamedWorkspace(ctx context.Context, name string) (SessionContext, error)
 }
 
 // WithSessionID stores the MCP session identifier in ctx.
@@ -139,8 +147,47 @@ func SessionMiddleware(resolver SessionResolver) mcp.Middleware {
 					sc.ID = sid
 					ctx = WithSessionContext(ctx, &sc)
 				}
+				if method == "tools/call" {
+					if ctr, ok := req.(*mcp.CallToolRequest); ok && ctr.Params != nil && len(ctr.Params.Arguments) > 0 {
+						if wsName, stripped, found := extractWorkspaceArg(ctr.Params.Arguments); found && wsName != "" {
+							if nr, ok := resolver.(NamedWorkspaceResolver); ok {
+								target, err := nr.ResolveNamedWorkspace(ctx, wsName)
+								if err != nil {
+									return nil, err
+								}
+								target.ID = sid
+								ctx = WithSessionContext(ctx, &target)
+								ctr.Params.Arguments = stripped
+							}
+						}
+					}
+				}
 			}
 			return next(ctx, method, req)
 		}
 	}
+}
+
+func extractWorkspaceArg(raw json.RawMessage) (name string, stripped json.RawMessage, found bool) {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return "", raw, false
+	}
+	v, ok := m["workspace"]
+	if !ok {
+		return "", raw, false
+	}
+	if err := json.Unmarshal(v, &name); err != nil {
+		return "", raw, false
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", raw, false
+	}
+	delete(m, "workspace")
+	out, err := json.Marshal(m)
+	if err != nil {
+		return "", raw, false
+	}
+	return name, out, true
 }

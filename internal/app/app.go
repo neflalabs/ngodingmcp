@@ -128,6 +128,8 @@ func New(cfg Config) (*Server, error) {
 			return nil, fmt.Errorf("generate token: %w", err)
 		}
 		generated = true
+	} else if len(token) < 32 {
+		logger.Warn("custom auth token is shorter than 32 characters; consider using a longer secret", "length", len(token))
 	}
 
 	authn := auth.New(token, sessionCookie)

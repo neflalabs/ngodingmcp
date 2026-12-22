@@ -10,15 +10,18 @@ import (
 )
 
 const (
-	switchWorkspaceToolName = "switch_workspace"
-	sessionInfoToolName     = "session_info"
+	switchWorkspaceToolName       = "switch_workspace"
+	registerWorkspaceToolName     = "register_workspace"
+	copyBetweenWorkspacesToolName = "copy_between_workspaces"
+	sessionInfoToolName           = "session_info"
 )
 
-// WorkspaceSummary describes one saved workspace without exposing host paths.
+// WorkspaceSummary describes one saved or discovered workspace without exposing host paths.
 type WorkspaceSummary struct {
-	Name    string
-	Active  bool
-	Missing bool
+	Name       string
+	Active     bool
+	Missing    bool
+	Discovered bool
 }
 
 // WorkspaceListResult is the path-free snapshot returned by list_workspaces.
@@ -49,11 +52,51 @@ type WorkspaceSwitcher interface {
 	SessionInfo(ctx context.Context) (SessionInfoResult, error)
 }
 
-// addWorkspaceTools registers list_workspaces, switch_workspace and session_info.
+// WorkspaceRegistrar is an optional extension of WorkspaceSwitcher that allows
+// registering a subfolder inside one of the configured workspaceRoots.
+type WorkspaceRegistrar interface {
+	RegisterWorkspace(ctx context.Context, name, relPath string) (WorkspaceSwitchResult, error)
+}
+
+// CrossWorkspaceCopyRequest identifies a file copy or move between two named workspaces.
+type CrossWorkspaceCopyRequest struct {
+	FromWorkspace string
+	FromPath      string
+	ToWorkspace   string
+	ToPath        string
+	Overwrite     bool
+	Move          bool
+}
+
+// CrossWorkspaceCopyResult reports the path-free outcome of a cross-workspace copy or move.
+type CrossWorkspaceCopyResult struct {
+	FromWorkspace string
+	FromPath      string
+	ToWorkspace   string
+	ToPath        string
+	Bytes         int64
+	Moved         bool
+}
+
+// CrossWorkspaceCopier is an optional extension of WorkspaceSwitcher that copies
+// a regular file between two saved or discovered workspaces without exposing host
+// paths or allowing '..' traversal in normal file tools.
+type CrossWorkspaceCopier interface {
+	CopyBetweenWorkspaces(ctx context.Context, req CrossWorkspaceCopyRequest) (CrossWorkspaceCopyResult, error)
+}
+
+// addWorkspaceTools registers list_workspaces, switch_workspace, session_info,
+// and optional register_workspace / copy_between_workspaces when supported.
 func addWorkspaceTools(s *mcp.Server, switcher WorkspaceSwitcher) {
 	addListWorkspaces(s, switcher)
 	addSwitchWorkspace(s, switcher)
 	addSessionInfo(s, switcher)
+	if reg, ok := switcher.(WorkspaceRegistrar); ok {
+		addRegisterWorkspace(s, reg)
+	}
+	if cp, ok := switcher.(CrossWorkspaceCopier); ok {
+		addCopyBetweenWorkspaces(s, cp)
+	}
 }
 
 type listWorkspacesArgs struct{}
@@ -82,6 +125,9 @@ func addListWorkspaces(s *mcp.Server, switcher WorkspaceSwitcher) {
 				}
 				if w.Missing {
 					tags = append(tags, "missing")
+				}
+				if w.Discovered {
+					tags = append(tags, "discovered")
 				}
 				if len(tags) > 0 {
 					fmt.Fprintf(&b, "%s (%s)\n", w.Name, strings.Join(tags, ", "))
@@ -160,5 +206,72 @@ func addSessionInfo(s *mcp.Server, switcher WorkspaceSwitcher) {
 			fmt.Fprintf(&b, "workspace: %s\n", res.Workspace)
 		}
 		return textResult(b.String()), nil, nil
+	})
+}
+
+type registerWorkspaceArgs struct {
+	Name string `json:"name,omitempty" jsonschema:"optional unique workspace name; defaults to the folder name"`
+	Path string `json:"path" jsonschema:"relative subfolder path inside one of the configured workspaceRoots (no absolute paths or ..)"`
+}
+
+func addRegisterWorkspace(s *mcp.Server, registrar WorkspaceRegistrar) {
+	addTextTool(s, &mcp.Tool{
+		Name:        registerWorkspaceToolName,
+		Description: "Register a subfolder inside a configured workspaceRoots parent directory as a saved workspace. Rejects absolute paths, .., and symlink escapes. Host paths are not exposed.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in registerWorkspaceArgs) (*mcp.CallToolResult, any, error) {
+		relPath := strings.TrimSpace(in.Path)
+		if relPath == "" {
+			return nil, nil, errors.New("path must not be empty")
+		}
+		if sid := SessionIDFromRequest(req); sid != "" {
+			ctx = WithSessionID(ctx, sid)
+		}
+		res, err := registrar.RegisterWorkspace(ctx, strings.TrimSpace(in.Name), relPath)
+		if err != nil {
+			return nil, nil, err
+		}
+		return textResult(fmt.Sprintf("registered workspace %q\n", res.Name)), nil, nil
+	})
+}
+
+type copyBetweenWorkspacesArgs struct {
+	FromWorkspace string `json:"from_workspace" jsonschema:"source workspace name from list_workspaces"`
+	FromPath      string `json:"from_path" jsonschema:"source file path relative to from_workspace root"`
+	ToWorkspace   string `json:"to_workspace" jsonschema:"destination workspace name from list_workspaces"`
+	ToPath        string `json:"to_path" jsonschema:"destination file path relative to to_workspace root"`
+	Overwrite     bool   `json:"overwrite,omitempty" jsonschema:"overwrite destination if it already exists (default false)"`
+	Move          bool   `json:"move,omitempty" jsonschema:"remove source file after successful atomic write to destination (default false)"`
+}
+
+func addCopyBetweenWorkspaces(s *mcp.Server, copier CrossWorkspaceCopier) {
+	addTextTool(s, &mcp.Tool{
+		Name:        copyBetweenWorkspacesToolName,
+		Description: "Copy or move a regular file (text or binary) between two named workspaces with sensitive-file guards enforced on both sides and change history recorded on the destination. Never exposes host paths or allows '..' traversal.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, in copyBetweenWorkspacesArgs) (*mcp.CallToolResult, any, error) {
+		if strings.TrimSpace(in.FromWorkspace) == "" || strings.TrimSpace(in.ToWorkspace) == "" {
+			return nil, nil, errors.New("from_workspace and to_workspace must not be empty")
+		}
+		if strings.TrimSpace(in.FromPath) == "" || strings.TrimSpace(in.ToPath) == "" {
+			return nil, nil, errors.New("from_path and to_path must not be empty")
+		}
+		if sid := SessionIDFromRequest(req); sid != "" {
+			ctx = WithSessionID(ctx, sid)
+		}
+		res, err := copier.CopyBetweenWorkspaces(ctx, CrossWorkspaceCopyRequest{
+			FromWorkspace: strings.TrimSpace(in.FromWorkspace),
+			FromPath:      strings.TrimSpace(in.FromPath),
+			ToWorkspace:   strings.TrimSpace(in.ToWorkspace),
+			ToPath:        strings.TrimSpace(in.ToPath),
+			Overwrite:     in.Overwrite,
+			Move:          in.Move,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		verb := "copied"
+		if res.Moved {
+			verb = "moved"
+		}
+		return textResult(fmt.Sprintf("%s %d bytes from %s:%s to %s:%s\n", verb, res.Bytes, res.FromWorkspace, res.FromPath, res.ToWorkspace, res.ToPath)), nil, nil
 	})
 }
