@@ -38,10 +38,16 @@ var (
 		"docker compose config",
 		"npm outdated",
 		"npm audit",
+		"pnpm outdated",
+		"pnpm audit",
+		"pnpm list",
 	}
 	readExact = []string{
 		"go version",
+		"go env",
 		"node -v",
+		"npm --version",
+		"pnpm --version",
 		"make taskdev-validate",
 		"git branch",
 		"git branch --show-current",
@@ -60,11 +66,25 @@ var (
 		"go test",
 		"node",
 		"pnpm --filter",
+		"pnpm add",
+		"pnpm remove",
+		"pnpm update",
+		"pnpm up",
+		"pnpm exec",
+		"pnpm dlx",
 		"pnpm run test:*",
 		"pnpm run build:*",
 		"pnpm run lint:*",
 		"pnpm run typecheck:*",
+		"npm uninstall",
+		"npm update",
+		"npm exec",
+		"npx",
 		"npm run test:*",
+		"bun add",
+		"bun remove",
+		"bun update",
+		"bunx",
 		"bun run test:*",
 		"make build",
 		"make test",
@@ -99,6 +119,7 @@ var (
 		"npm run format",
 		"npm run format:check",
 		"npm run generate",
+		"pnpm init",
 		"pnpm install",
 		"pnpm install --frozen-lockfile",
 		"pnpm test",
@@ -144,14 +165,31 @@ var (
 		"staticcheck",
 		"node",
 		"pnpm --filter",
+		"pnpm add",
+		"pnpm remove",
+		"pnpm update",
+		"pnpm up",
+		"pnpm exec",
+		"pnpm dlx",
 		"pnpm run test:*",
 		"pnpm run build:*",
 		"pnpm run lint:*",
 		"pnpm run typecheck:*",
+		"npm uninstall",
+		"npm update",
+		"npm exec",
+		"npx",
 		"npm run test:*",
+		"bun add",
+		"bun remove",
+		"bun update",
+		"bunx",
 		"bun run test:*",
 		"npm outdated",
 		"npm audit",
+		"pnpm outdated",
+		"pnpm audit",
+		"pnpm list",
 		"git status",
 		"git diff",
 		"git log",
@@ -187,6 +225,7 @@ var (
 		"npm test",
 		"npm run build",
 		"npm run dev",
+		"pnpm init",
 		"pnpm install",
 		"pnpm install --frozen-lockfile",
 		"pnpm test",
@@ -433,6 +472,12 @@ func matchesPolicy(argv []string, prefix, exact []string) bool {
 		}
 	}
 	for _, entry := range prefix {
+		if strings.HasSuffix(entry, "*") {
+			if MatchCustomRule(argv, entry) {
+				return true
+			}
+			continue
+		}
 		if hasPrefix(argv, strings.Fields(entry)) {
 			return true
 		}

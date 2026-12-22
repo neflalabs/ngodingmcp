@@ -76,6 +76,21 @@ func TestDefaultPolicyJsCommands(t *testing.T) {
 		{"npm", "outdated"},
 		{"npm", "audit"},
 		{"npm", "audit", "--omit=dev"},
+		{"bun", "add", "left-pad"},
+		{"bunx", "create-react-app"},
+		{"npx", "create-react-app"},
+		{"pnpm", "add", "hono"},
+		{"pnpm", "remove", "left-pad"},
+		{"pnpm", "update"},
+		{"pnpm", "up", "hono"},
+		{"pnpm", "exec", "tsc"},
+		{"pnpm", "dlx", "create-vite"},
+		{"pnpm", "init"},
+		{"pnpm", "outdated"},
+		{"pnpm", "audit"},
+		{"pnpm", "list"},
+		{"pnpm", "run", "build:web"},
+		{"pnpm", "run", "test:unit"},
 		{"pnpm", "run", "dev:hybrid"},
 	}
 	for _, argv := range allowed {
@@ -84,12 +99,9 @@ func TestDefaultPolicyJsCommands(t *testing.T) {
 		}
 	}
 	denied := [][]string{
-		{"bun", "add", "left-pad"}, // exact match only
-		{"bunx", "create-react-app"},
 		{"npm", "install", "-g", "evil"}, // exact match only
 		{"npm", "install", "left-pad"},
 		{"npm", "install", "--prefix", "/tmp"},
-		{"npx", "create-react-app"},
 	}
 	for _, argv := range denied {
 		if err := r.Check(argv); err == nil {
