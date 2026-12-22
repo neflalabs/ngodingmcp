@@ -650,6 +650,20 @@
       mouse.y = e.clientY;
       mouse.active = true;
     });
+    let syncRaf = 0;
+    function scheduleTraceSync() {
+      if (syncRaf) return;
+      syncRaf = requestAnimationFrame(() => {
+        syncRaf = 0;
+        buildTraces();
+        render(0);
+      });
+    }
+    window.addEventListener("scroll", scheduleTraceSync, { passive: true });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", scheduleTraceSync, { passive: true });
+      window.visualViewport.addEventListener("scroll", scheduleTraceSync, { passive: true });
+    }
     window.addEventListener("pointerleave", () => {
       mouse.active = false;
     });
