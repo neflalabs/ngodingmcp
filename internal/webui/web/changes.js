@@ -1,10 +1,53 @@
 // changes.js — Code Changes & Diff History modal backed by GET /api/changes,
 // GET /api/changes/{id}, and DELETE /api/changes.
 
-import { $, api, setStatus, ctx } from "./core.js";
+import { $, api, setStatus, ctx, getActiveWorkspace } from "./core.js";
 import { uiConfirm } from "./dialog.js";
 
 const recentFileBadges = new Map(); // path -> "M" | "N"
+const UNREAD_STORAGE_KEY = "ngodingmcp.unreadChanges";
+
+function workspaceKey() {
+  return getActiveWorkspace() || "__default__";
+}
+
+function readUnreadMap() {
+  try {
+    const raw = localStorage.getItem(UNREAD_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch (_) {
+    return {};
+  }
+}
+
+function loadUnreadCount() {
+  const map = readUnreadMap();
+  const n = Number(map[workspaceKey()]);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+function saveUnreadCount() {
+  try {
+    const map = readUnreadMap();
+    const key = workspaceKey();
+    if (unreadCount <= 0) {
+      delete map[key];
+    } else {
+      map[key] = unreadCount;
+    }
+    localStorage.setItem(UNREAD_STORAGE_KEY, JSON.stringify(map));
+  } catch (_) {
+    /* storage blocked */
+  }
+}
+
+function setUnreadCount(n) {
+  unreadCount = Math.max(0, Math.floor(Number(n) || 0));
+  saveUnreadCount();
+  updateUnreadBadge();
+}
 
 let activeFilter = "all";
 let searchQuery = "";
@@ -13,7 +56,7 @@ let allChanges = [];
 let changesList = [];
 let selectedId = null;
 let selectedDetail = null;
-let unreadCount = 0;
+let unreadCount = loadUnreadCount();
 
 function splitFilePath(p) {
   const s = String(p || "");
@@ -348,6 +391,7 @@ async function selectChange(id) {
     if (seq !== changeDetailSeq || selectedId !== id) return;
     selectedDetail = detail;
     renderDiffView(detail);
+    if (unreadCount > 0) setUnreadCount(0);
   } catch (err) {
     if (seq !== changeDetailSeq || selectedId !== id) return;
     selectedDetail = null;
@@ -363,7 +407,9 @@ export async function loadChanges() {
     if (seq !== changesLoadSeq) return;
     allChanges = Array.isArray(data.changes) ? data.changes : [];
     applyChangesFilter();
-    if (!selectedId && changesList.length > 0 && window.innerWidth > 720) {
+    if (allChanges.length === 0 && unreadCount > 0) {
+      setUnreadCount(0);
+    } else if (!selectedId && changesList.length > 0 && window.innerWidth > 720) {
       await selectChange(changesList[0].id);
     }
   } catch (err) {
@@ -391,8 +437,7 @@ export function notifyWorkspaceChangeEvent(ev) {
       loadChanges();
     }, 250);
   } else {
-    unreadCount++;
-    updateUnreadBadge();
+    setUnreadCount(unreadCount + 1);
   }
 }
 
@@ -402,7 +447,7 @@ export function resetChanges() {
   selectedId = null;
   selectedDetail = null;
   recentFileBadges.clear();
-  unreadCount = 0;
+  unreadCount = loadUnreadCount();
   updateUnreadBadge();
   const split = $("changesSplit");
   if (split) split.classList.remove("has-selection");
@@ -419,8 +464,6 @@ export function resetChanges() {
 export async function openChangesModal() {
   const modal = $("changesModal");
   if (!modal) return;
-  unreadCount = 0;
-  updateUnreadBadge();
   searchQuery = "";
   const input = $("changesFilterInput");
   if (input) input.value = "";
@@ -430,6 +473,8 @@ export async function openChangesModal() {
 }
 
 export function bindChanges() {
+  unreadCount = loadUnreadCount();
+  updateUnreadBadge();
   const btnOpen = $("btnChanges");
   const btnClose = $("btnCloseChanges");
   const modal = $("changesModal");
@@ -459,6 +504,7 @@ export function bindChanges() {
         selectedId = null;
         selectedDetail = null;
         recentFileBadges.clear();
+        setUnreadCount(0);
         updateFilterChips();
         renderTimeline();
         renderDiffView(null);
