@@ -28,6 +28,10 @@
   </button>
   <div class="root" id="rootPath" title="workspace root">…</div>
   <div class="top-actions">
+    <div id="yoloBadge" class="yolo-badge hidden" role="status" aria-live="polite">
+      <span class="yolo-badge-text">YOLO <strong id="yoloCountdown">00:00</strong></span>
+      <button id="btnYoloDisableHeader" class="yolo-badge-stop" type="button" title="Disable YOLO mode">Stop</button>
+    </div>
     <button id="btnSettings" class="ghost" type="button" title="Server settings"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="btn-label">Settings</span></button>
     <button id="btnStats" class="ghost" title="Workspace Stats"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-chart"/></svg><span class="btn-label">Stats</span></button>
     <button id="btnChanges" class="ghost changes-btn" type="button" title="Code Changes &amp; Diff History"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-gitDiff"/></svg><span class="btn-label">Changes</span><span class="changes-badge hidden" id="changesBadge" aria-label="unread changes">0</span></button>
@@ -373,6 +377,20 @@
             <ul id="customDenyList" class="rule-list"></ul>
           </div>
         </div>
+
+        <div id="yoloSettingsBox" class="yolo-box hidden">
+          <div class="yolo-box-head">
+            <div>
+              <div class="yolo-box-title">Temporary YOLO Mode</div>
+              <div id="yoloSettingsStatus" class="yolo-box-status">Inactive.</div>
+            </div>
+            <div class="yolo-box-actions">
+              <button type="button" id="btnOpenYoloModal" class="ghost yolo-trigger-btn">Enable YOLO…</button>
+              <button type="button" id="btnDisableYoloSettings" class="ghost danger hidden">Disable Now</button>
+            </div>
+          </div>
+          <div class="upload-hint">Global, time-boxed (5m/10m/15m/20m), no shell, in-memory only. Auto-reverts on timeout or restart.</div>
+        </div>
       </section>
 
       <!-- Tab 3: Tools & Security -->
@@ -560,6 +578,41 @@
       <button id="uiDialogCancel" type="button" class="ghost">Cancel</button>
       <button id="uiDialogOk" type="button" class="primary">OK</button>
     </div>
+  </div>
+</dialog>
+
+<!-- Temporary YOLO Mode Re-Auth Modal -->
+<dialog id="yoloModal" class="modal ui-dialog" aria-labelledby="yoloModalTitle">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h3 id="yoloModalTitle">Enable Temporary YOLO Mode</h3>
+      <button class="ghost close-modal" id="yoloModalClose" type="button" title="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <form id="yoloForm">
+      <div class="modal-body">
+        <div class="yolo-warning" role="alert">
+          <strong>Warning:</strong> While active, AI can run non-shell commands across all workspaces and bypass allowlist &amp; outside-path guards. <code>customDeny</code> and fatal denylist (<code>sudo</code>, <code>su</code>, <code>pkexec</code>, <code>doas</code>, <code>rm -rf /</code>, <code>mkfs</code>, <code>dd</code>) stay blocked. Running background processes keep running after timeout.
+        </div>
+        <div class="form-group">
+          <label for="yoloDurationSelect">Duration</label>
+          <select id="yoloDurationSelect">
+            <option value="5">5 minutes</option>
+            <option value="10">10 minutes</option>
+            <option value="15">15 minutes</option>
+            <option value="20">20 minutes</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="yoloTokenInput">Auth Token</label>
+          <input id="yoloTokenInput" type="password" placeholder="Enter server auth token" autocomplete="off" spellcheck="false">
+        </div>
+        <div id="yoloModalError" class="yolo-error hidden" role="alert"></div>
+      </div>
+      <div class="modal-actions">
+        <button id="btnYoloCancel" type="button" class="ghost">Cancel</button>
+        <button id="btnYoloEnableSubmit" type="submit" class="primary yolo-submit-btn">Enable YOLO</button>
+      </div>
+    </form>
   </div>
 </dialog>
 

@@ -13,10 +13,12 @@ import (
 	"strings"
 	"sync"
 
+	"ngodingmcp/internal/audit"
 	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/logbuf"
 	"ngodingmcp/internal/oauth"
 	"ngodingmcp/internal/procman"
+	"ngodingmcp/internal/runner"
 	"ngodingmcp/internal/workspace"
 )
 
@@ -27,6 +29,8 @@ type UI struct {
 	version       string
 	procs         *procman.Manager
 	procsResolver func() *procman.Manager
+	runner        *runner.Runner
+	audit         *audit.Logger
 	logBuf        *logbuf.Buffer
 	// workspaces drives the workspace selector; nil hides it.
 	workspaces Workspaces
@@ -46,12 +50,21 @@ type UI struct {
 
 	loginMu       sync.Mutex
 	loginFailures map[string]*loginAttempts
+
+	yoloMu        sync.Mutex
+	yoloWasActive bool
 }
 
 // New returns a UI backed by ws.
 func New(ws *workspace.Workspace, a *auth.Authenticator, version string) *UI {
 	return &UI{ws: ws, auth: a, version: version, loginFailures: map[string]*loginAttempts{}}
 }
+
+// SetRunner attaches the command runner used by the YOLO mode endpoints.
+func (u *UI) SetRunner(r *runner.Runner) { u.runner = r }
+
+// SetAudit attaches the audit logger used for YOLO lifecycle events.
+func (u *UI) SetAudit(a *audit.Logger) { u.audit = a }
 
 // SetProcesses attaches the background process manager. When set, the UI gains
 // a process panel and its REST endpoints.
@@ -198,6 +211,9 @@ func (u *UI) addSettingsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /settings", u.handleGetSettings)
 	mux.HandleFunc("PUT /settings", u.handlePutSettings)
 	mux.HandleFunc("POST /settings/reveal-token", u.handleRevealSettingsToken)
+	mux.HandleFunc("GET /yolo", u.handleGetYolo)
+	mux.HandleFunc("POST /yolo/enable", u.handleEnableYolo)
+	mux.HandleFunc("POST /yolo/disable", u.handleDisableYolo)
 	mux.HandleFunc("POST /restart", u.handleRestart)
 }
 

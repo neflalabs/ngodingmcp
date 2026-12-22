@@ -19,6 +19,7 @@ type Entry struct {
 	Workspace   string    `json:"workspace,omitempty"`
 	Tool        string    `json:"tool"`
 	Path        string    `json:"path,omitempty"`
+	Yolo        bool      `json:"yolo,omitempty"`
 	Result      string    `json:"result"` // "ok" or "error"
 	Error       string    `json:"error,omitempty"`
 }

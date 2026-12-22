@@ -173,6 +173,8 @@ func New(cfg Config) (*Server, error) {
 	ui.SetUploads(cfg.UploadMaxBytes, logger)
 
 	ui.SetProcesses(core.Processes)
+	ui.SetRunner(core.Runner)
+	ui.SetAudit(core.Audit)
 	ui.SetProcessesResolver(core.Workspaces.ActiveProcesses)
 	ui.SetLogBuffer(core.LogBuffer)
 	ui.SetRestarter(core.Restarter.Schedule)

@@ -15,6 +15,7 @@ import {
   getActiveWorkspace,
   ctx,
 } from "./core.js";
+import { initYoloUI } from "./yolo.js";
 import {
   openTabs,
   getTab,
@@ -845,6 +846,7 @@ function registerServiceWorker() {
   bindLogoutAnimation();
   connectWorkspaceEvents();
   registerServiceWorker();
+  initYoloUI();
   try {
     const info = await api("/info");
     $("rootPath").textContent = info.root;

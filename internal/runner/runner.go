@@ -99,6 +99,7 @@ type Runner struct {
 	exact        [][]string
 	exactLabels  []string
 	tier         Tier
+	yoloUntil    atomic.Int64 // Unix nano; 0 means inactive (in-memory only)
 	customAllow  []string
 	customDeny   []string
 	timeout      time.Duration
@@ -336,19 +337,23 @@ func (r *Runner) Check(argv []string) error {
 	if err := validateArgv(argv); err != nil {
 		return err
 	}
+	cmdStr := FormatArgv(argv)
+	// customDeny is always evaluated first, including during YOLO mode.
+	for _, rule := range r.customDeny {
+		if MatchCustomRule(argv, rule) {
+			return fmt.Errorf("%w: blocked: %q matched customDeny rule %q", ErrNotAllowed, cmdStr, rule)
+		}
+	}
+	if active, _ := r.YoloStatus(); active {
+		return checkYoloFatalDeny(argv)
+	}
 	if err := checkBlockedFlags(argv); err != nil {
 		return err
 	}
 	if err := r.checkOutsidePaths(argv); err != nil {
 		return err
 	}
-	cmdStr := FormatArgv(argv)
 	// Evaluation order: customDeny -> customAllow -> tier flag guards -> allowlist.
-	for _, rule := range r.customDeny {
-		if MatchCustomRule(argv, rule) {
-			return fmt.Errorf("%w: blocked: %q matched customDeny rule %q", ErrNotAllowed, cmdStr, rule)
-		}
-	}
 	for _, rule := range r.customAllow {
 		if MatchCustomRule(argv, rule) {
 			return nil

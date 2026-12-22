@@ -32,6 +32,7 @@ type Core struct {
 	Workspace  *workspace.Workspace
 	MCPServer  *mcp.Server
 	Runner     *runner.Runner
+	Audit      *audit.Logger
 	Processes  *procman.Manager
 	Downloader *fetch.Client
 	Workspaces *workspaceManager
@@ -362,6 +363,7 @@ func NewCore(cfg Config) (*Core, error) {
 		Workspace:  ws,
 		MCPServer:  mcpServer,
 		Runner:     cmdRunner,
+		Audit:      auditLogger,
 		Processes:  procMgr,
 		Downloader: downloader,
 		Workspaces: wsManager,
