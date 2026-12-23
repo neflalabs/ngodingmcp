@@ -1,5 +1,5 @@
 // Package changehistory stores a bounded, chronological history of workspace
-// code mutations (create, edit, delete, rename, mkdir) with compact unified
+// code mutations (create, edit, delete, rename, move, copy, mkdir) with compact unified
 // diffs and optional append-only JSONL persistence outside the workspace repo.
 package changehistory
 
@@ -31,7 +31,7 @@ type Change struct {
 	ID          string    `json:"id"`
 	Seq         uint64    `json:"seq"`
 	Time        time.Time `json:"time"`
-	Op          string    `json:"op"`               // create, edit, delete, rename, mkdir
+	Op          string    `json:"op"`               // create, edit, delete, rename, move, copy, mkdir
 	Source      string    `json:"source,omitempty"` // mcp, webui
 	Path        string    `json:"path"`
 	OldPath     string    `json:"oldPath,omitempty"`

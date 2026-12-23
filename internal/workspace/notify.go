@@ -8,9 +8,9 @@ import (
 // ChangeEvent describes a mutation performed on the workspace.
 type ChangeEvent struct {
 	Seq  uint64 `json:"seq"`
-	Op   string `json:"op"`             // "write", "delete", "mkdir", "rename", "switch"
-	Path string `json:"path,omitempty"` // affected relative path (or new path on rename)
-	From string `json:"from,omitempty"` // previous relative path on rename
+	Op   string `json:"op"`             // "write", "delete", "mkdir", "rename", "move", "copy", "switch"
+	Path string `json:"path,omitempty"` // affected relative path (or destination on rename/move/copy)
+	From string `json:"from,omitempty"` // previous or source relative path on rename/move/copy
 }
 
 type changeHub struct {

@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -301,9 +302,19 @@ func (w *Workspace) renameFromLocked(source, from, to string) (string, error) {
 		return "", err
 	}
 	toRel := w.relPath(dst)
-	w.recordMetaChange(source, "rename", toRel, fromRel)
-	w.hub.notify("rename", toRel, fromRel)
+	op := classifyMoveOp(fromRel, toRel)
+	w.recordMetaChange(source, op, toRel, fromRel)
+	w.hub.notify(op, toRel, fromRel)
 	return toRel, nil
+}
+
+// classifyMoveOp returns "rename" when only the basename changed inside the
+// same directory, or "move" when the parent directory changed.
+func classifyMoveOp(fromRel, toRel string) string {
+	if path.Dir(fromRel) == path.Dir(toRel) {
+		return "rename"
+	}
+	return "move"
 }
 
 // Copy duplicates a file or directory inside the workspace without overwriting
