@@ -233,6 +233,31 @@ func (r *Runner) Run(ctx context.Context, argv []string) (Result, error) {
 	return r.RunInDir(ctx, "", argv)
 }
 
+// hardenGitArgv disables repository-defined executable hooks, fsmonitor,
+// pagers, external diff drivers, and textconv filters when invoking git via
+// run_command, matching internal/gitread and internal/gitwrite.
+func hardenGitArgv(argv []string) []string {
+	if len(argv) == 0 || filepath.Base(argv[0]) != "git" {
+		return argv
+	}
+	out := make([]string, 0, len(argv)+8)
+	out = append(out, argv[0],
+		"-c", "core.hooksPath="+os.DevNull,
+		"-c", "core.fsmonitor=false",
+		"-c", "core.pager=cat",
+	)
+	if len(argv) > 1 {
+		sub := argv[1]
+		if sub == "diff" || sub == "show" || sub == "log" {
+			out = append(out, sub, "--no-ext-diff", "--no-textconv")
+			out = append(out, argv[2:]...)
+			return out
+		}
+	}
+	out = append(out, argv[1:]...)
+	return out
+}
+
 // RunInDir executes argv inside cwd (relative to the workspace root) if it
 // matches the allowlist. An empty cwd runs in the workspace root.
 func (r *Runner) RunInDir(ctx context.Context, cwd string, argv []string) (Result, error) {
@@ -255,7 +280,8 @@ func (r *Runner) RunInDir(ctx context.Context, cwd string, argv []string) (Resul
 	defer cancel()
 
 	start := time.Now()
-	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
+	execArgv := hardenGitArgv(argv)
+	cmd := exec.CommandContext(runCtx, execArgv[0], execArgv[1:]...)
 	cmd.Dir = dir
 	// Children could exfiltrate the parent's environment, so secrets are
 	// stripped; an allowlist of flags/commands still governs what runs.
