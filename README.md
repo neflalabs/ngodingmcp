@@ -1,6 +1,30 @@
+<div align="center">
+
 # NgodingMCP
 
-MCP server berbasis Go untuk mengontrol folder *workspace* lokal lewat AI tools sekaligus mengedit file lewat Web UI. Berjalan di atas HTTP (MCP Streamable HTTP) dengan autentikasi token atau OAuth 2.1.
+**A token-lean, Go-based MCP server with 2-layer command guardrails and a clean Web UI.**
+
+*Pronounced "n-go-ding" — from the Indonesian word for "coding."*
+
+**English** · [Bahasa Indonesia](README.id.md)
+
+[![Go](https://img.shields.io/badge/Go-1.26.10+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
+[![Release](https://img.shields.io/github/v/release/neflalabs/ngodingmcp)](https://github.com/neflalabs/ngodingmcp/releases)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+</div>
+
+---
+
+## Why NgodingMCP?
+
+- **Token-Lean by Design:** Compact tool schemas and trimmed outputs that keep your LLM context window focused and affordable.
+- **2-Layer Execution Guardrails:** Tiered command permissions with custom allow/deny rules—no runaway shell access.
+- **Single Go Binary + Web UI:** Zero-bloat performance paired with a clean, minimalist management interface.
+
+---
+
+A Go-based MCP server for controlling local *workspace* folders through AI tools while editing files via a built-in Web UI. Runs over HTTP (MCP Streamable HTTP) with token or OAuth 2.1 authentication.
 
 ```mermaid
 flowchart LR
@@ -9,42 +33,42 @@ flowchart LR
     MCP --> WS[("workspace/")]
 ```
 
-## Fitur Utama
+## Key Features
 
-- **Editing & navigasi kode** — Baca/tulis/cari/hapus file, baca per simbol (`outline`, `read_symbol`), edit atomik multi-file (`edit_file`, `apply_patch`), undo/history, `validate_syntax`, dan `count_tokens`.
-- **Git & GitHub** — Status/diff/log, commit, branch, fetch/pull (fast-forward), push (tanpa force), merge, buat repo, dan pantau/rerun GitHub Actions (`gh`).
-- **Eksekusi & proses** *(opt-in)* — `run_command` berbasis allowlist tanpa shell (`--allow-run`) plus background process manager.
-- **Web UI & TUI** — File tree, editor + syntax highlight, preview Markdown, modal *Changes*, *Stats*, live logs, dark/light theme, dan workspace selector per-tab.
-- **Multi-client & isolasi** — Token per-client (`clientTokens`), OAuth 2.1 (DCR + PKCE), auto-discovery subfolder (`workspaceRoots`), dan isolasi session workspace.
-- **Sandbox & systemd** — Path terkunci di root workspace, file sensitif (`.env`, key, `.git`) diblokir default, dan mode background `./ngodingmcp -d`.
+- **Code editing & navigation** — Read/write/search/delete files, read by symbol (`outline`, `read_symbol`), atomic multi-file edits (`edit_file`, `apply_patch`), undo/history, `validate_syntax`, and `count_tokens`.
+- **Git & GitHub** — Status/diff/log, commit, branch, fetch/pull (fast-forward), push (no force), merge, create repos, and monitor/rerun GitHub Actions (`gh`).
+- **Execution & processes** *(opt-in)* — Allowlist-based `run_command` without a shell (`--allow-run`) plus a background process manager.
+- **Web UI & TUI** — File tree, editor with syntax highlighting, Markdown preview, *Changes* and *Stats* modals, live logs, dark/light theme, and per-tab workspace selector.
+- **Multi-client & isolation** — Per-client tokens (`clientTokens`), OAuth 2.1 (DCR + PKCE), subfolder auto-discovery (`workspaceRoots`), and session workspace isolation.
+- **Sandbox & systemd** — Paths locked to the workspace root, sensitive files (`.env`, keys, `.git`) blocked by default, and background mode via `./ngodingmcp -d`.
 
-Detail jumlah & daftar lengkap tool ada di [docs/tools.md](docs/tools.md).
+Full tool counts and parameter details are in [docs/tools.md](docs/tools.md).
 
 ## Quick Start
 
-Unduh binary dari [GitHub Releases](https://github.com/neflalabs/ngodingmcp/releases) atau build dari source (**Go 1.26.10+**):
+Download the binary from [GitHub Releases](https://github.com/neflalabs/ngodingmcp/releases) or build from source (**Go 1.26.10+**):
 
 ```sh
-make build               # atau: go build -o ngodingmcp .
-./ngodingmcp             # jalankan TUI interaktif
+make build               # or: go build -o ngodingmcp .
+./ngodingmcp             # launch interactive TUI
 ```
 
-Atau jalankan sebagai systemd user service (Linux):
+Or run it as a systemd user service (Linux):
 
 ```sh
-./ngodingmcp -d          # pasang + start
-./ngodingmcp status      # cek status
-./ngodingmcp logs        # ikuti log
-./ngodingmcp restart     # restart setelah rebuild/edit env
-./ngodingmcp stop        # hentikan service
+./ngodingmcp -d          # install + start
+./ngodingmcp status      # check status
+./ngodingmcp logs        # follow logs
+./ngodingmcp restart     # restart after rebuild/env changes
+./ngodingmcp stop        # stop service
 ```
 
-Buka Web UI di `http://127.0.0.1:8080/`. Untuk tetap hidup setelah logout: `loginctl enable-linger $USER`.
+Open the Web UI at `http://127.0.0.1:8080/`. To keep it running after logout: `loginctl enable-linger $USER`.
 
-## Sambungkan AI Client
+## Connect an AI Client
 
-- **Endpoint:** `http://127.0.0.1:8080/mcp` (atau `https://<domain>/mcp` lewat reverse proxy TLS / tunnel)
-- **Auth:** `Authorization: Bearer <token>`, `X-API-Key: <token>`, atau **OAuth 2.1** otomatis ([docs/oauth.md](docs/oauth.md))
+- **Endpoint:** `http://127.0.0.1:8080/mcp` (or `https://<domain>/mcp` behind a TLS reverse proxy / tunnel)
+- **Auth:** `Authorization: Bearer <token>`, `X-API-Key: <token>`, or automatic **OAuth 2.1** ([docs/oauth.md](docs/oauth.md))
 
 ```json
 {
@@ -58,29 +82,29 @@ Buka Web UI di `http://127.0.0.1:8080/`. Untuk tetap hidup setelah logout: `logi
 }
 ```
 
-Kompatibel dengan **Sesame AI**, **Google**, **Claude (Anthropic)**, dan **ChatGPT** (Plus).
+Compatible with **Sesame AI**, **Google**, **Claude (Anthropic)**, and **ChatGPT** (Plus).
 
-## Keamanan Singkat
+## Security Overview
 
-- Jalankan di `localhost` atau di belakang HTTPS publik; login Web UI memakai cookie opaque `HttpOnly` + `SameSite=Lax`.
-- File sensitif (`.env`, private key, `.git`) diblokir secara default — hanya terbuka jika `--allow-sensitive` / toggle `allowSensitive` diaktifkan.
-- `run_command` hanya berjalan untuk command di allowlist dan aktif hanya di workspace tepercaya.
+- Run on `localhost` or behind public HTTPS; Web UI login uses an opaque `HttpOnly` + `SameSite=Lax` cookie.
+- Sensitive files (`.env`, private keys, `.git`) are blocked by default — only accessible when `--allow-sensitive` / `allowSensitive` is enabled.
+- `run_command` only runs allowlisted commands and is enabled only in trusted workspaces.
 
-## Dokumentasi
+## Documentation
 
-| Topik | Dokumen |
+| Topic | Document |
 | :--- | :--- |
-| Daftar & parameter tool | [docs/tools.md](docs/tools.md) |
-| Allowlist, `run_command`, & proses | [docs/run-and-processes.md](docs/run-and-processes.md) |
+| Tool list & parameters | [docs/tools.md](docs/tools.md) |
+| Allowlist, `run_command`, & processes | [docs/run-and-processes.md](docs/run-and-processes.md) |
 | Web UI, upload, & REST API | [docs/web-ui.md](docs/web-ui.md) |
 | TUI control panel | [docs/tui.md](docs/tui.md) |
 | systemd user service | [docs/service.md](docs/service.md) |
-| Flag, env, & `config.json` | [docs/configuration.md](docs/configuration.md) |
-| OAuth 2.1 untuk `/mcp` | [docs/oauth.md](docs/oauth.md) |
-| Sandbox & keamanan | [docs/security.md](docs/security.md) |
+| Flags, env, & `config.json` | [docs/configuration.md](docs/configuration.md) |
+| OAuth 2.1 for `/mcp` | [docs/oauth.md](docs/oauth.md) |
+| Sandbox & security | [docs/security.md](docs/security.md) |
 | Build & versioning | [docs/versioning.md](docs/versioning.md) |
-| Arsitektur & development | [docs/development.md](docs/development.md) |
+| Architecture & development | [docs/development.md](docs/development.md) |
 
 ## Credits
 
-Built with Maya (Sesame AI) and assisted by Gemini via NgodingMCP, MCP server berbasis Go ini sendiri.
+Built with Maya (Sesame AI) and assisted by Gemini via NgodingMCP itself.
