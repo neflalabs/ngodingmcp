@@ -396,6 +396,50 @@ func TestStateWithoutSystemctl(t *testing.T) {
 	}
 }
 
+func TestUninstall(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	if _, err := h.m.Install(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Dry-run removes nothing.
+	res, err := h.m.Uninstall(ctx, UninstallOptions{Purge: true, DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.UnitExisted || res.UnitRemoved || !res.ConfigExisted || res.ConfigRemoved {
+		t.Fatalf("dry-run result = %+v", res)
+	}
+	if !h.m.Installed() {
+		t.Fatal("unit removed during dry-run")
+	}
+
+	// Non-purge removes unit only and keeps config dir.
+	res, err = h.m.Uninstall(ctx, UninstallOptions{Purge: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.UnitRemoved || res.ConfigRemoved || h.m.Installed() {
+		t.Fatalf("uninstall result = %+v", res)
+	}
+	if _, err := os.Stat(h.m.ConfigDir()); err != nil {
+		t.Fatalf("config dir should still exist: %v", err)
+	}
+
+	// Purge removes config dir and is idempotent when unit is already gone.
+	res, err = h.m.Uninstall(ctx, UninstallOptions{Purge: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.UnitRemoved || !res.ConfigRemoved {
+		t.Fatalf("purge result = %+v", res)
+	}
+	if _, err := os.Stat(h.m.ConfigDir()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("config dir still exists after purge: %v", err)
+	}
+}
+
 func TestEnvRefAndQuoting(t *testing.T) {
 	if got := envRef("/home/a/.config/ngodingmcp/env", "/home/a"); got != "%h/.config/ngodingmcp/env" {
 		t.Errorf("envRef in home = %q", got)

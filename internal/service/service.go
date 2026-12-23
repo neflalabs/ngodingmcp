@@ -367,6 +367,74 @@ func (m *Manager) Stop(ctx context.Context) error {
 	return err
 }
 
+// ConfigDir returns the NgodingMCP user configuration directory
+// (the parent of EnvPath, normally ~/.config/ngodingmcp).
+func (m *Manager) ConfigDir() string {
+	return filepath.Dir(m.EnvPath)
+}
+
+// BinaryPath returns the absolute path of the current binary.
+func (m *Manager) BinaryPath() string {
+	return m.Exe
+}
+
+// UninstallOptions configures Manager.Uninstall.
+type UninstallOptions struct {
+	Purge  bool // also remove ConfigDir (config.json, env, history, snapshots, keys, skills)
+	DryRun bool // report what would be removed without changing anything
+}
+
+// UninstallResult summarizes what Uninstall removed or would remove.
+type UninstallResult struct {
+	UnitExisted   bool
+	UnitRemoved   bool
+	ConfigExisted bool
+	ConfigRemoved bool
+	UnitPath      string
+	ConfigDir     string
+	BinaryPath    string
+	DryRun        bool
+}
+
+// Uninstall stops, disables, and removes the systemd user unit, and when
+// opts.Purge is set removes ConfigDir. It is idempotent and never removes the
+// binary itself.
+func (m *Manager) Uninstall(ctx context.Context, opts UninstallOptions) (*UninstallResult, error) {
+	res := &UninstallResult{
+		UnitPath:   m.UnitPath,
+		ConfigDir:  m.ConfigDir(),
+		BinaryPath: m.Exe,
+		DryRun:     opts.DryRun,
+	}
+	res.UnitExisted = m.Installed()
+	if info, err := os.Stat(res.ConfigDir); err == nil && info.IsDir() {
+		res.ConfigExisted = true
+	}
+	if opts.DryRun {
+		return res, nil
+	}
+
+	if res.UnitExisted {
+		// Best-effort stop & disable so uninstall stays idempotent even if the
+		// unit is already stopped or disabled.
+		_, _ = m.systemctl(ctx, "stop", Unit)
+		_, _ = m.systemctl(ctx, "disable", Unit)
+		if err := os.Remove(m.UnitPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return res, fmt.Errorf("remove %s: %w", m.UnitPath, err)
+		}
+		res.UnitRemoved = true
+		_, _ = m.systemctl(ctx, "daemon-reload")
+	}
+
+	if opts.Purge && res.ConfigExisted {
+		if err := os.RemoveAll(res.ConfigDir); err != nil {
+			return res, fmt.Errorf("remove %s: %w", res.ConfigDir, err)
+		}
+		res.ConfigRemoved = true
+	}
+	return res, nil
+}
+
 // Restart restarts the service, for example after a rebuild or an edit of
 // the env file, and waits until it answers again.
 func (m *Manager) Restart(ctx context.Context) error {

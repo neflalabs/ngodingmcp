@@ -10,16 +10,40 @@ import (
 )
 
 type fakeManager struct {
-	res      *service.InstallResult
-	err      error
-	status   service.Status
-	stopped  bool
-	logLines int
-	follow   bool
+	res           *service.InstallResult
+	uninstallRes  *service.UninstallResult
+	uninstallOpts service.UninstallOptions
+	uninstalled   bool
+	err           error
+	status        service.Status
+	stopped       bool
+	logLines      int
+	follow        bool
 }
 
 func (f *fakeManager) Install(context.Context) (*service.InstallResult, error) {
 	return f.res, f.err
+}
+
+func (f *fakeManager) Uninstall(_ context.Context, opts service.UninstallOptions) (*service.UninstallResult, error) {
+	f.uninstalled = true
+	f.uninstallOpts = opts
+	if f.err != nil {
+		return nil, f.err
+	}
+	if f.uninstallRes != nil {
+		return f.uninstallRes, nil
+	}
+	return &service.UninstallResult{
+		UnitExisted:   true,
+		UnitRemoved:   !opts.DryRun,
+		ConfigExisted: true,
+		ConfigRemoved: opts.Purge && !opts.DryRun,
+		UnitPath:      "/home/user/.config/systemd/user/ngodingmcp.service",
+		ConfigDir:     f.ConfigDir(),
+		BinaryPath:    f.BinaryPath(),
+		DryRun:        opts.DryRun,
+	}, nil
 }
 
 func (f *fakeManager) Stop(context.Context) error {
@@ -42,6 +66,10 @@ func (f *fakeManager) Status(context.Context) *service.Status {
 func (f *fakeManager) Addr() string { return "127.0.0.1:8080" }
 
 func (f *fakeManager) EnvFile() string { return "/home/user/.config/ngodingmcp/env" }
+
+func (f *fakeManager) ConfigDir() string { return "/home/user/.config/ngodingmcp" }
+
+func (f *fakeManager) BinaryPath() string { return "/home/user/bin/ngodingmcp" }
 
 func useFakeManager(t *testing.T, f *fakeManager) {
 	t.Helper()
@@ -154,5 +182,47 @@ func TestServiceCommandUnsupported(t *testing.T) {
 	code, _, errOut := runSvc("status")
 	if code != 1 || !strings.Contains(errOut, "systemd") {
 		t.Errorf("code=%d err=%q", code, errOut)
+	}
+}
+
+func TestInstallAliasAndUninstallCommands(t *testing.T) {
+	f := &fakeManager{
+		res:    &service.InstallResult{Unit: service.UnitCreated, Addr: "127.0.0.1:8080"},
+		status: service.Status{Installed: true, State: "active", LingerKnown: true, Linger: true},
+	}
+	useFakeManager(t, f)
+	if code, out, errOut := runSvc("install"); code != 0 || errOut != "" || !strings.Contains(out, "started and enabled") {
+		t.Fatalf("install: code=%d err=%q out=%q", code, errOut, out)
+	}
+
+	// Non-interactive dry-run keeps everything and skips prompts.
+	code, out, errOut := runSvc("uninstall", "--dry-run", "--purge")
+	if code != 0 || errOut != "" || !f.uninstallOpts.DryRun || !f.uninstallOpts.Purge || !strings.Contains(out, "would remove /home/user/.config/ngodingmcp") {
+		t.Fatalf("uninstall dry-run: code=%d err=%q out=%q opts=%+v", code, errOut, out, f.uninstallOpts)
+	}
+
+	// --purge --yes skips prompts and reports removed paths.
+	f.uninstalled = false
+	code, out, errOut = runSvc("uninstall", "--purge", "-y")
+	if code != 0 || errOut != "" || !f.uninstalled || !f.uninstallOpts.Purge || !strings.Contains(out, "Removed config directory") {
+		t.Fatalf("uninstall purge: code=%d err=%q out=%q", code, errOut, out)
+	}
+
+	// Interactive TTY: cancel on first prompt.
+	prevTTY, prevIn := isInteractiveTTY, stdinReader
+	t.Cleanup(func() { isInteractiveTTY, stdinReader = prevTTY, prevIn })
+	isInteractiveTTY = func() bool { return true }
+	stdinReader = strings.NewReader("n\n")
+	f.uninstalled = false
+	code, out, errOut = runSvc("uninstall")
+	if code != 0 || errOut != "" || f.uninstalled || !strings.Contains(out, "Cancelled.") {
+		t.Fatalf("uninstall cancel: code=%d err=%q uninstalled=%v out=%q", code, errOut, f.uninstalled, out)
+	}
+
+	// Interactive TTY: accept service removal, decline purge.
+	stdinReader = strings.NewReader("y\nn\n")
+	code, out, errOut = runSvc("uninstall")
+	if code != 0 || errOut != "" || !f.uninstalled || f.uninstallOpts.Purge || !strings.Contains(out, "Kept config directory") {
+		t.Fatalf("uninstall interactive keep: code=%d err=%q opts=%+v out=%q", code, errOut, f.uninstallOpts, out)
 	}
 }

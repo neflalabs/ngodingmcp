@@ -30,6 +30,9 @@ func addRunCommand(s *mcp.Server, run *runner.Runner, namespace string) {
 	} else {
 		desc += allowlistDescription(run.Allowlist(), run.ExactAllowlist())
 	}
+	if run.Check(strings.Fields(runner.RestartCommand)) == nil {
+		desc += " To restart this MCP server safely, run `ngodingmcp restart` (detached 1s hook; do not use systemctl)."
+	}
 	// The transcript in the text content is the whole result; a structured
 	// copy would repeat the command output. The exit status also goes into
 	// _meta so the activity log can flag a failing command.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -8,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -18,22 +20,36 @@ import (
 // output can be tested without systemd.
 type serviceManager interface {
 	Install(ctx context.Context) (*service.InstallResult, error)
+	Uninstall(ctx context.Context, opts service.UninstallOptions) (*service.UninstallResult, error)
 	Stop(ctx context.Context) error
 	Restart(ctx context.Context) error
 	Logs(ctx context.Context, lines int, follow bool) error
 	Status(ctx context.Context) *service.Status
 	Addr() string
 	EnvFile() string
+	ConfigDir() string
+	BinaryPath() string
 }
+
+// stdinReader and isInteractiveTTY are swapped in tests.
+var (
+	stdinReader      io.Reader = os.Stdin
+	isInteractiveTTY           = func() bool {
+		fi, err := os.Stdin.Stat()
+		return err == nil && (fi.Mode()&os.ModeCharDevice) != 0
+	}
+)
 
 // newServiceManager is swapped in tests.
 var newServiceManager = func() (serviceManager, error) { return service.New() }
 
-// runServiceCommand runs `-d`, stop, restart, status or logs and returns the
-// exit code.
+// runServiceCommand runs install/-d, stop, restart, status, logs or uninstall
+// and returns the exit code.
 func runServiceCommand(cmd string, args []string, out, errOut io.Writer) int {
 	lines, follow := 50, true
-	if cmd == "logs" {
+	var purge, yes, dryRun bool
+	switch cmd {
+	case "logs":
 		fs := flag.NewFlagSet("ngodingmcp logs", flag.ContinueOnError)
 		fs.SetOutput(errOut)
 		fs.IntVar(&lines, "n", 50, "number of past lines to show")
@@ -49,9 +65,28 @@ func runServiceCommand(cmd string, args []string, out, errOut io.Writer) int {
 			return 2
 		}
 		follow = !*noFollow
-	} else if len(args) > 0 {
-		fmt.Fprintf(errOut, "error: %s takes no arguments (got %q)\n", cmd, args[0])
-		return 2
+	case "uninstall":
+		fs := flag.NewFlagSet("ngodingmcp uninstall", flag.ContinueOnError)
+		fs.SetOutput(errOut)
+		fs.BoolVar(&purge, "purge", false, "also remove config, token, keys, audit, history and snapshots")
+		fs.BoolVar(&yes, "yes", false, "skip interactive confirmation prompts")
+		fs.BoolVar(&yes, "y", false, "shorthand for --yes")
+		fs.BoolVar(&dryRun, "dry-run", false, "show what would be removed without making changes")
+		if err := fs.Parse(args); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return 0
+			}
+			return 2
+		}
+		if fs.NArg() > 0 {
+			fmt.Fprintf(errOut, "error: unexpected argument %q\n", fs.Arg(0))
+			return 2
+		}
+	default:
+		if len(args) > 0 {
+			fmt.Fprintf(errOut, "error: %s takes no arguments (got %q)\n", cmd, args[0])
+			return 2
+		}
 	}
 
 	m, err := newServiceManager()
@@ -64,8 +99,10 @@ func runServiceCommand(cmd string, args []string, out, errOut io.Writer) int {
 	defer stop()
 
 	switch cmd {
-	case "-d", "--daemon":
+	case "install", "-d", "--daemon":
 		return cmdInstall(ctx, m, out, errOut)
+	case "uninstall":
+		return cmdUninstall(ctx, m, service.UninstallOptions{Purge: purge, DryRun: dryRun}, yes, out, errOut)
 	case "stop":
 		if err := m.Stop(ctx); err != nil {
 			fmt.Fprintln(errOut, "error:", err)
@@ -73,7 +110,7 @@ func runServiceCommand(cmd string, args []string, out, errOut io.Writer) int {
 		}
 		fmt.Fprintln(out, "NgodingMCP service stopped.")
 		fmt.Fprintln(out, "It is still enabled, so it starts again at your next login (or boot, with lingering).")
-		fmt.Fprintln(out, "Start it now with `ngodingmcp -d`; turn it off for good with `systemctl --user disable ngodingmcp`.")
+		fmt.Fprintln(out, "Start it now with `ngodingmcp install`; turn it off for good with `ngodingmcp uninstall`.")
 		return 0
 	case "restart":
 		if err := m.Restart(ctx); err != nil {
@@ -93,6 +130,80 @@ func runServiceCommand(cmd string, args []string, out, errOut io.Writer) int {
 	}
 	fmt.Fprintf(errOut, "error: unknown service command %q\n", cmd)
 	return 2
+}
+
+func promptYesNo(r *bufio.Reader, out io.Writer, question string) bool {
+	fmt.Fprintf(out, "%s [y/N]: ", question)
+	line, err := r.ReadString('\n')
+	if err != nil && len(line) == 0 {
+		return false
+	}
+	ans := strings.ToLower(strings.TrimSpace(line))
+	return ans == "y" || ans == "yes"
+}
+
+func cmdUninstall(ctx context.Context, m serviceManager, opts service.UninstallOptions, yes bool, out, errOut io.Writer) int {
+	if !opts.DryRun && !yes && isInteractiveTTY() {
+		reader := bufio.NewReader(stdinReader)
+		st := m.Status(ctx)
+		if st.Installed {
+			if !promptYesNo(reader, out, "Stop, disable, and remove systemd user unit ngodingmcp.service?") {
+				fmt.Fprintln(out, "Cancelled.")
+				return 0
+			}
+		}
+		if !opts.Purge {
+			opts.Purge = promptYesNo(reader, out, fmt.Sprintf("Also delete config, token, keys, history & snapshots (%s)?", m.ConfigDir()))
+		} else {
+			if !promptYesNo(reader, out, fmt.Sprintf("Permanently delete %s?", m.ConfigDir())) {
+				fmt.Fprintln(out, "Cancelled.")
+				return 0
+			}
+		}
+	}
+
+	res, err := m.Uninstall(ctx, opts)
+	if err != nil {
+		fmt.Fprintln(errOut, "error:", err)
+		return 1
+	}
+
+	if res.DryRun {
+		fmt.Fprintln(out, "Dry run — no changes made:")
+		if res.UnitExisted {
+			fmt.Fprintf(out, "  would stop, disable and remove %s\n", res.UnitPath)
+		} else {
+			fmt.Fprintf(out, "  unit not found (%s)\n", res.UnitPath)
+		}
+		if opts.Purge {
+			if res.ConfigExisted {
+				fmt.Fprintf(out, "  would remove %s\n", res.ConfigDir)
+			} else {
+				fmt.Fprintf(out, "  config dir not found (%s)\n", res.ConfigDir)
+			}
+		} else if res.ConfigExisted {
+			fmt.Fprintf(out, "  would keep %s (use --purge to remove)\n", res.ConfigDir)
+		}
+		return 0
+	}
+
+	if res.UnitRemoved {
+		fmt.Fprintf(out, "Removed systemd user unit: %s\n", res.UnitPath)
+	} else {
+		fmt.Fprintln(out, "NgodingMCP service unit was not installed.")
+	}
+	switch {
+	case res.ConfigRemoved:
+		fmt.Fprintf(out, "Removed config directory: %s\n", res.ConfigDir)
+	case opts.Purge && !res.ConfigExisted:
+		fmt.Fprintf(out, "Config directory was not present: %s\n", res.ConfigDir)
+	case res.ConfigExisted:
+		fmt.Fprintf(out, "Kept config directory: %s (re-run with --purge to remove it)\n", res.ConfigDir)
+	}
+	if res.BinaryPath != "" {
+		fmt.Fprintf(out, "Binary was kept. To delete it too: rm %q\n", res.BinaryPath)
+	}
+	return 0
 }
 
 func cmdInstall(ctx context.Context, m serviceManager, out, errOut io.Writer) int {

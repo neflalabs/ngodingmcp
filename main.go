@@ -27,71 +27,27 @@ import (
 const usageText = `NgodingMCP by NeflaLabs — sandboxed text-editor MCP server
 
 Usage:
-  ngodingmcp                    Show this help
-  ngodingmcp serve [flags]      Start the HTTP server in the foreground, without the TUI
-                                (what the background service runs)
-  ngodingmcp tui [flags]        Open the terminal control panel
-  ngodingmcp version            Print the version, commit and build time
-  ngodingmcp help               Show this help
+  ngodingmcp <command> [flags]
 
-Background service (systemd user service, no root needed):
-  ngodingmcp -d                 Install or refresh the service, start it and print the web UI
-  ngodingmcp status             Is it running, and where
-  ngodingmcp logs [-n 50] [--no-follow]
-                                Show the service log (follows new lines by default)
-  ngodingmcp restart            Restart it, e.g. after a rebuild or an env file edit
-  ngodingmcp stop               Stop it (it stays enabled for the next login)
+App commands:
+  serve [flags]      Start the HTTP server in the foreground
+  tui [flags]        Open the terminal control panel (--root, --addr, --token)
+  key [subcommand]   Manage API keys
+  version            Print the version, commit and build time
+  help               Show this help
 
-Core flags:
-  --addr string                 HTTP listen address (default "127.0.0.1:8080")
-  --root string                 workspace root directory, created if missing
-  --token string                shared auth token; generated when empty
-  --public-url string           external base URL (e.g. "https://mcp.example.com")
-                                for OAuth issuer/resource identifier
+Service commands (systemd user service, no root needed):
+  install  (-d)      Install/refresh the service, start it and print the web UI
+  status             Show service status and URLs
+  logs [flags]       Show service logs (-n 50, --no-follow)
+  restart            Restart the service (e.g. after a rebuild)
+  stop               Stop the service (stays enabled for next login)
+  uninstall [flags]  Remove the service unit (interactive in TTY)
+                     Flags: --purge, --yes/-y, --dry-run
 
-Opt-in feature flags:
-  --allow-run                   enable run_command and background process tools
-  --allow-sensitive             allow reading/editing sensitive files (.env, keys, .git)
-  --allow-download              enable download_file tool (https, public hosts only)
-
-Advanced flags (usually set via config.json or env):
-  --max-file-bytes int          max file size read by tools, in bytes (default 2097152)
-  --run-allow string            override built-in command prefixes (comma-separated)
-  --run-allow-exact string      override built-in exact commands (no extra args)
-  --run-timeout duration        per-command timeout for run_command (default 1m0s)
-  --download-allow-host string  limit download_file hosts (comma-separated;
-                                "*.example.com" for subdomains); empty = any public host
-  --download-max-bytes int      max size per download_file call (default 20971520)
-  --upload-max-bytes int        max size per web UI file upload (default 20971520)
-  --trusted-proxy string        peers whose X-Forwarded-Proto is honored (default "loopback");
-                                keywords: loopback, private, none; or CIDR/IP list
-  --oauth                       enable embedded OAuth server for /mcp (default true);
-                                disable with --oauth=false
-  --disable-tools string        comma-separated core tool modules to omit from tools/list
-
-Control panel flags (ngodingmcp tui):
-  --root string                 preset workspace root
-  --addr string                 preset listen address
-  --token string                preset auth token
-
-Environment: NGODINGMCP_ADDR, NGODINGMCP_ROOT, NGODINGMCP_TOKEN,
-             NGODINGMCP_PUBLIC_URL, NGODINGMCP_ALLOW_RUN, NGODINGMCP_RUN_ALLOWLIST,
-             NGODINGMCP_RUN_ALLOWLIST_EXACT, NGODINGMCP_RUN_TIMEOUT,
-             NGODINGMCP_ALLOW_SENSITIVE, NGODINGMCP_ALLOW_DOWNLOAD,
-             NGODINGMCP_DOWNLOAD_ALLOW_HOSTS, NGODINGMCP_DOWNLOAD_MAX_BYTES,
-             NGODINGMCP_UPLOAD_MAX_BYTES, NGODINGMCP_TRUSTED_PROXIES,
-             NGODINGMCP_OAUTH, NGODINGMCP_DISABLE_TOOLS
-
-Settings are also loaded from ~/.config/ngodingmcp/config.json (see "ngodingmcp tui");
-flags and environment variables override it.
-
-Examples:
-  ngodingmcp serve --root ~/project --addr 127.0.0.1:8080
-  ngodingmcp serve --allow-run
-  ngodingmcp serve --allow-run --run-allow "go build,go test"
-  ngodingmcp serve --allow-download --download-max-bytes 52428800
-  ngodingmcp tui --root ~/project
-  NGODINGMCP_TOKEN=secret ngodingmcp serve
+Run "ngodingmcp serve --help" to see all server, security, and env flags.
+Settings are loaded from ~/.config/ngodingmcp/config.json; flags and
+NGODINGMCP_* environment variables override it.
 `
 
 func main() {
@@ -109,7 +65,7 @@ func main() {
 		runTUIOrDie(args[1:])
 	case "key":
 		os.Exit(runKeyCommand(args[1:], os.Stdout, os.Stderr))
-	case "-d", "--daemon", "stop", "restart", "status", "logs":
+	case "install", "-d", "--daemon", "uninstall", "stop", "restart", "status", "logs":
 		os.Exit(runServiceCommand(args[0], args[1:], os.Stdout, os.Stderr))
 	case "version", "-version", "--version", "-v":
 		fmt.Print(buildinfo.Get().Details())
