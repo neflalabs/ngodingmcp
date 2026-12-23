@@ -12,7 +12,7 @@ import (
 type Module string
 
 const (
-	// ModuleInspect: workspace_stats, validate_syntax, count_tokens.
+	// ModuleInspect: workspace_stats, count_tokens.
 	ModuleInspect Module = "inspect"
 	// ModuleGitWrite: git_init, git_add, git_unstage, git_commit,
 	// git_create_branch, git_switch_branch.

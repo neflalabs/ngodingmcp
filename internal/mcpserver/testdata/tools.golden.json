@@ -1314,27 +1314,6 @@
       "idempotentHint": false,
       "readOnlyHint": true
     },
-    "description": "Check syntax: Go/JSON parse, JS/TS/CSS delimiters; other types return check=none.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "properties": {
-        "path": {
-          "description": "path relative to workspace root",
-          "type": "string"
-        }
-      },
-      "required": [
-        "path"
-      ],
-      "type": "object"
-    },
-    "name": "validate_syntax"
-  },
-  {
-    "annotations": {
-      "idempotentHint": false,
-      "readOnlyHint": true
-    },
     "description": "Workspace totals: files, lines, bytes, per-extension breakdown, largest and newest files.",
     "inputSchema": {
       "additionalProperties": false,

@@ -71,7 +71,6 @@ func TestServer_CoreToolsRegisteredAndSchemas(t *testing.T) {
 		"search_text":        {isReadOnly: true, isDestructive: nil},
 		"file_info":          {isReadOnly: true, isDestructive: nil},
 		"workspace_stats":    {isReadOnly: true, isDestructive: nil},
-		"validate_syntax":    {isReadOnly: true, isDestructive: nil},
 		"count_tokens":       {isReadOnly: true, isDestructive: nil},
 		"search_and_replace": {isReadOnly: false, isDestructive: boolPtr(true)},
 		"mkdir_path":         {isReadOnly: false, isDestructive: boolPtr(false)},
@@ -170,24 +169,7 @@ func TestServer_ToolCallsAndErrorHandling(t *testing.T) {
 		t.Errorf("unexpected read_file text output: %s", text)
 	}
 
-	// 3. validate_syntax (valid Go)
-	valRes, err := clientSession.CallTool(ctx, &mcp.CallToolParams{
-		Name: "validate_syntax",
-		Arguments: mustMarshal(t, map[string]any{
-			"path": "hello.go",
-		}),
-	})
-	if err != nil {
-		t.Fatalf("validate_syntax CallTool: %v", err)
-	}
-	if valRes.IsError {
-		t.Fatalf("validate_syntax returned tool error: %+v", valRes)
-	}
-	if !strings.Contains(getTextContent(valRes), "syntax OK") {
-		t.Errorf("expected 'syntax OK', got: %s", getTextContent(valRes))
-	}
-
-	// 4. count_tokens
+	// 3. count_tokens
 	tokRes, err := clientSession.CallTool(ctx, &mcp.CallToolParams{
 		Name: "count_tokens",
 		Arguments: mustMarshal(t, map[string]any{

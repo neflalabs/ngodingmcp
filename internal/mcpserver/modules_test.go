@@ -41,7 +41,7 @@ func TestDisabledModules(t *testing.T) {
 		module  mcpserver.Module
 		removed []string
 	}{
-		{mcpserver.ModuleInspect, []string{"count_tokens", "validate_syntax", "workspace_stats"}},
+		{mcpserver.ModuleInspect, []string{"count_tokens", "workspace_stats"}},
 		{mcpserver.ModuleGitWrite, []string{"git_write"}},
 		{mcpserver.ModuleGitRemote, []string{"git_remote", "github"}},
 	}

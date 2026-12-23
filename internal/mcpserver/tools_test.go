@@ -149,24 +149,6 @@ func TestSensitiveFilesBlockedByDefault(t *testing.T) {
 	}
 }
 
-func TestValidateSyntaxJavaScript(t *testing.T) {
-	s, ws := newExtraSession(t)
-	if err := os.WriteFile(filepath.Join(ws.Root(), "bad.js"), []byte("function f() {\n  return [1, 2;\n}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(ws.Root(), "ok.ts"), []byte("const a = `x ${'}'} y`;\nconst r = /[}]/g;\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	bad := getTextContent(callTool(t, s, "validate_syntax", map[string]any{"path": "bad.js"}))
-	if !strings.Contains(bad, "syntax errors") {
-		t.Errorf("expected errors for bad.js, got: %s", bad)
-	}
-	ok := getTextContent(callTool(t, s, "validate_syntax", map[string]any{"path": "ok.ts"}))
-	if !strings.Contains(ok, "syntax OK") || !strings.Contains(ok, "delimiters") {
-		t.Errorf("expected ok.ts to pass the delimiter check, got: %s", ok)
-	}
-}
-
 func TestGitToolsWithoutRepo(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")

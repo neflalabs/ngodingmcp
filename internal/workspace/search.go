@@ -537,4 +537,3 @@ func (w *Workspace) applyPlannedEdits(planned []plannedEdit) error {
 	return nil
 }
 
-// --- validate_syntax -------------------------------------------------------

@@ -32,7 +32,7 @@ func toolScopeForCall(toolName string, args json.RawMessage) auth.Scope {
 	// Read-only tools
 	case "read_file", "read_files", "list_files", "file_info", "project_tree",
 		"list_history", "outline", "read_symbol", "search_text",
-		"list_workspaces", "session_info", "workspace_stats", "validate_syntax",
+		"list_workspaces", "session_info", "workspace_stats",
 		"count_tokens", "git_status", "git_diff", "git_log":
 		return auth.ScopeRead
 	// Write / mutation tools

@@ -104,49 +104,6 @@ func TestSafeErrorHidesRoot(t *testing.T) {
 	}
 }
 
-func TestCheckDelimiters(t *testing.T) {
-	cases := []struct {
-		name  string
-		src   string
-		js    bool
-		valid bool
-	}{
-		{"balanced", "function f(a) { return [a, {b: 1}]; }\n", true, true},
-		{"brace in string", "const s = '}'; const t = \"(\";\n", true, true},
-		{"template", "const a = `x ${ {y: 1}.y } }`;\n", true, true},
-		{"regex", "const r = /[)}]+/g;\nconst d = a / b / c;\n", true, true},
-		{"comments", "// )\n/* ] */ let x = 1;\n", true, true},
-		{"unclosed brace", "function f() {\n  return 1;\n", true, false},
-		{"mismatch", "call(a, [b);\n", true, false},
-		{"unterminated string", "const s = 'abc;\n", true, false},
-		{"unterminated comment", "/* never ends\n", true, false},
-		{"css ok", "a { color: red; } @media (x) { b { c: d } }\n", false, true},
-		{"css broken", "a { color: red;\n", false, false},
-	}
-	for _, c := range cases {
-		errs := checkDelimiters(c.src, c.js)
-		if (len(errs) == 0) != c.valid {
-			t.Errorf("%s: valid=%v, errors=%v", c.name, len(errs) == 0, errs)
-		}
-	}
-}
-
-func TestValidateSyntaxCheckField(t *testing.T) {
-	ws := newExtrasWS(t)
-	writeExtras(t, ws, "a.go", "package a\n")
-	writeExtras(t, ws, "b.css", "a { b: c }\n")
-	writeExtras(t, ws, "c.md", "# hi\n")
-	for rel, want := range map[string]string{"a.go": "parser", "b.css": "delimiters", "c.md": "none"} {
-		res, err := ws.ValidateSyntax(rel)
-		if err != nil {
-			t.Fatalf("%s: %v", rel, err)
-		}
-		if res.Check != want || !res.Valid {
-			t.Errorf("%s: check=%q valid=%v, want %q valid", rel, res.Check, res.Valid, want)
-		}
-	}
-}
-
 func TestEditFileAtomicAndDiff(t *testing.T) {
 	ws := newExtrasWS(t)
 	writeExtras(t, ws, "x.txt", "a\nb\nc\nb\n")

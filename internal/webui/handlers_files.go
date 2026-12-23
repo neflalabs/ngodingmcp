@@ -20,16 +20,6 @@ func (u *UI) handleStats(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, st)
 }
 
-func (u *UI) handleValidate(w http.ResponseWriter, r *http.Request) {
-	p := r.URL.Query().Get("path")
-	res, err := u.requestWS(r).ValidateSyntax(p)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
-}
-
 type searchReplaceReq struct {
 	Path        string `json:"path"`
 	Pattern     string `json:"pattern"`

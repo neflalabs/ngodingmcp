@@ -45,7 +45,6 @@ type Workspace interface {
 	SearchTextWithOptions(rel, pattern, glob string, opts workspace.SearchOptions) (workspace.SearchResult, error)
 	SearchReplace(rel, pattern, replacement, glob string, dryRun bool, maxFiles int) (workspace.SearchReplaceResult, error)
 	Stats() (workspace.WorkspaceStats, error)
-	ValidateSyntax(rel string) (workspace.SyntaxResult, error)
 	CountTokens(rels []string) ([]workspace.TokenCount, error)
 	Outline(rel string) (workspace.Outline, error)
 	ReadSymbol(rel, name string) (workspace.ReadResult, workspace.Symbol, error)

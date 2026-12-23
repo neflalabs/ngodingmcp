@@ -123,7 +123,7 @@ func RegisterTools(s *mcp.Server, ws Workspace, opts Options) {
 	addEditTools(s, ws)   // replace_text, edit_file, insert_text, delete_lines, replace_lines
 	addSearchTools(s, ws) // search_text, search_and_replace
 	if on.enabled(ModuleInspect) {
-		addInspectTools(s, ws) // workspace_stats, validate_syntax, count_tokens
+		addInspectTools(s, ws) // workspace_stats, count_tokens
 	}
 	addGitTools(s, ws, on) // git_status, git_diff, git_log + modules git_write and git_remote
 	addSkillTools(s)       // list_skills, read_skill

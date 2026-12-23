@@ -325,6 +325,43 @@ func TestRename(t *testing.T) {
 	}
 }
 
+func TestClassifyMoveOp(t *testing.T) {
+	tests := []struct {
+		from string
+		to   string
+		want string
+	}{
+		{"a.go", "b.go", "rename"},
+		{"dir/a.go", "dir/b.go", "rename"},
+		{"a.go", "dir/a.go", "move"},
+		{"a.go", "dir/b.go", "move"},
+		{"dir1/a.go", "dir2/a.go", "move"},
+		{"css", "Archive/css", "move"},
+	}
+	for _, tc := range tests {
+		if got := classifyMoveOp(tc.from, tc.to); got != tc.want {
+			t.Errorf("classifyMoveOp(%q, %q) = %q, want %q", tc.from, tc.to, got, tc.want)
+		}
+	}
+
+	ws := newTestWorkspace(t)
+	sub, _ := ws.Subscribe()
+	mustWrite(t, ws, "a.txt", "a")
+	<-sub
+	if _, err := ws.Rename("a.txt", "b.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if ev := <-sub; ev.Op != "rename" || ev.From != "a.txt" || ev.Path != "b.txt" {
+		t.Fatalf("same-dir rename event = %+v, want op=rename", ev)
+	}
+	if _, err := ws.Rename("b.txt", "sub/b.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if ev := <-sub; ev.Op != "move" || ev.From != "b.txt" || ev.Path != "sub/b.txt" {
+		t.Fatalf("cross-dir move event = %+v, want op=move", ev)
+	}
+}
+
 func TestRenameRefusesOverwrite(t *testing.T) {
 	ws := newTestWorkspace(t)
 	mustWrite(t, ws, "a.txt", "a")
@@ -558,50 +595,6 @@ func TestSearchReplaceRollsBackOnWriteFailure(t *testing.T) {
 	}
 }
 
-func TestValidateSyntax(t *testing.T) {
-	ws := newTestWorkspace(t)
-	mustWrite(t, ws, "valid.go", "package main\n\nfunc main() {}\n")
-	mustWrite(t, ws, "invalid.go", "package main\n\nfunc main() {\n")
-	mustWrite(t, ws, "valid.json", `{"key": "value", "list": [1, 2, 3]}`)
-	mustWrite(t, ws, "invalid.json", `{"key": "value",}`)
-
-	// Valid Go
-	res, err := ws.ValidateSyntax("valid.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res.Valid || res.Language != "go" {
-		t.Fatalf("expected valid go, got %+v", res)
-	}
-
-	// Invalid Go
-	res, err = ws.ValidateSyntax("invalid.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Valid || len(res.Errors) == 0 {
-		t.Fatalf("expected invalid go with errors, got %+v", res)
-	}
-
-	// Valid JSON
-	res, err = ws.ValidateSyntax("valid.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res.Valid || res.Language != "json" {
-		t.Fatalf("expected valid json, got %+v", res)
-	}
-
-	// Invalid JSON
-	res, err = ws.ValidateSyntax("invalid.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Valid || len(res.Errors) == 0 {
-		t.Fatalf("expected invalid json with errors, got %+v", res)
-	}
-}
-
 func TestCountTokens(t *testing.T) {
 	ws := newTestWorkspace(t)
 	mustWrite(t, ws, "a.txt", "1234567890123456\n")     // 17 bytes
@@ -780,59 +773,6 @@ func TestSearchReplace_EdgeCases(t *testing.T) {
 	}
 	if truncRes.FilesChanged != 2 {
 		t.Fatalf("FilesChanged = %d, want 2", truncRes.FilesChanged)
-	}
-}
-
-func TestValidateSyntax_EdgeCases(t *testing.T) {
-	ws := newTestWorkspace(t)
-
-	// 1. Missing file returns error
-	if _, err := ws.ValidateSyntax("missing.go"); err == nil {
-		t.Fatal("expected error on nonexistent file")
-	}
-	if _, err := ws.ValidateSyntax("missing.yaml"); err == nil {
-		t.Fatal("expected error on nonexistent yaml file")
-	}
-
-	// 2. Directory returns ErrIsDir
-	if _, err := ws.Mkdir("testdir"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ws.ValidateSyntax("testdir"); !errors.Is(err, ErrIsDir) {
-		t.Fatalf("expected ErrIsDir, got %v", err)
-	}
-
-	// 3. Path traversal returns ErrOutsideRoot
-	if _, err := ws.ValidateSyntax("../outside.go"); !errors.Is(err, ErrOutsideRoot) {
-		t.Fatalf("expected ErrOutsideRoot, got %v", err)
-	}
-
-	// 4. YAML / YML returns valid: true, language: yaml
-	mustWrite(t, ws, "config.yaml", "key: value\n")
-	res, err := ws.ValidateSyntax("config.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res.Valid || res.Language != "yaml" {
-		t.Fatalf("yaml validation mismatch: %+v", res)
-	}
-
-	// 5. Unknown extension returns valid: true, language: unknown
-	mustWrite(t, ws, "notes.txt", "just some text\n")
-	res, err = ws.ValidateSyntax("notes.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res.Valid || res.Language != "unknown" {
-		t.Fatalf("unknown validation mismatch: %+v", res)
-	}
-
-	// 6. Binary file with .json returns ErrBinary
-	if err := os.WriteFile(filepath.Join(ws.Root(), "bad.json"), []byte{0, 1, 2, 3}, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ws.ValidateSyntax("bad.json"); !errors.Is(err, ErrBinary) {
-		t.Fatalf("expected ErrBinary for binary json, got %v", err)
 	}
 }
 

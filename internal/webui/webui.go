@@ -243,7 +243,6 @@ func (u *UI) filesAPI() http.Handler {
 	mux.HandleFunc("POST /copy", u.handleCopy)
 	mux.HandleFunc("GET /search", u.handleSearch)
 	mux.HandleFunc("GET /stats", u.handleStats)
-	mux.HandleFunc("GET /validate", u.handleValidate)
 	mux.HandleFunc("POST /search-replace", u.handleSearchReplace)
 	mux.HandleFunc("POST /upload", u.handleUpload)
 	if u.procs != nil || u.procsResolver != nil || u.wsResolver != nil {

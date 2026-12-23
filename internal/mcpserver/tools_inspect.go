@@ -1,7 +1,7 @@
 package mcpserver
 
-// Inspection tools (all read-only): workspace_stats, validate_syntax and
-// count_tokens. They summarise files without returning their contents.
+// Inspection tools (all read-only): workspace_stats and count_tokens.
+// They summarise files without returning their contents.
 
 import (
 	"context"
@@ -14,10 +14,9 @@ import (
 	"ngodingmcp/internal/workspace"
 )
 
-// addInspectTools registers workspace_stats, validate_syntax and count_tokens.
+// addInspectTools registers workspace_stats and count_tokens.
 func addInspectTools(s *mcp.Server, ws Workspace) {
 	addWorkspaceStats(s, ws)
-	addValidateSyntax(s, ws)
 	addCountTokens(s, ws)
 }
 
@@ -79,45 +78,6 @@ func extsByCount(m map[string]workspace.ExtStats) []string {
 		return exts[i] < exts[j]
 	})
 	return exts
-}
-
-// --- validate_syntax -------------------------------------------------------
-
-type validateSyntaxArgs struct {
-	Path string `json:"path" jsonschema:"path relative to workspace root"`
-}
-
-type validateSyntaxOut struct {
-	workspace.SyntaxResult
-}
-
-func addValidateSyntax(s *mcp.Server, ws Workspace) {
-	addUntypedTool(s, &mcp.Tool{
-		Name:        "validate_syntax",
-		Description: "Check syntax: Go/JSON parse, JS/TS/CSS delimiters; other types return check=none.",
-		Annotations: readOnly(),
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, in validateSyntaxArgs) (*mcp.CallToolResult, validateSyntaxOut, error) {
-		res, err := resolveWorkspace(ctx, ws).ValidateSyntax(in.Path)
-		if err != nil {
-			return nil, validateSyntaxOut{}, err
-		}
-		out := validateSyntaxOut{SyntaxResult: res}
-		var text string
-		if res.Valid {
-			text = fmt.Sprintf("syntax OK: %s (%s, check: %s)", res.Path, res.Language, res.Check)
-			if res.Check == "none" {
-				text += " - no checker for this file type"
-			}
-		} else {
-			var b strings.Builder
-			fmt.Fprintf(&b, "syntax errors in %s (%s):\n", res.Path, res.Language)
-			for _, e := range res.Errors {
-				fmt.Fprintf(&b, "  line %d, col %d: %s\n", e.Line, e.Col, e.Message)
-			}
-			text = strings.TrimRight(b.String(), "\n")
-		}
-		return textResult(text), out, nil
-	})
 }
 
 // --- count_tokens ----------------------------------------------------------
