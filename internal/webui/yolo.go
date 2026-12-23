@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"strings"
 	"time"
 
 	"ngodingmcp/internal/audit"
@@ -109,22 +108,16 @@ func (u *UI) handleEnableYolo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	key := throttleKey(clientIP(r))
-	if u.loginThrottled(key) {
+	key := "yolo:" + throttleKey(clientIP(r))
+	switch u.verifyTokenWithThrottle(key, in.Token) {
+	case tokenCheckThrottled:
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed attempts; try again in a minute"})
 		return
-	}
-	token := strings.TrimSpace(in.Token)
-	if !u.auth.Validate(token) {
-		if u.recordFailedLogin(key) {
-			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed attempts; try again in a minute"})
-			return
-		}
+	case tokenCheckInvalid:
 		u.recordYoloAudit("yolo_enabled", r, "error", "invalid token")
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid auth token"})
 		return
 	}
-	u.clearLoginFailures(key)
 
 	if err := u.runner.EnableYolo(dur); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})

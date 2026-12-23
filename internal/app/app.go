@@ -244,6 +244,9 @@ func New(cfg Config) (*Server, error) {
 	mcpClientScope := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		callerID := ""
+		// Per-client tokens ("tok-*") and OAuth tokens derived from them get
+		// a stable isolated workspace session. API keys ("key:*") and the main
+		// token intentionally share the request's Mcp-Session-Id identity.
 		if p, hasP := auth.PrincipalFrom(ctx); hasP && strings.HasPrefix(p.ID, "tok-") {
 			callerID = p.ID
 			ctx = mcpserver.WithSessionID(ctx, p.ID)

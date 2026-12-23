@@ -122,6 +122,28 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
+type tokenCheckResult int
+
+const (
+	tokenCheckOK tokenCheckResult = iota
+	tokenCheckInvalid
+	tokenCheckThrottled
+)
+
+func (u *UI) verifyTokenWithThrottle(key, token string) tokenCheckResult {
+	if u.loginThrottled(key) {
+		return tokenCheckThrottled
+	}
+	if u.auth.Validate(strings.TrimSpace(token)) {
+		u.clearLoginFailures(key)
+		return tokenCheckOK
+	}
+	if u.recordFailedLogin(key) {
+		return tokenCheckThrottled
+	}
+	return tokenCheckInvalid
+}
+
 // LoginSubmit validates the submitted token and sets the session cookie.
 func (u *UI) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 	key := throttleKey(clientIP(r))
@@ -134,14 +156,11 @@ func (u *UI) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad form", http.StatusBadRequest)
 		return
 	}
-	token := strings.TrimSpace(r.PostFormValue("token"))
-	if u.auth.Validate(token) {
-		u.clearLoginFailures(key)
-	} else {
-		if u.recordFailedLogin(key) {
-			http.Error(w, "too many failed logins; try again in a minute", http.StatusTooManyRequests)
-			return
-		}
+	switch u.verifyTokenWithThrottle(key, r.PostFormValue("token")) {
+	case tokenCheckThrottled:
+		http.Error(w, "too many failed logins; try again in a minute", http.StatusTooManyRequests)
+		return
+	case tokenCheckInvalid:
 		http.Redirect(w, r, "/login?error=1", http.StatusSeeOther)
 		return
 	}

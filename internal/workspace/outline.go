@@ -10,7 +10,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -70,10 +69,6 @@ func (w *Workspace) ReadSymbol(rel, name string) (ReadResult, Symbol, error) {
 	if err != nil {
 		return ReadResult{}, Symbol{}, err
 	}
-	info, err := os.Stat(full)
-	if err != nil {
-		return ReadResult{}, Symbol{}, err
-	}
 	lang := sourceLanguage(full)
 	var syms []Symbol
 	switch lang {
@@ -116,7 +111,7 @@ func (w *Workspace) ReadSymbol(rel, name string) (ReadResult, Symbol, error) {
 			StartLine:  startLine,
 			EndLine:    endLine,
 			TotalLines: total,
-			Size:       info.Size(),
+			Size:       int64(len(content)),
 			Hash:       contentHash(content),
 		}, s, nil
 	}

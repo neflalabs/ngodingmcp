@@ -68,10 +68,6 @@ func (w *Workspace) ReadFile(rel string, offset, limit int) (ReadResult, error) 
 	if err != nil {
 		return ReadResult{}, err
 	}
-	info, err := os.Stat(full)
-	if err != nil {
-		return ReadResult{}, err
-	}
 	total := countLines(content)
 	if offset < 1 {
 		offset = 1
@@ -83,7 +79,7 @@ func (w *Workspace) ReadFile(rel string, offset, limit int) (ReadResult, error) 
 			StartLine:  offset,
 			EndLine:    offset - 1,
 			TotalLines: total,
-			Size:       info.Size(),
+			Size:       int64(len(content)),
 			Hash:       contentHash(content),
 		}, nil
 	}
@@ -102,7 +98,7 @@ func (w *Workspace) ReadFile(rel string, offset, limit int) (ReadResult, error) 
 		StartLine:  offset,
 		EndLine:    endLine,
 		TotalLines: total,
-		Size:       info.Size(),
+		Size:       int64(len(content)),
 		Hash:       contentHash(content),
 	}, nil
 }

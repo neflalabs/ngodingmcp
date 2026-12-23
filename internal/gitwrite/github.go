@@ -6,7 +6,6 @@ package gitwrite
 // fixed arguments: no clone, no push, no template, no deletion.
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -157,26 +156,24 @@ func (g *Git) ghWithOutput(ctx context.Context, tail *tailBuffer, args ...string
 		"GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "GH_PAGER=cat",
 		"NO_COLOR=1", "CLICOLOR=0", "GH_SPINNER_DISABLED=1", "BROWSER=false")
 	detach(cmd)
-	var stdout cappedBuffer
-	stdout.max = maxGHOutputBytes
-	var stderr cappedBuffer
-	stderr.max = maxGHOutputBytes
+	stdout := gitutil.NewCappedBuffer(maxGHOutputBytes)
+	stderr := gitutil.NewCappedBuffer(maxGHOutputBytes)
 	if tail != nil {
 		cmd.Stdout = tail
 	} else {
-		cmd.Stdout = &stdout
+		cmd.Stdout = stdout
 	}
-	cmd.Stderr = &stderr
+	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() == context.DeadlineExceeded {
 			return "", false, fmt.Errorf("gh %s timed out after %s: %w", firstCommand(args), g.remoteTimeout, context.DeadlineExceeded)
 		}
-		msg := strings.TrimSpace(stderr.String())
+		msg := strings.TrimSpace(cappedString(stderr))
 		if msg == "" {
 			if tail != nil {
 				msg = strings.TrimSpace(tail.String())
 			} else {
-				msg = strings.TrimSpace(stdout.String())
+				msg = strings.TrimSpace(cappedString(stdout))
 			}
 		}
 		if msg == "" {
@@ -197,7 +194,7 @@ func (g *Git) ghWithOutput(ctx context.Context, tail *tailBuffer, args ...string
 	if tail != nil {
 		return g.ws.ScrubPaths(ScrubCredentials(tail.String())), tail.truncated, nil
 	}
-	return g.ws.ScrubPaths(ScrubCredentials(stdout.String())), stdout.truncated, nil
+	return g.ws.ScrubPaths(ScrubCredentials(cappedString(stdout))), stdout.Truncated(), nil
 }
 
 // tailBuffer keeps only the trailing max bytes written to it.
@@ -237,33 +234,9 @@ func (t *tailBuffer) String() string {
 // a huge response cannot exhaust server memory.
 const maxGHOutputBytes = 2 << 20
 
-type cappedBuffer struct {
-	buf       bytes.Buffer
-	max       int
-	truncated bool
-}
-
-func (c *cappedBuffer) Write(p []byte) (int, error) {
-	n := len(p)
-	if c.max <= 0 {
-		return c.buf.Write(p)
-	}
-	remain := c.max - c.buf.Len()
-	if remain <= 0 {
-		c.truncated = true
-		return n, nil
-	}
-	if len(p) > remain {
-		p = p[:remain]
-		c.truncated = true
-	}
-	_, err := c.buf.Write(p)
-	return n, err
-}
-
-func (c *cappedBuffer) String() string {
-	s := c.buf.String()
-	if c.truncated {
+func cappedString(c *gitutil.CappedBuffer) string {
+	s := c.String()
+	if c.Truncated() {
 		return s + "\n...[output truncated]..."
 	}
 	return s

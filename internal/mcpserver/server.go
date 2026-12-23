@@ -156,7 +156,7 @@ func SafeErrorMiddleware(ws Workspace) mcp.Middleware { return safeErrorMiddlewa
 func HoldWorkspaceMiddleware(ws Workspace) mcp.Middleware { return holdWorkspaceMiddleware(ws) }
 
 func NewWithOptions(ws Workspace, version string, opts Options) *mcp.Server {
-	name, title, _, _, instructions := ResolveDefaults(opts)
+	name, title, _, namespace, instructions := ResolveDefaults(opts)
 	// Identity resolution is owned by mayamcp; values are already defaulted
 	// above so the advertised implementation is byte-for-byte unchanged.
 	impl := mayamcpapi.ResolveIdentity(mayamcpapi.Identity{
@@ -172,7 +172,6 @@ func NewWithOptions(ws Workspace, version string, opts Options) *mcp.Server {
 	s.AddReceivingMiddleware(scopeMiddleware(false))
 	s.AddReceivingMiddleware(safeErrorMiddleware(ws))
 	s.AddReceivingMiddleware(holdWorkspaceMiddleware(ws))
-	_, _, _, namespace, _ := ResolveDefaults(opts)
 	if opts.Logger != nil {
 		s.AddReceivingMiddleware(activityMiddleware(opts.Logger, namespace))
 	}

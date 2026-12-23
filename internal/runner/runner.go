@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -298,7 +297,7 @@ func (r *Runner) RunInDir(ctx context.Context, cwd string, argv []string) (Resul
 	// the command, e.g. the workers started by package managers.
 	setProcessGroup(cmd)
 
-	out := &cappedBuffer{limit: r.maxOutput}
+	out := gitutil.NewCappedBuffer(r.maxOutput)
 	cmd.Stdout = out
 	cmd.Stderr = out
 
@@ -698,43 +697,4 @@ func FormatArgv(argv []string) string {
 		}
 	}
 	return strings.Join(parts, " ")
-}
-
-// cappedBuffer is an io.Writer that keeps at most limit bytes and drains the
-// rest. It is safe for concurrent use (os/exec may write stdout and stderr from
-// separate goroutines).
-type cappedBuffer struct {
-	mu      sync.Mutex
-	buf     strings.Builder
-	limit   int
-	dropped bool
-}
-
-func (b *cappedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	remaining := b.limit - b.buf.Len()
-	if remaining > 0 {
-		if len(p) <= remaining {
-			b.buf.Write(p)
-		} else {
-			b.buf.Write(p[:remaining])
-			b.dropped = true
-		}
-	} else if len(p) > 0 {
-		b.dropped = true
-	}
-	return len(p), nil
-}
-
-func (b *cappedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
-func (b *cappedBuffer) Truncated() bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.dropped
 }

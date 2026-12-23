@@ -230,20 +230,28 @@ func (a *Authenticator) ClientLabelForSession(sessionID string) string {
 	return ""
 }
 
+// ExtractBearerToken returns the trimmed token from an Authorization: Bearer
+// header, or "" if absent or using another scheme.
+func ExtractBearerToken(r *http.Request) string {
+	h := r.Header.Get("Authorization")
+	if len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
+		return strings.TrimSpace(h[7:])
+	}
+	return ""
+}
+
+func extractCredentialHeader(r *http.Request) string {
+	if got := ExtractBearerToken(r); got != "" {
+		return got
+	}
+	return r.Header.Get("X-API-Key")
+}
+
 // MatchClientHeader checks Authorization: Bearer or X-API-Key against the
 // main token and configured client tokens. See MatchToken for the return
 // values. The UI session cookie is deliberately NOT accepted here.
 func (a *Authenticator) MatchClientHeader(r *http.Request) (clientID, label string, ok bool) {
-	var got string
-	if h := r.Header.Get("Authorization"); h != "" {
-		if len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
-			got = strings.TrimSpace(h[7:])
-		}
-	}
-	if got == "" {
-		got = r.Header.Get("X-API-Key")
-	}
-	return a.MatchToken(got)
+	return a.MatchToken(extractCredentialHeader(r))
 }
 
 // CheckHeader reports whether the request carries a valid machine
@@ -291,15 +299,7 @@ func (a *Authenticator) ClearHeaderFailures(r *http.Request) {
 // AuthenticateHeader validates machine header credentials (Bearer / X-API-Key)
 // and returns the resolved Principal.
 func (a *Authenticator) AuthenticateHeader(r *http.Request) (Principal, bool) {
-	var got string
-	if h := r.Header.Get("Authorization"); h != "" {
-		if len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
-			got = strings.TrimSpace(h[7:])
-		}
-	}
-	if got == "" {
-		got = r.Header.Get("X-API-Key")
-	}
+	got := extractCredentialHeader(r)
 	if got == "" {
 		return Principal{}, false
 	}
@@ -380,10 +380,7 @@ func (a *Authenticator) Machine(next http.Handler) http.Handler {
 }
 
 func hasCredentialHeader(r *http.Request) bool {
-	if h := r.Header.Get("Authorization"); h != "" && len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
-		return true
-	}
-	return r.Header.Get("X-API-Key") != ""
+	return extractCredentialHeader(r) != ""
 }
 
 func (a *Authenticator) throttleKey(r *http.Request) string {
