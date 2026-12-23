@@ -44,7 +44,7 @@ func TestSecurityHeadersPresent(t *testing.T) {
 		res.Body.Close()
 
 		s := res.Header.Get("Content-Security-Policy")
-		for _, want := range []string{"default-src 'self'", "script-src 'self'", "frame-ancestors 'none'"} {
+		for _, want := range []string{"default-src 'self'", "script-src 'self'", "img-src 'self' data: https://img.shields.io", "frame-ancestors 'none'"} {
 			if !strings.Contains(s, want) {
 				t.Errorf("%s: CSP %q missing %q", path, s, want)
 			}
