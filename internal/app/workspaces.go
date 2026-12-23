@@ -406,17 +406,23 @@ func (m *workspaceManager) listLocked(cfg config.Config) webui.WorkspaceList {
 	return out
 }
 
-// ResolveWorkspace returns the pooled workspace entry for a saved workspace
-// name, creating it on demand so Web UI tabs stay isolated per workspace.
+// ResolveWorkspace returns the pooled workspace entry for a saved or
+// auto-discovered workspace name, creating it on demand so Web UI tabs stay
+// isolated per workspace.
 func (m *workspaceManager) ResolveWorkspace(name string) (webui.ResolvedWorkspace, error) {
 	m.mu.Lock()
-	saved := m.store.Load().Workspaces
-	idx := findWorkspace(saved, name)
+	cfg := m.store.Load()
+	all := append([]config.SavedWorkspace(nil), cfg.Workspaces...)
+	all = append(all, discoverWorkspaces(cfg.WorkspaceRoots, cfg.Workspaces)...)
+	idx, ambig := resolveWorkspaceMatch(all, name)
 	if idx < 0 {
 		m.mu.Unlock()
+		if len(ambig) > 1 {
+			return webui.ResolvedWorkspace{}, fmt.Errorf("%w: workspace %q is ambiguous (matches: %s); use exact name", webui.ErrWorkspaceInvalid, name, strings.Join(ambig, ", "))
+		}
 		return webui.ResolvedWorkspace{}, webui.ErrWorkspaceNotFound
 	}
-	entry := saved[idx]
+	entry := all[idx]
 	m.mu.Unlock()
 
 	root, err := workspace.ResolveRoot(entry.Path)
