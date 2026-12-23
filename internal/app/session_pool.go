@@ -447,6 +447,16 @@ func (p *workspacePool) setAllowSensitive(allow bool) {
 	}
 }
 
+func (p *workspacePool) setLockScripts(lock bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, e := range p.entries {
+		if e != nil && e.ws != nil {
+			e.ws.SetLockScripts(lock)
+		}
+	}
+}
+
 func (p *workspacePool) get(root string) (*poolEntry, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

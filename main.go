@@ -132,6 +132,8 @@ type serverOptions struct {
 	runTimeout     time.Duration
 	// allowSensitive disables the sensitive-file guard (.env, keys, .git).
 	allowSensitive bool
+	// lockScripts blocks mutations to package.json, Makefile, *.mk, and hook dirs.
+	lockScripts bool
 	// download_file (opt-in) and web UI upload limits.
 	allowDownload    bool
 	downloadHosts    string
@@ -177,6 +179,7 @@ func parseServerFlags(args []string) (*serverOptions, error) {
 	fs.StringVar(&opts.runExact, "run-allow-exact", s.RunExact, "override the built-in exact commands allowed for run_command")
 	fs.DurationVar(&opts.runTimeout, "run-timeout", s.RunTimeout, "per-command timeout for run_command")
 	fs.BoolVar(&opts.allowSensitive, "allow-sensitive", s.AllowSensitive, "allow tools to read, list and edit sensitive files (.env, keys, .git internals)")
+	fs.BoolVar(&opts.lockScripts, "lock-scripts", s.LockScripts, "block writes to build manifests, Makefiles, and hook dirs (package.json, Makefile, *.mk, .husky, .githooks)")
 
 	fs.BoolVar(&opts.allowDownload, "allow-download", s.AllowDownload, "enable the opt-in download_file tool (https, public hosts only)")
 	fs.StringVar(&opts.downloadHosts, "download-allow-host", s.DownloadHosts, "limit download_file to these hosts (comma-separated); empty means any public host")
@@ -259,6 +262,7 @@ func runServer(opts *serverOptions) error {
 		RunCustomAllow:     opts.runCustomAllow,
 		RunCustomDeny:      opts.runCustomDeny,
 		AllowSensitive:     opts.allowSensitive,
+		LockScripts:        opts.lockScripts,
 		RunAllowlist:       config.SplitList(opts.runAllow),
 		RunExactAllowlist:  config.SplitList(opts.runExact),
 		RunTimeout:         opts.runTimeout,

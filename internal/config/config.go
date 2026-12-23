@@ -23,6 +23,9 @@ type Config struct {
 	// AllowSensitive turns off the sensitive-file guard (.env, private keys,
 	// .git internals). False (guarded) when missing from older config files.
 	AllowSensitive bool `json:"allowSensitive,omitempty"`
+	// LockScripts blocks writes to build manifests, Makefiles, and git hook
+	// directories (package.json, Makefile, *.mk, .husky, .githooks). False by default.
+	LockScripts bool `json:"lockScripts,omitempty"`
 	// AllowDownload enables the opt-in download_file tool. False (off) when
 	// missing from older config files.
 	AllowDownload bool `json:"allowDownload,omitempty"`

@@ -52,6 +52,8 @@ type Settings struct {
 	// NGODINGMCP_ALLOW_SENSITIVE, then config.json, then false. A saved
 	// toggle therefore survives a restart of `serve` or a service restart.
 	AllowSensitive bool
+	// LockScripts follows the same order: NGODINGMCP_LOCK_SCRIPTS, config.json, then false.
+	LockScripts bool
 
 	AllowDownload    bool
 	DownloadHosts    string // comma-separated; empty = any public host
@@ -100,6 +102,7 @@ func Resolve(saved Config) (Settings, error) {
 		RunExact:       os.Getenv("NGODINGMCP_RUN_ALLOWLIST_EXACT"),
 
 		AllowSensitive: boolean("NGODINGMCP_ALLOW_SENSITIVE", saved.AllowSensitive),
+		LockScripts:    boolean("NGODINGMCP_LOCK_SCRIPTS", saved.LockScripts),
 
 		AllowDownload:    boolean("NGODINGMCP_ALLOW_DOWNLOAD", saved.AllowDownload),
 		DownloadHosts:    os.Getenv("NGODINGMCP_DOWNLOAD_ALLOW_HOSTS"),

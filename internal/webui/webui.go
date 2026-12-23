@@ -43,6 +43,7 @@ type UI struct {
 	runOverriddenAllowlist bool
 	trustedProxies         []*net.IPNet
 	onAllowSensitive       func(bool)
+	onLockScripts          func(bool)
 
 	// uploadMax caps each uploaded file; logger receives upload activity.
 	uploadMax int64
@@ -112,6 +113,12 @@ func (u *UI) SetTrustedProxies(list []string) error {
 // toggled live in Settings, so pooled workspaces stay in sync.
 func (u *UI) SetOnAllowSensitive(fn func(bool)) {
 	u.onAllowSensitive = fn
+}
+
+// SetOnLockScripts registers a callback invoked whenever lockScripts is
+// toggled live in Settings, so pooled workspaces stay in sync.
+func (u *UI) SetOnLockScripts(fn func(bool)) {
+	u.onLockScripts = fn
 }
 
 func (u *UI) peerTrusted(r *http.Request) bool {

@@ -30,6 +30,7 @@ type settingsRequest struct {
 	RunCustomAllow *[]string             `json:"runCustomAllow"`
 	RunCustomDeny  *[]string             `json:"runCustomDeny"`
 	AllowSensitive *bool                 `json:"allowSensitive"`
+	LockScripts    *bool                 `json:"lockScripts"`
 	AllowDownload  *bool                 `json:"allowDownload"`
 	DisableTools   *[]string             `json:"disableTools"`
 }
@@ -48,6 +49,7 @@ type settingsResponse struct {
 	RunTierLocked   bool                 `json:"runTierLocked"`
 	RunOverridden   bool                 `json:"runOverriddenByAllowlist"`
 	AllowSensitive  bool                 `json:"allowSensitive"`
+	LockScripts     bool                 `json:"lockScripts"`
 	AllowDownload   bool                 `json:"allowDownload"`
 	DisableTools    []string             `json:"disableTools"`
 	RestartRequired bool                 `json:"restartRequired"`
@@ -108,6 +110,7 @@ func (u *UI) settingsResponse(c config.Config) settingsResponse {
 		RunTierLocked:   u.runTierLocked,
 		RunOverridden:   u.runOverriddenAllowlist,
 		AllowSensitive:  c.AllowSensitive,
+		LockScripts:     c.LockScripts,
 		AllowDownload:   c.AllowDownload,
 		DisableTools:    disabled,
 		RestartRequired: true,
@@ -296,6 +299,7 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 
 	var saved config.Config
 	var liveSensitive *bool
+	var liveLockScripts *bool
 	err := config.Update(func(c *config.Config) {
 		if in.PublicURL != nil {
 			c.PublicURL = *in.PublicURL
@@ -333,6 +337,11 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			v := *in.AllowSensitive
 			liveSensitive = &v
 		}
+		if in.LockScripts != nil {
+			c.LockScripts = *in.LockScripts
+			v := *in.LockScripts
+			liveLockScripts = &v
+		}
 		if in.AllowDownload != nil {
 			c.AllowDownload = *in.AllowDownload
 		}
@@ -353,6 +362,14 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if u.onAllowSensitive != nil {
 			u.onAllowSensitive(*liveSensitive)
+		}
+	}
+	if liveLockScripts != nil {
+		if u.ws != nil {
+			u.ws.SetLockScripts(*liveLockScripts)
+		}
+		if u.onLockScripts != nil {
+			u.onLockScripts(*liveLockScripts)
 		}
 	}
 	writeJSON(w, http.StatusOK, u.settingsResponse(saved))

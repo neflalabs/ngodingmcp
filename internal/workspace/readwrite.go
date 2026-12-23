@@ -146,6 +146,9 @@ func (w *Workspace) writeFileLockedFrom(source, rel, content string) (string, in
 	if err != nil {
 		return "", 0, err
 	}
+	if w.scriptWriteBlocked(target) {
+		return "", 0, ErrScriptLocked
+	}
 	chmod := os.FileMode(0o644)
 	if info, err := os.Stat(target); err == nil {
 		if info.IsDir() {

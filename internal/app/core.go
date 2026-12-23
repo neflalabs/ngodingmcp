@@ -146,6 +146,7 @@ func NewCore(cfg Config) (*Core, error) {
 	}
 	historyCache := newChangeHistoryCache()
 	ws.SetAllowSensitive(cfg.AllowSensitive)
+	ws.SetLockScripts(cfg.LockScripts)
 	attachChangeHistory(historyCache, ws, logger)
 	if cfg.AllowSensitive {
 		logger.Warn("sensitive-file protection is disabled (--allow-sensitive)")
@@ -232,6 +233,7 @@ func NewCore(cfg Config) (*Core, error) {
 			return nil, err
 		}
 		pws.SetAllowSensitive(settings.AllowSensitive)
+		pws.SetLockScripts(cfg.LockScripts)
 		attachChangeHistory(historyCache, pws, logger)
 		var prun *runner.Runner
 		var pprocs *procman.Manager

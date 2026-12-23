@@ -52,6 +52,8 @@ Blocked entries cannot be read/written/edited, are hidden from listings/search/s
 ## Execution & downloads (opt-in)
 
 - `run_command`, `process`, and `sysproc` follow the 2-layer policy (`read` / `build` / `ops` + `customDeny` → `customAllow`). Optional temporary YOLO mode is time-boxed, requires re-auth, and keeps a fatal denylist. See [run-and-processes.md](run-and-processes.md).
+- When `run_command` executes `git`, it also injects `-c core.hooksPath=/dev/null`, `-c core.fsmonitor=false`, `-c core.pager=cat`, and (for `diff`/`show`/`log`) `--no-ext-diff --no-textconv`. `make taskdev-validate` requires `build` tier because `Makefile` can be edited inside the workspace.
+- **Threat model boundary (`build` / `ops`):** allowlists restrict the system command surface, not code already inside the workspace. Commands such as `npm run *`, `pnpm run *`, `bun run *`, `make`, `go test`, and `go generate` execute repo-defined scripts or source files; use container/VM isolation when working with fully untrusted repositories.
 - `download_file` accepts public `https://` hosts only; loopback, private, CGNAT, and link-local/cloud metadata IPs are rejected at dial time.
 
 ## Deployment

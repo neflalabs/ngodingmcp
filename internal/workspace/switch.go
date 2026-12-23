@@ -23,12 +23,13 @@ type Settings struct {
 	MaxRead int64
 	// AllowSensitive turns the sensitive-file guard off.
 	AllowSensitive bool
+	LockScripts    bool
 }
 
 // Current returns the settings the workspace uses right now.
 func (w *Workspace) Current() Settings {
 	s := w.st.Load()
-	return Settings{Root: s.root, MaxRead: s.maxRead, AllowSensitive: s.allowSensitive}
+	return Settings{Root: s.root, MaxRead: s.maxRead, AllowSensitive: s.allowSensitive, LockScripts: s.lockScripts}
 }
 
 // Hold marks the workspace as in use until release is called, so the root
@@ -100,7 +101,7 @@ func (w *Workspace) Switch(ctx context.Context, s Settings, during func() error)
 			return err
 		}
 	}
-	w.st.Store(&state{root: s.Root, maxRead: normalizeMaxRead(s.MaxRead), allowSensitive: s.AllowSensitive})
+	w.st.Store(&state{root: s.Root, maxRead: normalizeMaxRead(s.MaxRead), allowSensitive: s.AllowSensitive, lockScripts: s.LockScripts})
 	w.clearIndex()
 	if w.history.Load() != nil {
 		var buf *changehistory.Buffer

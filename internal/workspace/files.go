@@ -287,6 +287,9 @@ func (w *Workspace) renameFromLocked(source, from, to string) (string, error) {
 		return "", err
 	}
 	fromRel := w.relPath(src)
+	if w.scriptWriteBlocked(src) || w.scriptWriteBlocked(dst) {
+		return "", ErrScriptLocked
+	}
 	if _, err := os.Lstat(dst); err == nil {
 		return "", ErrRenameExists
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -477,8 +480,14 @@ func (w *Workspace) deleteFromLocked(source, rel string, recursive ...bool) erro
 		return errors.New("refusing to delete the workspace root")
 	}
 	relp := w.relPath(full)
+	if w.scriptWriteBlocked(full) {
+		return ErrScriptLocked
+	}
 	if len(recursive) > 0 && recursive[0] {
 		if err := w.checkNoSensitiveInside(full); err != nil {
+			return err
+		}
+		if err := w.checkNoLockedScriptInside(full); err != nil {
 			return err
 		}
 		oldData, hadFile := w.readSnapshotForHistory(full)

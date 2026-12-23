@@ -554,6 +554,7 @@ async function openSettingsModal() {
     setTokenInputVisible("settingsNewClientToken", "btnToggleNewClientToken", false);
     $("settingsRun").checked = !!s.runEnabled;
     $("settingsSensitive").checked = !!s.allowSensitive;
+    if ($("settingsLockScripts")) $("settingsLockScripts").checked = !!s.lockScripts;
     $("settingsDownload").checked = !!s.allowDownload;
     const disabledSet = new Set((s.disableTools || []).map((m) => String(m).toLowerCase()));
     document.querySelectorAll('input[name="settingsDisableTools"]').forEach((el) => {
@@ -598,6 +599,7 @@ async function saveSettings() {
   const token = $("settingsToken").value.trim();
   const runEnabled = $("settingsRun").checked;
   const allowSensitive = $("settingsSensitive").checked;
+  const lockScripts = $("settingsLockScripts") ? $("settingsLockScripts").checked : false;
   const allowDownload = $("settingsDownload").checked;
   const disableTools = Array.from(
     document.querySelectorAll('input[name="settingsDisableTools"]:checked'),
@@ -618,6 +620,7 @@ async function saveSettings() {
         runCustomAllow: settingsPreviewAllow,
         runCustomDeny: settingsPreviewDeny,
         allowSensitive,
+        lockScripts,
         allowDownload,
         disableTools,
       },

@@ -61,6 +61,8 @@ type state struct {
 	maxRead int64
 	// allowSensitive disables the sensitive-path guard (see sensitive.go).
 	allowSensitive bool
+	// lockScripts blocks mutations to build manifests, Makefiles, and hook dirs.
+	lockScripts bool
 }
 
 // New creates (if needed) and returns a Workspace rooted at root.

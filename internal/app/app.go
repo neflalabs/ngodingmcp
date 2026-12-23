@@ -53,6 +53,9 @@ type Config struct {
 	// AllowSensitive turns off the guard that hides and blocks sensitive files
 	// (.env, private keys, .git internals). Off (guarded) by default.
 	AllowSensitive bool
+	// LockScripts blocks mutations to build manifests, Makefiles, and git hook
+	// directories (package.json, Makefile, *.mk, .husky, .githooks). Off by default.
+	LockScripts bool
 	// AllowDownload enables the opt-in download_file MCP tool. With an empty
 	// DownloadAllowHosts any public https host is allowed; private and
 	// loopback addresses are always refused. DownloadMaxBytes defaults to
@@ -199,6 +202,7 @@ func New(cfg Config) (*Server, error) {
 	}
 	if wsManager.pool != nil {
 		ui.SetOnAllowSensitive(wsManager.pool.setAllowSensitive)
+		ui.SetOnLockScripts(wsManager.pool.setLockScripts)
 	}
 
 	mcpHandler := mcp.NewStreamableHTTPHandler(

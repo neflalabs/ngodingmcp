@@ -52,6 +52,8 @@ Entri yang diblokir tidak bisa dibaca/ditulis/diedit, disembunyikan dari list/se
 ## Eksekusi & download (opt-in)
 
 - `run_command`, `process`, dan `sysproc` mengikuti policy 2-layer (`read` / `build` / `ops` + `customDeny` → `customAllow`). Mode YOLO sementara berbatas waktu, wajib re-auth, dan tetap menjaga fatal denylist. Lihat [run-and-processes.id.md](run-and-processes.id.md).
+- Saat `run_command` menjalankan `git`, runner juga menyuntikkan `-c core.hooksPath=/dev/null`, `-c core.fsmonitor=false`, `-c core.pager=cat`, serta `--no-ext-diff --no-textconv` untuk `diff`/`show`/`log`. `make taskdev-validate` berada di tier `build` karena `Makefile` dapat diedit di dalam workspace.
+- **Batas *threat model* (`build` / `ops`):** allowlist membatasi *surface* command sistem, bukan kode yang berada di dalam workspace. Command seperti `npm run *`, `pnpm run *`, `bun run *`, `make`, `go test`, dan `go generate` mengeksekusi script atau source di dalam repo; gunakan isolasi container/VM untuk repo yang sepenuhnya *untrusted*.
 - `download_file` hanya menerima host `https://` publik; IP loopback, privat, CGNAT, dan link-local/metadata cloud ditolak saat dial.
 
 ## Deployment
