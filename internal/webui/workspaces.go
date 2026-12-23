@@ -182,7 +182,7 @@ func (u *UI) addWorkspaceRoutes(mux *http.ServeMux) {
 	if u.workspaces == nil {
 		return
 	}
-	mux.HandleFunc("GET /workspaces", u.handleWorkspaces)
+	mux.Handle("GET /workspaces", u.withResolvedWorkspace(http.HandlerFunc(u.handleWorkspaces)))
 	mux.HandleFunc("GET /workspaces/browse", u.handleBrowseWorkspaceDirs)
 	mux.HandleFunc("PUT /workspaces/roots", u.handleSaveWorkspaceRoots)
 	mux.HandleFunc("POST /workspaces", u.handleCreateWorkspace)
@@ -207,12 +207,7 @@ func (u *UI) handleWorkspaces(w http.ResponseWriter, r *http.Request) {
 		writeWorkspaceErr(w, err)
 		return
 	}
-	if name := requestedWorkspaceName(r); name != "" && u.wsResolver != nil {
-		res, err := u.wsResolver.ResolveWorkspace(name)
-		if err != nil {
-			writeWorkspaceErr(w, err)
-			return
-		}
+	if res, ok := r.Context().Value(resolvedWorkspaceKey{}).(ResolvedWorkspace); ok && res.Workspace != nil {
 		list.ActiveName = res.Name
 		list.ActiveRoot = res.Workspace.Root()
 		list.Effective = WorkspaceDefaults{

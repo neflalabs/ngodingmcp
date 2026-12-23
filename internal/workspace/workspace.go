@@ -349,7 +349,7 @@ func looksBinary(data []byte) bool {
 	if len(probe) > 8192 {
 		probe = probe[:8192]
 	}
-	return bytes.IndexByte(probe, 0) >= 0
+	return changehistory.IsBinary(probe)
 }
 
 // OpenRead resolves rel safely inside the workspace (blocking traversal and
