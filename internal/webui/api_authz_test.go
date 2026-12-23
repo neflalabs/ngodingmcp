@@ -53,6 +53,7 @@ func TestAPIAuthorizationScopesAndClientToken(t *testing.T) {
 		{http.MethodPut, "/file", `{"path":"a.txt","content":"x"}`},
 		{http.MethodGet, "/settings", ""},
 		{http.MethodPost, "/settings/reveal-token", ""},
+		{http.MethodPost, "/settings/reveal-client-token", `{"label":"demo"}`},
 		{http.MethodPost, "/restart", ""},
 		{http.MethodPost, "/processes/foo/stop", ""},
 	} {
@@ -68,6 +69,9 @@ func TestAPIAuthorizationScopesAndClientToken(t *testing.T) {
 	if got := call(writeOnly, http.MethodPost, "/settings/reveal-token", ""); got != http.StatusForbidden {
 		t.Fatalf("writeOnly POST /settings/reveal-token = %d, want 403", got)
 	}
+	if got := call(writeOnly, http.MethodPost, "/settings/reveal-client-token", `{"label":"demo"}`); got != http.StatusForbidden {
+		t.Fatalf("writeOnly POST /settings/reveal-client-token = %d, want 403", got)
+	}
 	if got := call(writeOnly, http.MethodGet, "/settings", ""); got != http.StatusForbidden {
 		t.Fatalf("writeOnly GET /settings = %d, want 403", got)
 	}
@@ -79,6 +83,7 @@ func TestAPIAuthorizationScopesAndClientToken(t *testing.T) {
 		{http.MethodGet, "/info"},
 		{http.MethodGet, "/settings"},
 		{http.MethodPost, "/settings/reveal-token"},
+		{http.MethodPost, "/settings/reveal-client-token"},
 	} {
 		if got := call(clientTok, tc.method, tc.path, ""); got != http.StatusForbidden {
 			t.Fatalf("client_token %s %s = %d, want 403", tc.method, tc.path, got)

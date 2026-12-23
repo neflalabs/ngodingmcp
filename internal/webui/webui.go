@@ -220,6 +220,7 @@ func (u *UI) addSettingsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /settings", u.handleGetSettings)
 	mux.HandleFunc("PUT /settings", u.handlePutSettings)
 	mux.HandleFunc("POST /settings/reveal-token", u.handleRevealSettingsToken)
+	mux.HandleFunc("POST /settings/reveal-client-token", u.handleRevealClientToken)
 	mux.HandleFunc("GET /yolo", u.handleGetYolo)
 	mux.HandleFunc("POST /yolo/enable", u.handleEnableYolo)
 	mux.HandleFunc("POST /yolo/disable", u.handleDisableYolo)

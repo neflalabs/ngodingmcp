@@ -123,29 +123,63 @@ func (u *UI) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, u.settingsResponse(config.Load()))
 }
 
+func (u *UI) recordSettingsAudit(r *http.Request, tool, result string) {
+	if u.audit == nil {
+		return
+	}
+	entry := audit.Entry{
+		PrincipalID: clientIP(r),
+		AuthMethod:  "webui_session",
+		Tool:        tool,
+		Result:      result,
+	}
+	if p, ok := auth.PrincipalFrom(r.Context()); ok {
+		if p.ID != "" {
+			entry.PrincipalID = p.ID
+		}
+		if p.Method != "" {
+			entry.AuthMethod = p.Method
+		}
+	}
+	_ = u.audit.Record(entry)
+}
+
 // handleRevealSettingsToken returns the plaintext auth token on explicit user
 // request (eye toggle) so GET /api/settings can keep returning the masked
 // placeholder by default.
 func (u *UI) handleRevealSettingsToken(w http.ResponseWriter, r *http.Request) {
-	if u.audit != nil {
-		entry := audit.Entry{
-			PrincipalID: clientIP(r),
-			AuthMethod:  "webui_session",
-			Tool:        "settings_reveal_token",
-			Result:      "ok",
-		}
-		if p, ok := auth.PrincipalFrom(r.Context()); ok {
-			if p.ID != "" {
-				entry.PrincipalID = p.ID
-			}
-			if p.Method != "" {
-				entry.AuthMethod = p.Method
-			}
-		}
-		_ = u.audit.Record(entry)
-	}
+	u.recordSettingsAudit(r, "settings_reveal_token", "ok")
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]string{"token": config.Load().Token})
+}
+
+type revealClientTokenRequest struct {
+	Label string `json:"label"`
+}
+
+// handleRevealClientToken returns the plaintext value of a single named client
+// token on explicit user request (copy button) so GET /api/settings can keep
+// returning masked placeholders by default.
+func (u *UI) handleRevealClientToken(w http.ResponseWriter, r *http.Request) {
+	var in revealClientTokenRequest
+	if err := decodeJSON(r, &in); err != nil {
+		writeErr(w, err)
+		return
+	}
+	label := strings.TrimSpace(in.Label)
+	if label == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "client token label must not be empty"})
+		return
+	}
+	for _, ct := range config.Load().ClientTokens {
+		if strings.EqualFold(strings.TrimSpace(ct.Label), label) {
+			u.recordSettingsAudit(r, "settings_reveal_client_token", "ok")
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, http.StatusOK, map[string]string{"token": ct.Token})
+			return
+		}
+	}
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "client token not found"})
 }
 
 func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {

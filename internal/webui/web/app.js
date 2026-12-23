@@ -373,11 +373,22 @@ function renderClientTokens() {
     btnCopy.textContent = "copy";
     btnCopy.addEventListener("click", async () => {
       try {
-        await copyToClipboard(ct.token);
+        let tokenToCopy = ct.token;
+        if (tokenToCopy === MASKED_TOKEN) {
+          const res = await api("/settings/reveal-client-token", {
+            method: "POST",
+            body: { label: ct.label },
+          });
+          if (!res || typeof res.token !== "string" || !res.token) {
+            throw new Error("empty token response");
+          }
+          tokenToCopy = res.token;
+        }
+        await copyToClipboard(tokenToCopy);
         btnCopy.textContent = "copied";
         setTimeout(() => { btnCopy.textContent = "copy"; }, 1200);
-      } catch {
-        setStatus("copy failed", true);
+      } catch (err) {
+        setStatus(err && err.message ? "copy failed: " + err.message : "copy failed", true);
       }
     });
 

@@ -314,3 +314,66 @@ func TestSettingsRunTierAndCustomRules(t *testing.T) {
 		t.Fatalf("runTier after empty reset = %q, want %q", got, "ops")
 	}
 }
+
+func TestRevealClientToken(t *testing.T) {
+	isolateConfigDir(t)
+	ws, err := workspace.New(t.TempDir(), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const rawTok = "0123456789abcdef0123456789abcdef0123456789abcdef"
+	if err := config.Save(config.Config{
+		ClientTokens: []config.ClientToken{{Label: "Gemini-Web", Token: rawTok}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	u := New(ws, auth.New("tok", "session"), "test")
+	api := u.API()
+
+	// GET /settings must keep client token masked.
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/settings", nil)
+	api.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /settings = %d: %s", rec.Code, rec.Body.String())
+	}
+	var gotSettings settingsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &gotSettings); err != nil {
+		t.Fatal(err)
+	}
+	if len(gotSettings.ClientTokens) != 1 || gotSettings.ClientTokens[0].Token != maskedTokenPlaceholder {
+		t.Fatalf("expected masked client token in GET /settings, got %+v", gotSettings.ClientTokens)
+	}
+
+	reveal := func(body string) *httptest.ResponseRecorder {
+		r := httptest.NewRecorder()
+		q := httptest.NewRequest(http.MethodPost, "/settings/reveal-client-token", strings.NewReader(body))
+		q.Header.Set("Content-Type", "application/json")
+		api.ServeHTTP(r, q)
+		return r
+	}
+
+	// Empty label -> 400.
+	if r := reveal(`{"label":"   "}`); r.Code != http.StatusBadRequest {
+		t.Fatalf("empty label status = %d, want 400 (%s)", r.Code, r.Body.String())
+	}
+	// Unknown label -> 404.
+	if r := reveal(`{"label":"unknown"}`); r.Code != http.StatusNotFound {
+		t.Fatalf("unknown label status = %d, want 404 (%s)", r.Code, r.Body.String())
+	}
+	// Matching label (case-insensitive) -> 200 with plaintext token and no-store.
+	r := reveal(`{"label":"gemini-web"}`)
+	if r.Code != http.StatusOK {
+		t.Fatalf("reveal status = %d, want 200 (%s)", r.Code, r.Body.String())
+	}
+	if cc := r.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store", cc)
+	}
+	var payload map[string]string
+	if err := json.Unmarshal(r.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["token"] != rawTok {
+		t.Fatalf("revealed token = %q, want %q", payload["token"], rawTok)
+	}
+}
