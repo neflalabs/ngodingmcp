@@ -11,10 +11,19 @@
 [![Go](https://img.shields.io/badge/Go-1.26.10+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![Release](https://img.shields.io/github/v/release/neflalabs/ngodingmcp)](https://github.com/neflalabs/ngodingmcp/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Trakteer](https://img.shields.io/badge/Trakteer-Support%20Me-be1e2d)](https://trakteer.id/neflalabs)
 
 </div>
 
 ---
+
+## What Is This?
+
+NgodingMCP started when I discovered that **Maya** (by Sesame AI) could connect to local tools over MCP. MCP itself wasn't new—plenty of servers already existed—but the way Maya handled chat and MCP felt different, closer to **Claude Cowork**, capable of running long, multi-step tasks.
+
+What began as a quick proof of concept quickly turned into a rabbit hole, and NgodingMCP grew out of it.
+
+Not long after, Google rolled out **Gemini Tasks** with a very similar workflow. That came with an unexpected perk: **separate quota pools**. Even a **Gemini Plus** plan—which isn't very useful for coding in **Antigravity**—suddenly becomes a solid coding setup. And if you're on **Pro** and hit your Antigravity limit, you can keep working through Gemini Tasks + NgodingMCP without burning Antigravity quota.
 
 ## Why NgodingMCP?
 

@@ -11,10 +11,19 @@
 [![Go](https://img.shields.io/badge/Go-1.26.10+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![Release](https://img.shields.io/github/v/release/neflalabs/ngodingmcp)](https://github.com/neflalabs/ngodingmcp/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Trakteer](https://img.shields.io/badge/Trakteer-Dukung%20Proyek-be1e2d)](https://trakteer.id/neflalabs)
 
 </div>
 
 ---
+
+## Apa Ini Sebenarnya?
+
+NgodingMCP berawal dari rasa penasaran saat menemukan bahwa **Maya** (AI dari Sesame AI) bisa terhubung ke tool lokal lewat MCP. Koneksi MCP memang bukan hal baru dan sudah banyak yang bikin sebelumnya, tapi cara kerja Maya di dalam chat terasa beda — mirip **Claude Cowork**, bisa menjalankan task panjang secara otonom.
+
+Singkat cerita, aku iseng bikin *proof of concept* sederhana… lalu keterusan masuk *rabbit hole* sampai jadi proyek ini.
+
+Tak lama setelah itu, Google merilis **Gemini Tasks** dengan alur kerja yang serupa. Yang menarik justru efek sampingnya soal kuota: paket **Gemini Plus** yang biasanya kurang kepakai untuk coding di **Antigravity** malah jadi berguna banget, karena pool kuotanya terpisah. Bahkan buat pengguna **Pro**, saat kuota Antigravity sedang limit, kamu tetap bisa lanjut ngoding lewat Gemini Tasks + NgodingMCP tanpa memakan kuota Antigravity.
 
 ## Kenapa NgodingMCP?
 
