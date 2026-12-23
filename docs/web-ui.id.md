@@ -15,7 +15,7 @@ UI tertanam langsung di binary Go (tanpa build frontend terpisah):
 - Dark/light theme, ikon SVG outline seragam, sidebar collapsible (`Ctrl+B`), responsif penuh (breakpoint ≤720px dan ≤480px), dialog modal kustom (tanpa `alert`/`confirm`/`prompt`), dan versi build di status bar.
 - Log aktivitas & koneksi real-time, serta viewer log proses dengan tombol stop/restart (lihat [run-and-processes.id.md](run-and-processes.id.md)).
 - Badge countdown mode YOLO sementara di topbar dengan tombol **Stop**.
-- **⚙ Settings (4 tab):** **General & Auth**, **Commands & Tier**, **Tools & Security**, **Network & OAuth** — mengatur `addr`, `token` (dimask; tombol mata memanggil `POST /api/settings/reveal-token` dengan `Cache-Control: no-store`), `clientTokens` (isolasi sesi saja; tanpa scope per token), `run.enabled`, `run.tier`, `run.customAllow`, `run.customDeny`, `allowSensitive` (langsung berlaku), `allowDownload`, `disableTools`, `publicUrl`, `trustedProxies`, dan `oauth`.
+- **⚙ Settings (4 tab):** **General & Auth**, **Commands & Tier**, **Tools & Security**, **Network & OAuth**: mengatur `addr`, `token` (dimask; tombol mata memanggil `POST /api/settings/reveal-token` dengan `Cache-Control: no-store`), `clientTokens` (isolasi sesi saja; tanpa scope per token), `run.enabled`, `run.tier`, `run.customAllow`, `run.customDeny`, `allowSensitive` (langsung berlaku), `allowDownload`, `disableTools`, `publicUrl`, `trustedProxies`, dan `oauth`.
 - Aset statis di-bundle server-side dan di-cache dengan ETag/gzip (`/static/style.css`, `/static/hljs.bundle.js`).
 - Mode read-only lewat `--ui-read-only` (membatasi sesi Web UI ke `workspace:read`).
 

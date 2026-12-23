@@ -5,7 +5,7 @@
 ## Network and authentication
 
 - **Auth modes (`--auth-mode`)**: `mixed` (default), `token`, `apikey`, `oauth`.
-- Static tokens and API keys are passed via `Authorization: Bearer` or `X-API-Key`. `/mcp` **only** accepts header credentials or OAuth tokens — browser cookies are rejected so a leaked cookie cannot be replayed against `/mcp`.
+- Static tokens and API keys are passed via `Authorization: Bearer` or `X-API-Key`. `/mcp` **only** accepts header credentials or OAuth tokens; browser cookies are rejected so a leaked cookie cannot be replayed against `/mcp`.
 - **Web UI login** uses an opaque server-side session ID cookie (32 random bytes, not the token): `HttpOnly`, `SameSite=Lax`, `Secure` over TLS/HTTPS, 7-day sliding TTL. Logout revokes the session server-side; server restart clears Web UI sessions. Login and header auth are throttled to 5 failed attempts per minute per IP (or `/64` for IPv6).
 - **Fail-closed `/api/*` authorization**: `/settings*`, `/restart`, and `/processes*` mutations require `workspace:admin`; other `GET`/`HEAD` requests require `workspace:read`; other mutations require `workspace:write`. `clientTokens` are rejected (`403`) on `/api/*`.
 - **API keys (`ngodingmcp key`)**: stored in `~/.config/ngodingmcp/keys.json` with **action-aware scopes** (`workspace:read`, `workspace:write`, `workspace:run`, `workspace:admin`) enforced by `ScopeMiddleware` across both single and consolidated domain tools, plus optional TTL. Unknown tools/actions fail closed to `workspace:admin`.

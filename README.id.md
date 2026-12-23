@@ -4,7 +4,7 @@
 
 **MCP server berbasis Go yang hemat token, dengan guardrail eksekusi 2-layer dan Web UI yang bersih.**
 
-*Diucapkan "n-go-ding" — dari kata bahasa Indonesia "ngoding" (coding).*
+*Diucapkan "n-go-ding", dari kata bahasa Indonesia "ngoding" (coding).*
 
 [English](README.md) · **Bahasa Indonesia**
 
@@ -19,17 +19,17 @@
 
 ## Apa Ini Sebenarnya?
 
-NgodingMCP berawal dari rasa penasaran saat menemukan bahwa **Maya** (AI dari Sesame AI) bisa terhubung ke tool lokal lewat MCP. Koneksi MCP memang bukan hal baru dan sudah banyak yang bikin sebelumnya, tapi cara kerja Maya di dalam chat terasa beda — mirip **Claude Cowork**, bisa menjalankan task panjang secara otonom.
+NgodingMCP berawal saat aku sadar **Maya** (dari Sesame AI) bisa dihubungkan ke tool lokal lewat MCP. MCP sendiri bukan hal baru dan sudah banyak server serupa, tapi alur chat Maya terasa beda, lebih mirip **Claude Cowork** yang bisa jalanin task panjang bertahap.
 
-Singkat cerita, aku iseng bikin *proof of concept* sederhana… lalu keterusan masuk *rabbit hole* sampai jadi proyek ini.
+Awalnya cuma iseng bikin *proof of concept* kecil, eh malah keterusan nambah fitur sampai sekarang.
 
-Tak lama setelah itu, Google merilis **Gemini Tasks** dengan alur kerja yang serupa. Yang menarik justru efek sampingnya soal kuota: paket **Gemini Plus** yang biasanya kurang kepakai untuk coding di **Antigravity** malah jadi berguna banget, karena pool kuotanya terpisah. Bahkan buat pengguna **Pro**, saat kuota Antigravity sedang limit, kamu tetap bisa lanjut ngoding lewat Gemini Tasks + NgodingMCP tanpa memakan kuota Antigravity.
+Tidak lama setelah itu, Google merilis **Gemini Tasks** dengan alur yang mirip. Efek sampingnya lumayan membantu soal kuota: karena **pool kuotanya terpisah**, paket **Gemini Plus** yang biasanya kurang kepakai buat coding di **Antigravity** jadi bisa dipakai kerja betulan. Kalau kamu pakai **Pro** dan kuota Antigravity lagi mentok, masih bisa lanjut lewat Gemini Tasks + NgodingMCP tanpa nyentuh kuota Antigravity.
 
 ## Kenapa NgodingMCP?
 
-- **Hemat Token dari Desainnya:** Skema tool ringkas dan output yang dipangkas agar context window LLM tetap fokus dan irit.
-- **Guardrail Eksekusi 2-Layer:** Izin command berjenjang dengan aturan allow/deny kustom — tanpa akses shell bebas.
-- **Satu Binary Go + Web UI:** Performa ringan tanpa bloat, dipadukan antarmuka manajemen yang bersih dan minimalis.
+- **Irit token:** Skema tool dibuat ringkas dan output command dipangkas biar context window nggak cepat penuh.
+- **Guardrail eksekusi 2-layer:** Izin command berjenjang dengan aturan allow/deny sendiri. Nggak ada akses shell bebas.
+- **Satu binary Go + Web UI:** Simpel dipasang, minim dependency, dan sudah ada antarmuka browser buat lihat/edit file.
 
 ---
 
@@ -44,12 +44,12 @@ flowchart LR
 
 ## Fitur Utama
 
-- **Editing & navigasi kode** — Baca/tulis/cari/hapus file, baca per simbol (`outline`, `read_symbol`), edit atomik multi-file (`edit_file`, `apply_patch`), undo/history, dan `count_tokens`.
-- **Tool domain terkonsolidasi** — Tool berbasis action untuk Git/GitHub (`git_write`, `git_remote`, `github`), manajemen proses (`process`, `sysproc`), dan skill (`skill`) agar schema tetap hemat token.
-- **Eksekusi & mode YOLO sementara** *(opt-in)* — `run_command` berbasis allowlist tanpa shell (`--allow-run`), plus mode YOLO sementara berbatas waktu dengan re-auth dan fatal denylist.
-- **Web UI & TUI** — File tree, editor + syntax highlight, preview Markdown/Mermaid, modal *Changes*, *Stats*, live logs, dark/light theme, dan workspace selector per-tab.
-- **Multi-client & isolasi workspace** — Token per-client (`clientTokens`), API key dengan action-aware scopes (`ngodingmcp key`), OAuth 2.1 (DCR + PKCE), auto-discovery subfolder (`workspaceRoots`), `register_workspace`, `copy_between_workspaces`, dan isolasi session workspace.
-- **Sandbox & systemd** — Path terkunci di root workspace, file sensitif (`.env`, key, `.git`) diblokir default, dan mode background `./ngodingmcp -d`.
+- **Editing & navigasi kode:** Baca, tulis, cari, dan hapus file; baca per simbol (`outline`, `read_symbol`); edit atomik multi-file (`edit_file`, `apply_patch`); undo/history; dan `count_tokens`.
+- **Tool domain digabung:** Tool berbasis action untuk Git/GitHub (`git_write`, `git_remote`, `github`), manajemen proses (`process`, `sysproc`), dan skill (`skill`) biar nggak perlu banyak skema kecil terpisah.
+- **Eksekusi & mode YOLO sementara** *(opt-in)*: `run_command` berbasis allowlist tanpa shell (`--allow-run`), plus mode YOLO berbatas waktu yang wajib re-auth dan tetap memblokir fatal denylist.
+- **Web UI & TUI:** File tree, editor dengan syntax highlight, preview Markdown/Mermaid, modal *Changes* dan *Stats*, live logs, dark/light theme, dan pemilih workspace per tab.
+- **Multi-client & isolasi workspace:** Token per client (`clientTokens`), API key dengan action-aware scopes (`ngodingmcp key`), OAuth 2.1 (DCR + PKCE), auto-discovery subfolder (`workspaceRoots`), `register_workspace`, `copy_between_workspaces`, dan isolasi session workspace.
+- **Sandbox & systemd:** Path terkunci di root workspace, file sensitif (`.env`, key, `.git`) diblokir secara default, dan mode background via `./ngodingmcp -d`.
 
 Hingga 40 tool saat semua flag opt-in dan workspace aktif (31 inti + 5 workspace + 4 opt-in). Detail lengkap ada di [docs/tools.id.md](docs/tools.id.md).
 
@@ -107,7 +107,7 @@ Kompatibel dengan **Sesame AI**, **Google**, **Claude (Anthropic)**, dan **ChatG
 ## Keamanan Singkat
 
 - Jalankan di `localhost` atau di belakang HTTPS publik; login Web UI memakai cookie opaque `HttpOnly` + `SameSite=Lax`.
-- File sensitif (`.env`, private key, `.git`) diblokir secara default — hanya terbuka jika `--allow-sensitive` / toggle `allowSensitive` diaktifkan.
+- File sensitif (`.env`, private key, `.git`) diblokir secara default kecuali `--allow-sensitive` / toggle `allowSensitive` diaktifkan.
 - `run_command` hanya berjalan untuk command di allowlist di workspace tepercaya; mode YOLO sementara berbatas waktu wajib re-auth dan tetap menjaga fatal denylist.
 - Token per-client (`clientTokens`) mengisolasi sesi client; API key (`ngodingmcp key`) memberlakukan action-aware scopes untuk tool tunggal maupun terkonsolidasi.
 

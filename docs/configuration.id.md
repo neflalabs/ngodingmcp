@@ -33,7 +33,7 @@ Contoh:
 
 `serve` membaca `config.json` lebih dulu, environment menimpa config, dan flag menimpa keduanya: **flag > environment > config.json**.
 
-Environment yang bernilai invalid (durasi/integer/boolean tak bisa di-parse, atau nilai tidak positif) **menggagalkan startup dengan pesan yang menyebut nama variabelnya** — bukan diam-diam memakai default. Contoh: `NGODINGMCP_OAUTH=yes` menolak jalan dengan error `NGODINGMCP_OAUTH: invalid boolean "yes" ...`, bukan mematikan OAuth diam-diam.
+Environment yang bernilai invalid (durasi/integer/boolean tak bisa di-parse, atau nilai tidak positif) **menggagalkan startup dengan pesan yang menyebut nama variabelnya**, bukan diam-diam memakai default. Contoh: `NGODINGMCP_OAUTH=yes` menolak jalan dengan error `NGODINGMCP_OAUTH: invalid boolean "yes" ...`, bukan mematikan OAuth diam-diam.
 
 ## Flag dan environment
 

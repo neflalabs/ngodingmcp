@@ -4,7 +4,7 @@
 
 **A token-lean, Go-based MCP server with 2-layer command guardrails and a clean Web UI.**
 
-*Pronounced "n-go-ding" — from the Indonesian word for "coding."*
+*Pronounced "n-go-ding", from the Indonesian word for "coding."*
 
 **English** · [Bahasa Indonesia](README.id.md)
 
@@ -19,17 +19,17 @@
 
 ## What Is This?
 
-NgodingMCP started when I discovered that **Maya** (by Sesame AI) could connect to local tools over MCP. MCP itself wasn't new—plenty of servers already existed—but the way Maya handled chat and MCP felt different, closer to **Claude Cowork**, capable of running long, multi-step tasks.
+NgodingMCP started when I noticed that **Maya** (by Sesame AI) could connect to local tools over MCP. MCP itself wasn't new and plenty of servers already existed, but the way Maya handled chat and MCP felt closer to **Claude Cowork**, able to work through longer multi-step tasks.
 
-What began as a quick proof of concept quickly turned into a rabbit hole, and NgodingMCP grew out of it.
+It started as a small proof of concept, and I just kept adding things to it.
 
-Not long after, Google rolled out **Gemini Tasks** with a very similar workflow. That came with an unexpected perk: **separate quota pools**. Even a **Gemini Plus** plan—which isn't very useful for coding in **Antigravity**—suddenly becomes a solid coding setup. And if you're on **Pro** and hit your Antigravity limit, you can keep working through Gemini Tasks + NgodingMCP without burning Antigravity quota.
+Not long after, Google rolled out **Gemini Tasks** with a similar workflow. One nice side effect is **separate quota pools**. Even a **Gemini Plus** plan (which doesn't go very far for coding in **Antigravity**) becomes usable for real work. If you're on **Pro** and hit your Antigravity limit, you can keep working through Gemini Tasks + NgodingMCP without touching Antigravity quota.
 
 ## Why NgodingMCP?
 
-- **Token-Lean by Design:** Compact tool schemas and trimmed outputs that keep your LLM context window focused and affordable.
-- **2-Layer Execution Guardrails:** Tiered command permissions with custom allow/deny rules—no runaway shell access.
-- **Single Go Binary + Web UI:** Zero-bloat performance paired with a clean, minimalist management interface.
+- **Light on tokens:** Short tool schemas and trimmed command outputs so your context window doesn't get eaten up by boilerplate.
+- **2-layer command guardrails:** Tiered permissions plus custom allow/deny rules. No open shell.
+- **One Go binary + Web UI:** Easy to deploy, minimal dependencies, and a simple browser UI for browsing and editing files.
 
 ---
 
@@ -44,12 +44,12 @@ flowchart LR
 
 ## Key Features
 
-- **Code editing & navigation** — Read/write/search/delete files, read by symbol (`outline`, `read_symbol`), atomic multi-file edits (`edit_file`, `apply_patch`), undo/history, and `count_tokens`.
-- **Consolidated domain tools** — Action-based tools for Git/GitHub (`git_write`, `git_remote`, `github`), process management (`process`, `sysproc`), and skills (`skill`) to minimize schema token overhead.
-- **Execution & temporary YOLO mode** *(opt-in)* — Allowlist-based `run_command` without a shell (`--allow-run`), plus time-boxed temporary YOLO mode with re-auth and a fatal denylist.
-- **Web UI & TUI** — File tree, editor with syntax highlighting, Markdown/Mermaid preview, *Changes* and *Stats* modals, live logs, dark/light theme, and per-tab workspace selector.
-- **Multi-client & workspace isolation** — Per-client tokens (`clientTokens`), API keys with action-aware scopes (`ngodingmcp key`), OAuth 2.1 (DCR + PKCE), subfolder auto-discovery (`workspaceRoots`), `register_workspace`, `copy_between_workspaces`, and session workspace isolation.
-- **Sandbox & systemd** — Paths locked to the workspace root, sensitive files (`.env`, keys, `.git`) blocked by default, and background mode via `./ngodingmcp -d`.
+- **Code editing & navigation:** Read, write, search, and delete files; read by symbol (`outline`, `read_symbol`); atomic multi-file edits (`edit_file`, `apply_patch`); undo/history; and `count_tokens`.
+- **Grouped domain tools:** Action-based tools for Git/GitHub (`git_write`, `git_remote`, `github`), process management (`process`, `sysproc`), and skills (`skill`) instead of dozens of tiny separate schemas.
+- **Command execution & temporary YOLO mode** *(opt-in)*: Allowlist-based `run_command` without a shell (`--allow-run`), plus a time-boxed YOLO mode that requires re-auth and still blocks a fatal denylist.
+- **Web UI & TUI:** File tree, syntax-highlighted editor, Markdown/Mermaid preview, *Changes* and *Stats* modals, live logs, dark/light theme, and a per-tab workspace selector.
+- **Multi-client & workspace isolation:** Per-client tokens (`clientTokens`), API keys with action-aware scopes (`ngodingmcp key`), OAuth 2.1 (DCR + PKCE), subfolder auto-discovery (`workspaceRoots`), `register_workspace`, `copy_between_workspaces`, and per-session workspace isolation.
+- **Sandbox & systemd:** Paths stay locked to the workspace root, sensitive files (`.env`, keys, `.git`) are blocked by default, and `./ngodingmcp -d` runs it in the background.
 
 Up to 40 tools when all opt-in flags and workspaces are enabled (31 core + 5 workspace + 4 opt-in). Full details are in [docs/tools.md](docs/tools.md).
 
@@ -107,7 +107,7 @@ Compatible with **Sesame AI**, **Google**, **Claude (Anthropic)**, and **ChatGPT
 ## Security Overview
 
 - Run on `localhost` or behind public HTTPS; Web UI login uses an opaque `HttpOnly` + `SameSite=Lax` cookie.
-- Sensitive files (`.env`, private keys, `.git`) are blocked by default — only accessible when `--allow-sensitive` / `allowSensitive` is enabled.
+- Sensitive files (`.env`, private keys, `.git`) are blocked by default unless `--allow-sensitive` / `allowSensitive` is enabled.
 - `run_command` only runs allowlisted commands in trusted workspaces; optional time-boxed temporary YOLO mode requires re-auth and enforces a fatal denylist.
 - Per-client tokens (`clientTokens`) isolate client sessions; API keys (`ngodingmcp key`) enforce action-aware scopes across single and consolidated tools.
 

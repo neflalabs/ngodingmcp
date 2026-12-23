@@ -5,7 +5,7 @@
 ## Jaringan dan autentikasi
 
 - **Mode auth (`--auth-mode`)**: `mixed` (default), `token`, `apikey`, `oauth`.
-- Token statis dan API key dikirim lewat `Authorization: Bearer` atau `X-API-Key`. `/mcp` **hanya** menerima kredensial header atau token OAuth — cookie browser ditolak agar cookie yang bocor tidak bisa di-replay ke `/mcp`.
+- Token statis dan API key dikirim lewat `Authorization: Bearer` atau `X-API-Key`. `/mcp` **hanya** menerima kredensial header atau token OAuth; cookie browser ditolak agar cookie yang bocor tidak bisa di-replay ke `/mcp`.
 - **Login Web UI** memakai cookie sesi opaque server-side (32 byte acak, bukan token): `HttpOnly`, `SameSite=Lax`, `Secure` saat TLS/HTTPS, sliding TTL 7 hari. Logout mencabut sesi di server; restart server menghapus sesi Web UI. Login dan auth header dibatasi 5 kegagalan per menit per IP (atau `/64` untuk IPv6).
 - **Otorisasi `/api/*` *fail-closed***: `/settings*`, `/restart`, dan mutasi `/processes*` wajib `workspace:admin`; `GET`/`HEAD` lain wajib `workspace:read`; mutasi lain wajib `workspace:write`. `clientTokens` ditolak (`403`) di `/api/*`.
 - **API key (`ngodingmcp key`)**: disimpan di `~/.config/ngodingmcp/keys.json` dengan **action-aware scopes** (`workspace:read`, `workspace:write`, `workspace:run`, `workspace:admin`) yang diberlakukan `ScopeMiddleware` untuk tool tunggal maupun domain terkonsolidasi, plus TTL opsional. Tool/action tak dikenal gagal tertutup ke `workspace:admin`.
