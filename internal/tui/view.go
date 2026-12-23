@@ -128,16 +128,47 @@ func (m *Model) View() string {
 
 func (m *Model) helpLine() string {
 	key := func(k, d string) string { return keyStyle.Render(k) + dimStyle.Render(" "+d) }
-	return "  " + strings.Join([]string{
-		key("[enter]", "start/stop"),
-		key("[space]", "toggle option"),
-		key("[ctrl+r]", "restart"),
-		key("[ctrl+o]", "open UI"),
-		key("[ctrl+x]", "stop processes"),
-		key("[ctrl+t]", "show token"),
-		key("[tab]", "next field"),
-		key("[ctrl+q]", "quit"),
-	}, "   ")
+	items := []struct {
+		raw      string
+		rendered string
+	}{
+		{"[enter] start/stop", key("[enter]", "start/stop")},
+		{"[space] toggle option", key("[space]", "toggle option")},
+		{"[ctrl+r] restart", key("[ctrl+r]", "restart")},
+		{"[ctrl+o] open UI", key("[ctrl+o]", "open UI")},
+		{"[ctrl+x] stop processes", key("[ctrl+x]", "stop processes")},
+		{"[ctrl+t] show token", key("[ctrl+t]", "show token")},
+		{"[tab] next field", key("[tab]", "next field")},
+		{"[ctrl+q] quit", key("[ctrl+q]", "quit")},
+	}
+	const sep = "   "
+	const indent = "  "
+	maxW := m.width
+	if maxW <= 0 {
+		maxW = 120
+	}
+	var lines []string
+	var cur []string
+	curW := len(indent)
+	for _, it := range items {
+		w := len(it.raw)
+		addW := w
+		if len(cur) > 0 {
+			addW += len(sep)
+		}
+		if len(cur) > 0 && curW+addW > maxW {
+			lines = append(lines, indent+strings.Join(cur, sep))
+			cur = []string{it.rendered}
+			curW = len(indent) + w
+			continue
+		}
+		cur = append(cur, it.rendered)
+		curW += addW
+	}
+	if len(cur) > 0 {
+		lines = append(lines, indent+strings.Join(cur, sep))
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (m *Model) logLineCount(nprocs int) int {
@@ -145,10 +176,19 @@ func (m *Model) logLineCount(nprocs int) int {
 		return 8
 	}
 	// Three inputs take ~9 lines, three toggles ~9, plus status, help and
-	// headers ≈ 26. The sensitive warning adds one more line.
-	n := m.height - 26
+	// headers ≈ 25 before counting wrapped help lines and optional rows.
+	helpLines := strings.Count(m.helpLine(), "\n") + 1
+	n := m.height - (25 + helpLines)
 	if m.running {
 		n-- // tools / run / guard summary line
+		if m.srv != nil && m.srv.TokenGenerated() {
+			n-- // token hint line
+		}
+	}
+	if m.errMsg != "" {
+		n--
+	} else if m.statusMsg != "" {
+		n--
 	}
 	if m.allowSensitive {
 		n--
