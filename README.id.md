@@ -35,14 +35,14 @@ flowchart LR
 
 ## Fitur Utama
 
-- **Editing & navigasi kode** — Baca/tulis/cari/hapus file, baca per simbol (`outline`, `read_symbol`), edit atomik multi-file (`edit_file`, `apply_patch`), undo/history, `validate_syntax`, dan `count_tokens`.
-- **Git & GitHub** — Status/diff/log, commit, branch, fetch/pull (fast-forward), push (tanpa force), merge, buat repo, dan pantau/rerun GitHub Actions (`gh`).
-- **Eksekusi & proses** *(opt-in)* — `run_command` berbasis allowlist tanpa shell (`--allow-run`) plus background process manager.
-- **Web UI & TUI** — File tree, editor + syntax highlight, preview Markdown, modal *Changes*, *Stats*, live logs, dark/light theme, dan workspace selector per-tab.
-- **Multi-client & isolasi** — Token per-client (`clientTokens`), OAuth 2.1 (DCR + PKCE), auto-discovery subfolder (`workspaceRoots`), dan isolasi session workspace.
+- **Editing & navigasi kode** — Baca/tulis/cari/hapus file, baca per simbol (`outline`, `read_symbol`), edit atomik multi-file (`edit_file`, `apply_patch`), undo/history, dan `count_tokens`.
+- **Tool domain terkonsolidasi** — Tool berbasis action untuk Git/GitHub (`git_write`, `git_remote`, `github`), manajemen proses (`process`, `sysproc`), dan skill (`skill`) agar schema tetap hemat token.
+- **Eksekusi & mode YOLO sementara** *(opt-in)* — `run_command` berbasis allowlist tanpa shell (`--allow-run`), plus mode YOLO sementara berbatas waktu dengan re-auth dan fatal denylist.
+- **Web UI & TUI** — File tree, editor + syntax highlight, preview Markdown/Mermaid, modal *Changes*, *Stats*, live logs, dark/light theme, dan workspace selector per-tab.
+- **Multi-client & isolasi workspace** — Token per-client (`clientTokens`), API key dengan action-aware scopes (`ngodingmcp key`), OAuth 2.1 (DCR + PKCE), auto-discovery subfolder (`workspaceRoots`), `register_workspace`, `copy_between_workspaces`, dan isolasi session workspace.
 - **Sandbox & systemd** — Path terkunci di root workspace, file sensitif (`.env`, key, `.git`) diblokir default, dan mode background `./ngodingmcp -d`.
 
-Detail jumlah & daftar lengkap tool ada di [docs/tools.md](docs/tools.md).
+Hingga 40 tool saat semua flag opt-in dan workspace aktif (31 inti + 5 workspace + 4 opt-in). Detail lengkap ada di [docs/tools.id.md](docs/tools.id.md).
 
 ## Quick Start
 
@@ -50,17 +50,28 @@ Unduh binary dari [GitHub Releases](https://github.com/neflalabs/ngodingmcp/rele
 
 ```sh
 make build               # atau: go build -o ngodingmcp .
-./ngodingmcp             # jalankan TUI interaktif
+./ngodingmcp serve       # jalankan HTTP server di foreground
+./ngodingmcp tui         # buka TUI interaktif (--root, --addr, --token)
+./ngodingmcp version     # tampilkan versi, commit, dan waktu build
 ```
 
-Atau jalankan sebagai systemd user service (Linux):
+Kelola API key (`workspace:read`, `workspace:write`, `workspace:run`, `workspace:admin`):
 
 ```sh
-./ngodingmcp -d          # pasang + start
-./ngodingmcp status      # cek status
-./ngodingmcp logs        # ikuti log
+./ngodingmcp key create --name my-client --scopes workspace:read,workspace:write
+./ngodingmcp key list
+./ngodingmcp key revoke <id-or-prefix>
+```
+
+Atau jalankan sebagai systemd user service (Linux, tanpa root):
+
+```sh
+./ngodingmcp install     # atau: ./ngodingmcp -d (pasang/refresh + start)
+./ngodingmcp status      # cek status dan URL
+./ngodingmcp logs        # ikuti log (-n 50, --no-follow)
 ./ngodingmcp restart     # restart setelah rebuild/edit env
-./ngodingmcp stop        # hentikan service
+./ngodingmcp stop        # hentikan service (tetap enabled saat login berikutnya)
+./ngodingmcp uninstall   # hapus unit (--purge, --yes/-y, --dry-run)
 ```
 
 Buka Web UI di `http://127.0.0.1:8080/`. Untuk tetap hidup setelah logout: `loginctl enable-linger $USER`.
@@ -68,7 +79,7 @@ Buka Web UI di `http://127.0.0.1:8080/`. Untuk tetap hidup setelah logout: `logi
 ## Sambungkan AI Client
 
 - **Endpoint:** `http://127.0.0.1:8080/mcp` (atau `https://<domain>/mcp` lewat reverse proxy TLS / tunnel)
-- **Auth:** `Authorization: Bearer <token>`, `X-API-Key: <token>`, atau **OAuth 2.1** otomatis ([docs/oauth.md](docs/oauth.md))
+- **Auth:** `Authorization: Bearer <token>`, `X-API-Key: <token>`, atau **OAuth 2.1** otomatis ([docs/oauth.id.md](docs/oauth.id.md))
 
 ```json
 {
@@ -88,23 +99,24 @@ Kompatibel dengan **Sesame AI**, **Google**, **Claude (Anthropic)**, dan **ChatG
 
 - Jalankan di `localhost` atau di belakang HTTPS publik; login Web UI memakai cookie opaque `HttpOnly` + `SameSite=Lax`.
 - File sensitif (`.env`, private key, `.git`) diblokir secara default — hanya terbuka jika `--allow-sensitive` / toggle `allowSensitive` diaktifkan.
-- `run_command` hanya berjalan untuk command di allowlist dan aktif hanya di workspace tepercaya.
+- `run_command` hanya berjalan untuk command di allowlist di workspace tepercaya; mode YOLO sementara berbatas waktu wajib re-auth dan tetap menjaga fatal denylist.
+- Token per-client (`clientTokens`) mengisolasi sesi client; API key (`ngodingmcp key`) memberlakukan action-aware scopes untuk tool tunggal maupun terkonsolidasi.
 
 ## Dokumentasi
 
 | Topik | Dokumen |
 | :--- | :--- |
-| Daftar & parameter tool | [docs/tools.md](docs/tools.md) |
-| Allowlist, `run_command`, & proses | [docs/run-and-processes.md](docs/run-and-processes.md) |
-| Web UI, upload, & REST API | [docs/web-ui.md](docs/web-ui.md) |
-| TUI control panel | [docs/tui.md](docs/tui.md) |
-| systemd user service | [docs/service.md](docs/service.md) |
-| Flag, env, & `config.json` | [docs/configuration.md](docs/configuration.md) |
-| OAuth 2.1 untuk `/mcp` | [docs/oauth.md](docs/oauth.md) |
-| Sandbox & keamanan | [docs/security.md](docs/security.md) |
-| Build & versioning | [docs/versioning.md](docs/versioning.md) |
-| Arsitektur & development | [docs/development.md](docs/development.md) |
+| Daftar & parameter tool | [docs/tools.id.md](docs/tools.id.md) |
+| Allowlist, `run_command`, & proses | [docs/run-and-processes.id.md](docs/run-and-processes.id.md) |
+| Web UI, upload, & REST API | [docs/web-ui.id.md](docs/web-ui.id.md) |
+| TUI control panel | [docs/tui.id.md](docs/tui.id.md) |
+| systemd user service | [docs/service.id.md](docs/service.id.md) |
+| Flag, env, & `config.json` | [docs/configuration.id.md](docs/configuration.id.md) |
+| OAuth 2.1 untuk `/mcp` | [docs/oauth.id.md](docs/oauth.id.md) |
+| Sandbox & keamanan | [docs/security.id.md](docs/security.id.md) |
+| Build & versioning | [docs/versioning.id.md](docs/versioning.id.md) |
+| Arsitektur & development | [docs/development.id.md](docs/development.id.md) |
 
 ## Credits
 
-Built with Maya (Sesame AI) and assisted by Gemini via NgodingMCP, MCP server berbasis Go ini sendiri.
+Dibangun bersama Maya (Sesame AI) dan dibantu Gemini melalui NgodingMCP sendiri.

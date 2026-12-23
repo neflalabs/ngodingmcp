@@ -35,14 +35,14 @@ flowchart LR
 
 ## Key Features
 
-- **Code editing & navigation** — Read/write/search/delete files, read by symbol (`outline`, `read_symbol`), atomic multi-file edits (`edit_file`, `apply_patch`), undo/history, `validate_syntax`, and `count_tokens`.
-- **Git & GitHub** — Status/diff/log, commit, branch, fetch/pull (fast-forward), push (no force), merge, create repos, and monitor/rerun GitHub Actions (`gh`).
-- **Execution & processes** *(opt-in)* — Allowlist-based `run_command` without a shell (`--allow-run`) plus a background process manager.
-- **Web UI & TUI** — File tree, editor with syntax highlighting, Markdown preview, *Changes* and *Stats* modals, live logs, dark/light theme, and per-tab workspace selector.
-- **Multi-client & isolation** — Per-client tokens (`clientTokens`), OAuth 2.1 (DCR + PKCE), subfolder auto-discovery (`workspaceRoots`), and session workspace isolation.
+- **Code editing & navigation** — Read/write/search/delete files, read by symbol (`outline`, `read_symbol`), atomic multi-file edits (`edit_file`, `apply_patch`), undo/history, and `count_tokens`.
+- **Consolidated domain tools** — Action-based tools for Git/GitHub (`git_write`, `git_remote`, `github`), process management (`process`, `sysproc`), and skills (`skill`) to minimize schema token overhead.
+- **Execution & temporary YOLO mode** *(opt-in)* — Allowlist-based `run_command` without a shell (`--allow-run`), plus time-boxed temporary YOLO mode with re-auth and a fatal denylist.
+- **Web UI & TUI** — File tree, editor with syntax highlighting, Markdown/Mermaid preview, *Changes* and *Stats* modals, live logs, dark/light theme, and per-tab workspace selector.
+- **Multi-client & workspace isolation** — Per-client tokens (`clientTokens`), API keys with action-aware scopes (`ngodingmcp key`), OAuth 2.1 (DCR + PKCE), subfolder auto-discovery (`workspaceRoots`), `register_workspace`, `copy_between_workspaces`, and session workspace isolation.
 - **Sandbox & systemd** — Paths locked to the workspace root, sensitive files (`.env`, keys, `.git`) blocked by default, and background mode via `./ngodingmcp -d`.
 
-Full tool counts and parameter details are in [docs/tools.md](docs/tools.md).
+Up to 40 tools when all opt-in flags and workspaces are enabled (31 core + 5 workspace + 4 opt-in). Full details are in [docs/tools.md](docs/tools.md).
 
 ## Quick Start
 
@@ -50,17 +50,28 @@ Download the binary from [GitHub Releases](https://github.com/neflalabs/ngodingm
 
 ```sh
 make build               # or: go build -o ngodingmcp .
-./ngodingmcp             # launch interactive TUI
+./ngodingmcp serve       # start HTTP server in the foreground
+./ngodingmcp tui         # launch interactive TUI (--root, --addr, --token)
+./ngodingmcp version     # print version, commit, and build time
 ```
 
-Or run it as a systemd user service (Linux):
+Manage API keys (`workspace:read`, `workspace:write`, `workspace:run`, `workspace:admin`):
 
 ```sh
-./ngodingmcp -d          # install + start
-./ngodingmcp status      # check status
-./ngodingmcp logs        # follow logs
+./ngodingmcp key create --name my-client --scopes workspace:read,workspace:write
+./ngodingmcp key list
+./ngodingmcp key revoke <id-or-prefix>
+```
+
+Or run it as a systemd user service (Linux, no root required):
+
+```sh
+./ngodingmcp install     # or: ./ngodingmcp -d (install/refresh + start)
+./ngodingmcp status      # check service status and URLs
+./ngodingmcp logs        # follow logs (-n 50, --no-follow)
 ./ngodingmcp restart     # restart after rebuild/env changes
-./ngodingmcp stop        # stop service
+./ngodingmcp stop        # stop service (stays enabled for next login)
+./ngodingmcp uninstall   # remove unit (--purge, --yes/-y, --dry-run)
 ```
 
 Open the Web UI at `http://127.0.0.1:8080/`. To keep it running after logout: `loginctl enable-linger $USER`.
@@ -88,7 +99,8 @@ Compatible with **Sesame AI**, **Google**, **Claude (Anthropic)**, and **ChatGPT
 
 - Run on `localhost` or behind public HTTPS; Web UI login uses an opaque `HttpOnly` + `SameSite=Lax` cookie.
 - Sensitive files (`.env`, private keys, `.git`) are blocked by default — only accessible when `--allow-sensitive` / `allowSensitive` is enabled.
-- `run_command` only runs allowlisted commands and is enabled only in trusted workspaces.
+- `run_command` only runs allowlisted commands in trusted workspaces; optional time-boxed temporary YOLO mode requires re-auth and enforces a fatal denylist.
+- Per-client tokens (`clientTokens`) isolate client sessions; API keys (`ngodingmcp key`) enforce action-aware scopes across single and consolidated tools.
 
 ## Documentation
 

@@ -1,102 +1,47 @@
-# OAuth untuk /mcp
+# OAuth 2.1 for `/mcp`
 
-NgodingMCP bisa bertindak sebagai *resource server* sekaligus *authorization server* OAuth 2.1 untuk
-endpoint MCP, sesuai MCP Authorization spec (2025-06-18 dan 2026-07-28). Client MCP yang spec-compliant
-(Claude, Cursor, dll.) bisa discover, registrasi, dan login otomatis — tanpa token statis.
-Token statis (`Authorization: Bearer` / `X-API-Key`) tetap diterima.
+**English** · [Bahasa Indonesia](oauth.id.md)
 
-## Cara kerja
+NgodingMCP can act as both an OAuth 2.1 *resource server* and *authorization server* for the MCP endpoint, following the MCP Authorization spec (2025-06-18 and 2026-07-28). Spec-compliant MCP clients (Claude, Cursor, Gemini, etc.) can discover, register, and sign in automatically without static tokens. Static tokens (`Authorization: Bearer` / `X-API-Key`) remain accepted.
 
-1. Client memanggil `POST /mcp` tanpa kredensial → server membalas `401 Unauthorized` dengan
-   `WWW-Authenticate: Bearer realm="ngodingmcp", resource_metadata="<base>/.well-known/oauth-protected-resource", scope="mcp"`.
-2. Client membaca **Protected Resource Metadata** (RFC 9728) di
-   `GET /.well-known/oauth-protected-resource`.
-3. Client membaca **Authorization Server Metadata** (RFC 8414) di
-   `GET /.well-known/oauth-authorization-server`.
-4. Client **mendaftarkan diri** lewat Dynamic Client Registration (RFC 7591) di `POST /oauth/register`,
-   atau memakai `client_id` yang sudah terdaftar.
-5. Client membuka `GET /oauth/authorize` dengan PKCE (`S256`) → browser menampilkan **halaman consent**
-   NgodingMCP. Untuk login, masukkan token server atau token per-client (`clientTokens`). Token
-   per-client mengikat OAuth token yang diterbitkan ke session workspace client tersebut (claim
-   `sid`); token utama memakai session shared default. Jika **belum ada** token per-client, browser
-   yang sudah login Web UI boleh klik Approve langsung (memakai cookie sesi + CSRF). Jika
-   `clientTokens` berisi satu atau lebih token, field token **wajib diisi** meskipun browser sedang
-   login Web UI, supaya connector tidak diam-diam jatuh ke session shared.
-6. Setelah approve, browser menerima halaman perantara kecil yang meneruskan ke `redirect_uri` lewat
-   meta refresh dan tautan **Continue**. Halaman ini menghindari pembatalan redirect oleh kebijakan
-   `form-action`/pemblokir konten setelah submit form; URL tujuannya berisi `code` dan `iss` (RFC 9207).
-   Client menukarnya di `POST /oauth/token`
-   dengan `code_verifier` (S256) dan wajib membawa `resource` — server menerima origin issuer
-   (`https://mcp.example.com`) maupun URL endpoint MCP (`https://mcp.example.com/mcp`); bentuk lain
-   ditolak.
-7. Server menerbitkan **access token** ES256 (`typ: at+jwt`; `aud` = resource yang diminta client;
-   scope `mcp`; berlaku 10 menit) dan **refresh token** opaque (berlaku 30 hari, rotasi setiap dipakai).
+## How it works
 
-## Flag dan env
+1. A client calls `POST /mcp` without credentials → the server returns `401 Unauthorized` with `WWW-Authenticate: Bearer realm="ngodingmcp", resource_metadata="<base>/.well-known/oauth-protected-resource", scope="mcp"`.
+2. The client reads **Protected Resource Metadata** (RFC 9728) at `GET /.well-known/oauth-protected-resource`.
+3. The client reads **Authorization Server Metadata** (RFC 8414) at `GET /.well-known/oauth-authorization-server`.
+4. The client **registers** via Dynamic Client Registration (RFC 7591) at `POST /oauth/register`, or reuses an existing `client_id`.
+5. The client opens `GET /oauth/authorize` with PKCE (`S256`) → the browser shows the NgodingMCP **consent page**. Enter the main server token or a per-client token (`clientTokens`). Per-client tokens bind the issued OAuth token to that client's isolated workspace session (`sid`); the main token uses the default shared session. If no `clientTokens` are configured, an authenticated Web UI session may click Approve directly (via session cookie + CSRF). When one or more `clientTokens` exist, the token field is **required** even when signed into the Web UI.
+6. After approval, the browser receives a small interstitial page that forwards to `redirect_uri` via meta refresh and a **Continue** link, avoiding `form-action` blocks after form submission. The redirect carries `code` and `iss` (RFC 9207). The client exchanges it at `POST /oauth/token` with `code_verifier` (S256) and must include `resource` (matching either the issuer origin or `…/mcp`).
+7. The server issues an ES256 **access token** (`typ: at+jwt`; `aud` = requested resource; scope `mcp`; 10-minute lifetime) and an opaque **refresh token** (30-day lifetime, rotated on every use).
 
-- `-public-url` (`NGODINGMCP_PUBLIC_URL`, `config.json` `publicUrl`, Web UI **⚙ Settings**): URL
-  publik absolut server, misal `https://mcp.example.com`. Dipakai sebagai issuer dan `resource`.
-  Tanpa flag ini, issuer diturunkan per-request (lihat di bawah). Direkomendasikan untuk deployment
-  internet.
-- `-trusted-proxy` (`NGODINGMCP_TRUSTED_PROXIES`, `config.json` `trustedProxies`,
-  Web UI **⚙ Settings**): daftar peer yang header `X-Forwarded-Proto`-nya dipercaya saat derivasi
-  issuer. Default `loopback`. Keyword: `loopback` (127.0.0.0/8 + ::1), `private` (loopback + RFC 1918
-  + ULA), `none` (tidak ada). Selebihnya CIDR atau IP (misal `103.21.244.0/22`, atau range IP
-  Cloudflare dari <https://www.cloudflare.com/ips/>).
-- `-oauth` (`NGODINGMCP_OAUTH`, `config.json` `oauth`, Web UI **⚙ Settings**): default **aktif**.
-  `--oauth=false` mematikan authorization server; `/mcp` hanya menerima token statis
-  (`Authorization: Bearer` atau `X-API-Key`). Cookie sesi Web UI tidak diterima di `/mcp`.
+## Flags and environment variables
 
-Derivasi issuer tanpa `-public-url`: host diambil dari header `Host` (dinormalisasi secara sintaks,
-nilai aneh ditolak), scheme `https` hanya jika koneksi TLS ke proses, atau `http(s)` dari
-`X-Forwarded-Proto` **bila peer koneksi terdaftar sebagai trusted proxy** (default: loopback).
-Selebihnya `http`. Jadi proxy TLS di host yang sama langsung jalan; proxy remote (misal
-Cloudflare) perlu `-trusted-proxy` atau, paling direkomendasikan, `-public-url`.
+- `--public-url` (`NGODINGMCP_PUBLIC_URL`, `config.json` `publicUrl`, Web UI **⚙ Settings**): absolute external base URL (e.g., `https://mcp.example.com`) used as issuer and `resource`. Recommended for internet deployments.
+- `--trusted-proxy` (`NGODINGMCP_TRUSTED_PROXIES`, `config.json` `trustedProxies`, Web UI **⚙ Settings**): peers whose `X-Forwarded-Proto` header is trusted when deriving the issuer. Default: `loopback`. Keywords: `loopback` (`127.0.0.0/8` + `::1`), `private` (loopback + RFC 1918 + ULA), `none`, or CIDR/IP lists (e.g., Cloudflare IP ranges).
+- `--oauth` (`NGODINGMCP_OAUTH`, `config.json` `oauth`, Web UI **⚙ Settings**): enabled by default. `--oauth=false` disables the embedded authorization server so `/mcp` only accepts static tokens. Web UI cookies are never accepted at `/mcp`.
 
-## Reverse proxy dan TLS
+When `--public-url` is unset, the issuer host is taken from the normalized `Host` header, and the scheme is `https` only for direct TLS connections or when `X-Forwarded-Proto` comes from a trusted proxy.
 
-Spesifikasi mewajibkan HTTPS untuk endpoint authorization server. NgodingMCP tidak terminasi TLS
-di dalam proses. Jalankan di `localhost`, atau taruh di belakang reverse proxy TLS (nginx/Caddy) dan
-set `-public-url https://...` supaya issuer dan audience token stabil — atau set `-trusted-proxy`
-bila Anda ingin mempercayai header proxy saja (issuer tetap diturunkan per request). Di belakang
-Cloudflare: isi `-trusted-proxy` dengan range IP Cloudflare, atau pakai `-public-url`.
+## Reverse proxy and TLS
 
-## File `~/.config/ngodingmcp/oauth.json`
+The spec requires HTTPS for authorization server endpoints. NgodingMCP does not terminate TLS in-process. Run on `localhost`, or place it behind a TLS-terminating reverse proxy (nginx/Caddy/Cloudflare) with `--public-url https://...` (or `--trusted-proxy`).
 
-Berisi signing key ES256, daftar client terdaftar (DCR), dan refresh token. Mode direktori `0700`,
-file `0600`, ditulis atomik (file sementara lalu rename).
+## `~/.config/ngodingmcp/oauth.json`
 
-- Refresh token disimpan **hanya sebagai hash SHA-256** (`refreshTokens`), bersama client, scope,
-  family, session binding (`session_id`, bila di-approve dengan token per-client), dan waktu
-  kedaluwarsanya. Token mentahnya tidak pernah ditulis ke disk, jadi isi file ini
-  tidak bisa dipakai untuk refresh. Restart service **tidak** memaksa client authorize ulang.
-- Token yang sudah dirotasi juga disimpan sebagai hash (`consumedRefreshTokens`), supaya token lama
-  yang dipakai ulang setelah restart tetap mencabut seluruh keluarganya. Penanda ini berlaku selama
-  token penerusnya masih bisa dipakai, bukan hanya sampai token lama kedaluwarsa.
-- File ditulis ulang setiap refresh token diterbitkan, dirotasi, atau keluarganya dicabut. Entri yang
-  sudah kedaluwarsa dibuang saat file dibaca dan saat ditulis.
-- Authorization code dan token CSRF tetap hanya di memori (umurnya cuma menit).
-- Versi file sekarang `2`. File versi `1` dari ngodingmcp lama tetap terbaca (dianggap tanpa refresh
-  token) dan otomatis naik ke versi `2` saat disimpan berikutnya. Binary lama tidak bisa membaca file
-  versi `2`.
+Stores the ES256 signing key, DCR-registered clients, and refresh token hashes. Directory mode `0700`, file mode `0600`, written atomically.
 
-Access token selalu bisa diverifikasi lewat `GET /oauth/jwks.json`.
+- Refresh tokens are stored **only as SHA-256 hashes** (`refreshTokens`) along with client, scope, family, session binding (`session_id`), and expiration. Service restarts do **not** force clients to re-authorize.
+- Rotated tokens are also recorded as hashes (`consumedRefreshTokens`) so replaying an old token after a restart still revokes the entire token family.
+- Rewritten whenever a refresh token is issued, rotated, or revoked. Expired entries are pruned on read and write.
+- Authorization codes and CSRF tokens remain in memory only.
+- Current file version is `2` (legacy v1 files are still read and upgraded on the next save).
 
-## Batasan
+Access tokens can always be verified via `GET /oauth/jwks.json`.
 
-- CIMD (Client ID Metadata Documents) belum didukung; hanya DCR.
-- Jumlah client terdaftar dibatasi 200 (`maxRegisteredClients`). Saat penuh, server
-  **mengevakuasi client yang belum pernah dipakai** (client `last_used_at = 0`
-  terlama) untuk memberi slot client baru. Client yang sudah pernah dipakai tidak
-  pernah di-evict; kalau semua 200 client sudah pernah dipakai, pendaftaran ditolak
-  dengan pesan penjelas. `last_used_at` diperbarui saat client berhasil menukar
-  token dan disimpan di `oauth.json`.
-- Tidak ada endpoint revoke (RFC 7009). Refresh token dirotasi setiap dipakai; token lama yang
-  dipakai ulang mencabut seluruh keluarga token (RFC 6819 §5.2.2.3). Rotasi, deteksi replay, dan
-  penerbitan penerus terjadi dalam satu critical section, jadi replay paralel tidak bisa mencabut
-  keluarga sebelum token penerus tersimpan. Restart server **tidak** lagi
-  mencabut refresh token; untuk mencabut semuanya, hentikan server lalu hapus `oauth.json` (client
-  terdaftar dan signing key ikut terhapus, jadi semua client perlu menyambung ulang).
-- Hanya client publik (`token_endpoint_auth_method: none`). Tidak mendukung client secret.
-- Audience token selalu resource milik server ini (origin issuer atau `…/mcp`); `resource` lain
-  ditolak dengan `invalid_target`. Protected Resource Metadata melaporkan `resource` = `https://<base>/mcp`.
+## Limitations
+
+- CIMD (Client ID Metadata Documents) is not yet supported; DCR only.
+- Maximum registered clients is 200 (`maxRegisteredClients`). When full, the server evicts the oldest unused client (`last_used_at = 0`). Used clients are never evicted.
+- No revocation endpoint (RFC 7009). Replaying a rotated refresh token revokes the entire token family (RFC 6819 §5.2.2.3). To revoke all tokens, stop the server and remove `oauth.json`.
+- Public clients only (`token_endpoint_auth_method: none`); no client secrets.
+- Token audience is always this server's resource (issuer origin or `…/mcp`); other `resource` values fail with `invalid_target`.

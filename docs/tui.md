@@ -1,68 +1,63 @@
 # TUI control panel
 
-Control panel interaktif, jadi kamu tidak perlu hafal flag:
+**English** · [Bahasa Indonesia](tui.id.md)
+
+Interactive terminal control panel so you do not have to memorize flags:
 
 ```sh
 go build -o ngodingmcp .
-./ngodingmcp
+./ngodingmcp tui             # optional presets: --root, --addr, --token
 ```
 
-Tanpa argumen di terminal, `ngodingmcp` langsung membuka TUI. Bisa juga
-eksplisit dengan `./ngodingmcp tui` (dengan `--root`, `--addr`, `--token` sebagai preset).
+Running `./ngodingmcp` with no arguments prints CLI usage help.
 
-## Tombol
+## Keybindings
 
-| Tombol | Fungsi |
+| Key | Action |
 |---|---|
-| `Tab` / `Shift+Tab` | pindah field |
-| `Space` | ubah toggle yang sedang disorot (`run_command` + processes, file sensitif, download) |
-| `Enter` | start / stop server |
-| `Ctrl+R` | restart |
-| `Ctrl+O` | buka UI di browser |
-| `Ctrl+X` | hentikan semua background process |
-| `Ctrl+T` | tampilkan/sembunyikan token |
-| `Ctrl+L` | bersihkan log |
-| `Ctrl+Q` | keluar (server ikut dimatikan) |
+| `Tab` / `Shift+Tab` | Move between fields |
+| `Space` | Flip the focused toggle (`run_command` + processes, sensitive files, download) |
+| `Enter` | Start / stop server |
+| `Ctrl+R` | Restart |
+| `Ctrl+O` | Open Web UI in browser |
+| `Ctrl+X` | Stop all background processes |
+| `Ctrl+T` | Show / hide token |
+| `Ctrl+L` | Clear logs |
+| `Ctrl+Q` | Quit (stops server) |
 
-## Field dan toggle
+## Fields and toggles
 
-- Isi *Workspace root*, *Listen address*, dan *Auth token* (kosongkan token agar
-  dibuat otomatis).
-- **Enable run_command & processes**: daftar command yang diizinkan sudah
-  di-predefine di kode, lihat [run-and-processes.md](run-and-processes.md).
-- **Enable download_file**: sama dengan `--allow-download`.
-- **Allow sensitive files** (default mati): sama dengan `--allow-sensitive`. Saat
-  dinyalakan, TUI menampilkan peringatan merah karena AI bisa membaca/menulis
-  `.env`, private key, dan isi `.git`.
+- Set *Workspace root*, *Listen address*, and *Auth token* (leave token empty to
+  auto-generate).
+- **Enable run_command & processes**: uses the allowlist and tier rules in
+  [run-and-processes.md](run-and-processes.md).
+- **Enable download_file**: same as `--allow-download`.
+- **Allow sensitive files** (off by default): same as `--allow-sensitive`. When
+  enabled, the TUI shows a red warning because AI clients can read/write `.env`,
+  private keys, and `.git` internals.
 
-Semua setting disimpan di `~/.config/ngodingmcp/config.json` dan dipakai lagi
-pada run berikutnya, termasuk saat menjalankan `ngodingmcp serve` tanpa flag.
-Lihat [configuration.md](configuration.md).
+Settings are saved in `~/.config/ngodingmcp/config.json` and reused on the next
+run, including `ngodingmcp serve` without flags. See
+[configuration.md](configuration.md).
 
-## Ringkasan dan log aktivitas
+## Summary and activity log
 
-Saat server jalan, TUI menampilkan satu baris ringkasan, misalnya:
+While running, the TUI displays a compact summary line (active tool count,
+`run` state, and `sensitive guard` state) along with the build version and
+timestamp in the header.
 
-```
-tools: 39 active  ·  run: on  ·  sensitive guard: on
-```
+Each AI tool call appears as a single compact line in the log:
 
-(32 tool default, 39 dengan run aktif, lihat [tools.md](tools.md).) Header TUI
-juga menampilkan versi dan waktu build, lihat [versioning.md](versioning.md).
-
-Setiap tool call dari AI muncul di log sebagai satu baris ringkas:
-
-```
+```text
 09:41:02 ▸ edit_file internal/app/app.go ✓ 4ms
 09:41:05 ▸ run_command go test ./... ✗ exit 1 3.2s
 ```
 
-Yang dicatat hanya nama tool, target utama (path, command, atau nama proses),
-berhasil/gagal, dan durasi. Isi file, teks edit, env, token, dan pesan error
-tidak pernah ditulis ke log. Baris yang sama juga muncul di log `serve`.
+Only the tool name, primary target, status, and duration are logged. File
+contents, edit text, env vars, tokens, and error messages are never logged.
 
-## Bentrok dengan service background
+## Background service conflict
 
-Kalau service systemd sedang jalan dan kamu menekan start di alamat yang sama,
-TUI menampilkan "the background service is already running on …" beserta alamat
-Web UI-nya. Lihat [service.md](service.md).
+If the systemd service is already running on the same address, the TUI reports
+that the background service owns the port and prints its Web UI URL. See
+[service.md](service.md).

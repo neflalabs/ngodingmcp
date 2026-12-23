@@ -1,136 +1,96 @@
 # Development
 
-## Struktur
+**English** · [Bahasa Indonesia](development.id.md)
 
-```
+Requires **Go 1.26.10+**.
+
+## Structure
+
+```text
 ngodingmcp/
-├── main.go                     # entrypoint + routing subcommand: TUI (default), serve, tui,
-│                               #   version, help; -d/status/logs/restart/stop ke service_cmd.go
-├── service_cmd.go              # subcommand -d, stop, restart, status, logs
-├── key_cmd.go                  # subcommand key (create, list, revoke)
-├── AGENTS.md                   # panduan proyek, juga resource ngodingmcp://agents
-├── Makefile                    # build, release, version, test, clean
-├── docs/                       # dokumentasi detail (dirujuk dari README)
+├── main.go                     # entrypoint + subcommand routing: serve, tui, key, version, help
+├── service_cmd.go              # subcommands: install/-d, uninstall, stop, restart, status, logs
+├── key_cmd.go                  # subcommand: key (create, list, revoke)
+├── AGENTS.md                   # project guide, also exposed as ngodingmcp://agents
+├── Makefile                    # build, release, version, test, check, clean
+├── docs/                       # bilingual documentation (*.md & *.id.md)
 ├── internal/
-│   ├── app/                    # wiring server bersama (dipakai CLI & TUI), workspace manager
-│   │   └── core.go             #   NewCore: inti MCP (workspace + tools) tanpa HTTP/auth/UI/TUI
-│   ├── audit/                  # JSONL audit logger (rotasi otomatis)
-│   ├── auth/                   # token auth (Bearer/X-API-Key) + session store UI (opaque)
-│   ├── logbuf/                 # ring buffer activity & connection logs untuk Web UI
-│   ├── oauth/                  # embedded OAuth 2.1 AS+RS untuk /mcp (MCP spec)
-│                               #   RFC 9728/8414 metadata, DCR (RFC 7591), PKCE,
-│                               #   ES256 access token, consent screen, `oauth.json`
-│   ├── buildinfo/              # versi binary: CalVer + commit git + waktu build
-│   ├── config/                 # setting TUI, daftar workspace, run policy (di luar workspace)
-│   ├── tui/                    # control panel (bubbletea)
-│   ├── service/                # systemd user service: unit + env file, systemctl/journalctl
-│   │                           #   lewat interface Commander (test tidak memanggil systemd)
-│   ├── skills/                 # discovery & pembacaan aman user skills (~/.config/ngodingmcp/skills)
-│   ├── runner/                 # eksekusi command allowlisted (opt-in)
-│   ├── procman/                # background process manager (opt-in)
-│   ├── workspace/              # operasi file tersandbox + atomic write, pindah root saat jalan,
-│   │                           #   blokir file sensitif, edit_file + diff, cek delimiter
-│   ├── fetch/                  # download_file: https + guard IP saat dial (interface Workspace sempit)
-│   ├── gitread/                # git status/diff/log read-only (interface Workspace sempit)
-│   ├── gitwrite/               # git init/add/commit/branch + remote/fetch/pull/push/merge, gh repo & actions (tanpa force/hook; interface Workspace sempit)
-│   ├── mcpserver/              # definisi MCP tools, satu file per domain:
-│   │   ├── server.go           #   Options (tool + identitas), konstruktor, daftar tool, middleware
-│   │   ├── workspace.go        #   interface Workspace: batas antara MCP dan implementasi workspace
-│   │   ├── helpers.go          #   textResult, preset anotasi, helper kecil
-│   │   ├── register.go         #   addTextTool / addUntypedTool: isi hasil dan outputSchema
-│   │   ├── modules.go          #   modul tool inti yang bisa dimatikan (--disable-tools)
-│   │   ├── safe_error.go       #   scrub path host dari error, tahan workspace selama tool call
-│   │   ├── activity.go         #   log aktivitas per tool call
-│   │   ├── scope.go            #   middleware scope/permission
-│   │   ├── session.go          #   resolusi session ID
-│   │   ├── run_compact.go      #   pemadatan output run_command
-│   │   ├── resources.go        #   resource ngodingmcp://agents & ngodingmcp://skills (+ template)
-│   │   ├── tools_file.go       #   read/write/list/info/mkdir/move/delete, project_tree, list_history, undo_file
+│   ├── app/                    # shared HTTP/MCP server wiring & workspace manager
+│   │   └── core.go             #   NewCore: MCP core (workspace + tools) without HTTP/auth/UI
+│   ├── audit/                  # JSONL audit logger (auto-rotation)
+│   ├── auth/                   # token/API key auth + opaque Web UI session store
+│   ├── buildinfo/              # binary version: CalVer + git commit + build time
+│   ├── changehistory/          # unified diff & edit history tracking
+│   ├── config/                 # config.json, workspaces, run policy (outside workspace)
+│   ├── fetch/                  # download_file: HTTPS + dial-time IP guard
+│   ├── gitread/                # read-only git status/diff/log
+│   ├── gitwrite/               # git write/remote/merge & gh repo/actions
+│   ├── logbuf/                 # activity & connection log ring buffer for Web UI
+│   ├── mcpserver/              # MCP tool definitions, one file per domain:
+│   │   ├── server.go           #   Options, constructors, tool registration, middleware
+│   │   ├── workspace.go        #   Workspace interface boundary
+│   │   ├── helpers.go          #   textResult, annotation presets, small helpers
+│   │   ├── register.go         #   addTextTool / addUntypedTool
+│   │   ├── modules.go          #   disableable core modules (--disable-tools)
+│   │   ├── safe_error.go       #   scrub host paths from errors, hold workspace during calls
+│   │   ├── activity.go         #   per-call activity logging
+│   │   ├── scope.go            #   action-aware scope middleware
+│   │   ├── session.go          #   session ID resolution
+│   │   ├── run_compact.go      #   run_command output compaction
+│   │   ├── resources.go        #   ngodingmcp://agents & ngodingmcp://skills resources
+│   │   ├── tools_file.go       #   file & history operations
 │   │   ├── tools_read.go       #   outline, read_symbol, read_files
-│   │   ├── tools_edit.go       #   replace_text, edit_file, apply_patch, insert/delete/replace_lines
+│   │   ├── tools_edit.go       #   replace_text, edit_file, apply_patch, line edits
 │   │   ├── tools_search.go     #   search_text, search_and_replace
-│   │   ├── tools_inspect.go    #   workspace_stats, validate_syntax, count_tokens
-│   │   ├── tools_git.go        #   git read-only + git write
-│   │   ├── tools_git_remote.go #   git remote/fetch/pull/push/merge, git_github_create_repo & actions
-│   │   ├── tools_skills.go     #   list_skills, read_skill, write_skill, delete_skill, import_skill
-│   │   ├── tools_workspace.go  #   list_workspaces, switch_workspace, session_info
+│   │   ├── tools_inspect.go    #   workspace_stats, count_tokens
+│   │   ├── tools_git.go        #   git_status, git_diff, git_log, git_write
+│   │   ├── tools_git_remote.go #   git_remote, github
+│   │   ├── tools_skills.go     #   skill (list/read/write/delete/import)
+│   │   ├── tools_workspace.go  #   list/switch/session_info/register/copy_between_workspaces
 │   │   ├── tools_run.go        #   run_command (opt-in)
-│   │   ├── tools_process.go    #   background process tools (opt-in)
-│   │   ├── tools_sysproc.go    #   port_check, process_find, process_kill_pid (opt-in)
+│   │   ├── tools_process.go    #   process (opt-in)
+│   │   ├── tools_sysproc.go    #   sysproc (opt-in)
 │   │   ├── tools_download.go   #   download_file (opt-in)
-│   │   └── testdata/tools.golden.json  # kontrak semua 61 tool (TestToolContract)
-│   └── webui/                  # REST API (/api/*) + embedded UI
-│       ├── static.go           #   asset bundling (style.css, hljs.bundle.js), ETag, gzip, CSP
-│       ├── auth_handlers.go    #   /login, /logout, session cookie & login throttling
-│       ├── settings.go         #   GET/PUT /api/settings, POST /api/settings/reveal-token
-│       ├── assets_contract_test.go # tes bundle asset, cache-busting, & ikon SVG
-│       └── web/                # index.html, login.html, login.js, theme.js, css/, vendor/,
-│                               #   app.js, changes.js, core.js, dialog.js, editor.js, highlight.js,
-│                               #   icons.js, logs.js, markdown.js, processes.js, sw.js, tabs.js,
-│                               #   tools.js, tree.js, workspaces.js
+│   │   └── testdata/tools.golden.json  # tool contract snapshot (TestToolContract)
+│   ├── oauth/                  # embedded OAuth 2.1 AS+RS for /mcp (RFC 9728/8414/7591)
+│   ├── procman/                # background process manager (opt-in)
+│   ├── runner/                 # allowlisted command runner, tiers, temporary YOLO mode
+│   ├── service/                # systemd user service wrapper (testable Commander)
+│   ├── skills/                 # user skill discovery & safe reads
+│   ├── tui/                    # Bubble Tea terminal control panel
+│   ├── webui/                  # REST API (/api/*), static bundle, embedded HTML/CSS/JS UI
+│   └── workspace/              # sandboxed file ops, atomic writes, sensitive guard, outline
 ├── main_test.go, service_cmd_test.go
-└── internal/*/*_test.go        # app, buildinfo, config, fetch, gitwrite, mcpserver, procman,
-                                #   oauth, runner, service, tui, webui, workspace
+└── internal/*/*_test.go
 ```
 
-Folder `TaskDev/` (catatan pengembangan) dan `dist/` di-gitignore.
+`TaskDev/` (internal notes) and `dist/` are gitignored.
 
 ## Core vs appliance
 
-Konstruksi inti MCP sengaja dipisah dari lapisan *appliance* (HTTP, auth, Web
-UI, TUI, systemd) supaya bisa dipakai ulang:
+MCP core construction is intentionally separated from the *appliance* layer (HTTP, auth, Web UI, TUI, systemd):
 
-* `app.NewCore(Config)` menghasilkan `Core{Workspace, MCPServer, Runner,
-  Processes, Downloader, ToolCount, Logger, Disabled}` tanpa membuka listener
-  dan tanpa mengimpor auth/UI/service. `app.New` lalu menggabungkan `Core`
-  dengan token/OAuth, Web UI, mux HTTP, dan transport Streamable HTTP
-  `Stateless: true`.
-* `mcpserver.NewWithOptions(ws Workspace, version, Options)` menerima
-  **interface**, bukan `*workspace.Workspace` konkret. `fetch`, `gitread`, dan
-  `gitwrite` juga punya interface sempit masing-masing; tipe konkret
-  `workspace.Workspace` memenuhinya.
-* `mcpserver.Options` berisi opsi tool (`Runner`, `Processes`, `Downloader`,
-  `Disabled`, `Logger`), opsi identitas (`Name`, `Title`, `Instructions`,
-  `AgentsURI`), dan `MetaNamespace` untuk prefix `_meta` `run_command`. Semua
-  punya default yang sama seperti sebelumnya (`ngodingmcp`, `NgodingMCP`, teks
-  editor, `ngodingmcp://agents`, `ngodingmcp/*`), jadi perilaku server tidak
-  berubah.
-* `*mcp.Server` yang dikembalikan bersifat transport-agnostic: bisa dijalankan
-  lewat HTTP maupun `mcp.StdioTransport`. `ngodingmcp` sendiri tetap memakai
-  HTTP stateless.
+- `app.NewCore(Config)` returns `Core{Workspace, MCPServer, Runner, Processes, Downloader, ToolCount, Logger, Disabled}` without opening a listener or importing auth/UI/service. `app.New` wraps it with token/OAuth auth, Web UI, HTTP mux, and stateless Streamable HTTP transport.
+- `mcpserver.NewWithOptions(ws Workspace, version, Options)` accepts interfaces rather than concrete `*workspace.Workspace`.
+- `mcpserver.Options` configures tool options (`Runner`, `Processes`, `Downloader`, `Workspaces`, `Disabled`, `Logger`, `Audit`), identity (`Name`, `Title`, `Instructions`, `AgentsURI`), and `MetaNamespace`.
+- The returned `*mcp.Server` is transport-agnostic (works over HTTP or `mcp.StdioTransport`).
 
-## Test
+## Tests & tool contracts
 
 ```sh
-go test ./...        # atau: make test
-make check           # cek yang sama dengan CI: gofmt, go vet, staticcheck, go test -race
+go test ./...        # or: make test
+make check           # matches CI: gofmt, go vet, staticcheck, go test -race
 ```
 
-`make check` menjalankan staticcheck lewat `go run` dengan versi yang dikunci
-(`STATICCHECK_VERSION` di Makefile, sama dengan `.github/workflows/ci.yml`),
-jadi tidak perlu install staticcheck dan `go.mod` tidak berubah. Kalau versinya
-dinaikkan, ubah di kedua tempat.
+`make check` runs `staticcheck` via `go run` with the version pinned in `Makefile` (`STATICCHECK_VERSION`, matching `.github/workflows/ci.yml`).
 
-Build, versi, dan `make clean`: lihat [versioning.md](versioning.md).
-
-Nama, deskripsi, anotasi, dan schema semua tool dikunci oleh `TestToolContract`
-(`internal/mcpserver/testdata/tools.golden.json`, 61 tool dengan semua opt-in
-aktif). Kalau kontrak tool memang sengaja diubah, perbarui snapshot lalu review
-diff-nya:
+Tool names, descriptions, annotations, and schemas are locked by `TestToolContract` (`internal/mcpserver/testdata/tools.golden.json`). When intentionally changing a tool contract, update the snapshot and review the diff:
 
 ```sh
 go test ./internal/mcpserver -run TestToolContract -args -update
 ```
 
-Menambah tool baru: tulis di file `tools_<domain>.go` yang sesuai, daftarkan di
-`server.go`, lalu perbarui snapshot di atas dan jumlah tool di
-[tools.md](tools.md) dan README. Daftarkan lewat `addTextTool` kalau hasilnya
-isi file/listing/log, `addUntypedTool` kalau hasilnya konfirmasi, dan
-`mcp.AddTool` hanya untuk record kecil yang memang butuh `outputSchema` (lihat
-[tools.md](tools.md#isi-hasil-tool)).
-
-Ukuran `tools/list` dijaga `TestToolsListBudget` (`tools_budget_test.go`):
-test gagal kalau daftar tool melewati budget. Rincian per tool dan per field:
+Check `tools/list` size budgets with:
 
 ```sh
 go test ./internal/mcpserver -run 'TestToolsListTokens|TestToolsListBudget' -v

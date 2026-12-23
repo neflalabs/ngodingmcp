@@ -1,82 +1,77 @@
-# Jalan di background (systemd user service)
+# Background Service (systemd user service)
 
-Supaya NgodingMCP tetap jalan tanpa terminal terbuka, jadikan dia systemd user
-service. Tidak perlu `sudo`/root. Kontrolnya lewat Web UI.
+**English** · [Bahasa Indonesia](service.id.md)
+
+Run NgodingMCP as a systemd user service so it stays up without an open terminal. No `sudo`/root required. Manage it from the Web UI or CLI.
 
 ```sh
-go build -o ngodingmcp .     # atau: make build
-./ngodingmcp -d              # alias: --daemon
+go build -o ngodingmcp .     # or: make build
+./ngodingmcp install         # aliases: -d, --daemon
 ```
 
-## Yang dilakukan `-d`
+## What `install` / `-d` does
 
-`-d` melakukan ini lalu keluar:
-
-1. Menulis `~/.config/systemd/user/ngodingmcp.service` dengan
-   `ExecStart="<path absolut binary ini>" serve`,
+1. Writes `~/.config/systemd/user/ngodingmcp.service` with
+   `ExecStart="<absolute path to binary>" serve`,
    `EnvironmentFile=-%h/.config/ngodingmcp/env`, `Restart=on-failure`,
    `WantedBy=default.target`.
-2. Kalau belum ada, membuat `~/.config/ngodingmcp/env` (mode 0600) berisi
-   `NGODINGMCP_TOKEN`. Token-nya diambil dari token yang disimpan TUI, jadi tetap
-   sama. Kalau belum ada token, dibuatkan baru.
-   Env var di file ini divalidasi ketat saat startup: nilai yang gagal di-parse
-   atau tidak positif menggagalkan boot dengan error yang menyebut nama
-   variabelnya (bukan diam-diam memakai default).
-3. Menjalankan `systemctl --user daemon-reload` dan
-   `systemctl --user enable --now ngodingmcp`, menunggu port-nya menjawab, lalu
-   mencetak alamat Web UI dan MCP.
+2. Creates `~/.config/ngodingmcp/env` (mode `0600`) with `NGODINGMCP_TOKEN` if it
+   does not exist yet.
+   Environment variables in this file are strictly validated at startup: invalid
+   or non-positive values fail boot with an error naming the variable.
+3. Runs `systemctl --user daemon-reload` and
+   `systemctl --user enable --now ngodingmcp`, waits for the port to respond, and
+   prints the Web UI and MCP URLs.
 
-Aman dijalankan berulang. Kalau binary dipindah atau di-build di folder lain,
-jalankan `-d` lagi dari lokasi baru: path di unit file diperbarui dan service
-di-restart.
+Safe to re-run. If you move or rebuild the binary elsewhere, run `install` / `-d`
+again from the new location to update the unit path and restart the service.
 
-`-d` menolak jalan kalau port-nya sedang dipakai TUI atau `serve` manual, dan
-kalau binary-nya hasil `go run` (path-nya sementara).
+It refuses to run if the port is already used by `ngodingmcp tui` or a manual
+`ngodingmcp serve`, or if the binary came from `go run`.
 
-## Mengelola service
+## Managing the service
 
-| Perintah | Fungsi |
+| Command | Description |
 |---|---|
-| `ngodingmcp status` | Nyala/tidak, alamat Web UI + MCP, workspace, binary, status linger, plus peringatan (misalnya unit menunjuk ke binary lain) |
-| `ngodingmcp logs` | Log service, ikut baris baru (= `journalctl --user -u ngodingmcp -f`). `-n 200` untuk lebih banyak baris, `--no-follow` untuk cetak lalu keluar |
-| `ngodingmcp restart` | Restart, misalnya setelah rebuild binary atau edit file env |
-| `ngodingmcp stop` | Stop. Service tetap enabled, jadi nyala lagi saat login berikutnya |
+| `ngodingmcp status` | Running state, Web UI + MCP URLs, workspace, binary path, linger status, and warnings |
+| `ngodingmcp logs` | Service logs (`-n 50` default, `--no-follow` to print and exit) |
+| `ngodingmcp restart` | Restart after rebuilding or editing the env file |
+| `ngodingmcp stop` | Stop the service (stays enabled for the next login) |
+| `ngodingmcp uninstall` | Stop, disable, and remove the unit (`--purge`, `--yes`/`-y`, `--dry-run`) |
 
-Mematikan permanen: `systemctl --user disable --now ngodingmcp`.
+## Keep running after logout (linger)
 
-## Jalan tanpa login (linger)
-
-User service biasanya hanya hidup selama kamu login. Supaya tetap jalan setelah
-logout dan ikut nyala saat boot, jalankan sekali:
+User services normally stop when you log out. To keep it running after logout
+and start at boot, run once:
 
 ```sh
 loginctl enable-linger $USER
 ```
 
-`-d` tidak menjalankan ini otomatis; `ngodingmcp status` menunjukkan linger on/off.
+`install` / `-d` does not run this automatically; `ngodingmcp status` reports
+whether linger is on or off.
 
-## Setelan service (file env)
+## Service settings (env file)
 
-Setelan service ada di `~/.config/ngodingmcp/env` (format `KEY=value`, sama
-dengan env var CLI di [configuration.md](configuration.md)), misalnya
-`NGODINGMCP_ADDR=0.0.0.0:8080`, `NGODINGMCP_ALLOW_RUN=true`, atau
-`NGODINGMCP_PUBLIC_URL=https://mcp.example.com` untuk OAuth. Setelah diedit,
-jalankan `ngodingmcp restart`.
+Settings live in `~/.config/ngodingmcp/env` (`KEY=value`, matching the CLI env
+vars in [configuration.md](configuration.md)), for example
+`NGODINGMCP_ADDR=0.0.0.0:8080`, `NGODINGMCP_ALLOW_RUN=true`, or
+`NGODINGMCP_PUBLIC_URL=https://mcp.example.com` for OAuth. After editing, run
+`ngodingmcp restart`.
 
-Jangan isi `NGODINGMCP_ROOT` di sana: workspace yang dipilih di Web UI disimpan di
-`config.json` dan dipakai lagi setelah restart (termasuk setelan
-per-workspace-nya); `NGODINGMCP_ROOT` akan menimpanya di setiap restart.
+Avoid setting `NGODINGMCP_ROOT` there: the workspace chosen in the Web UI is
+saved in `config.json` and restored on restart; `NGODINGMCP_ROOT` overrides it
+every time.
 
-## Bentrok port
+## Port conflicts
 
-Kalau service sedang jalan lalu kamu buka TUI biasa (`./ngodingmcp`) dan menekan
-start di alamat yang sama, TUI menampilkan pesan "the background service is
-already running on …" beserta alamat Web UI-nya. Pakai service itu, atau
-`ngodingmcp stop` dulu. Kalau port-nya dipakai program lain, pesannya berbeda.
-Sebaliknya, `-d` menolak jalan kalau port-nya sedang dipakai TUI atau `serve` manual.
+If the service is running and you launch `ngodingmcp tui` on the same address,
+the TUI reports that the background service already owns the port. Use the
+service or run `ngodingmcp stop` first. Conversely, `install` / `-d` refuses to
+start if `tui` or a manual `serve` is already listening on that port.
 
 ## `serve`
 
-`ngodingmcp serve` adalah mode headless yang dijalankan systemd: tanpa TUI, jalan
-di foreground, log ke stdout/stderr (masuk journald). Biasanya tidak perlu diketik
-sendiri. Kalau port-nya sudah dipakai, `serve` mencetak pesan yang jelas.
+`ngodingmcp serve` is the headless foreground mode used by systemd: no TUI,
+logs go to stdout/stderr (captured by journald). If the port is already taken,
+`serve` prints a clear error message.
