@@ -470,20 +470,30 @@
       "openWorldHint": true,
       "readOnlyHint": false
     },
-    "description": "GitHub operations via gh. action: create_repo, runs, run_view or run_rerun.",
+    "description": "GitHub operations via gh. action: create_repo, repo_view, repo_edit, runs, run_view or run_rerun.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
         "action": {
-          "description": "create_repo, runs, run_view or run_rerun",
+          "description": "create_repo, repo_view, repo_edit, runs, run_view or run_rerun",
           "type": "string"
+        },
+        "add_topics": {
+          "description": "topics to add (repo_edit)",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
         },
         "branch": {
           "description": "branch filter (runs/run_view)",
           "type": "string"
         },
         "description": {
-          "description": "one-line description (create_repo)",
+          "description": "one-line description (create_repo/repo_edit)",
           "type": "string"
         },
         "failed_logs": {
@@ -493,6 +503,10 @@
         "failed_only": {
           "description": "only failed jobs (run_rerun)",
           "type": "boolean"
+        },
+        "homepage": {
+          "description": "homepage URL (repo_edit)",
+          "type": "string"
         },
         "limit": {
           "description": "max runs, default 10, max 50 (runs)",
@@ -509,6 +523,16 @@
         "remote": {
           "description": "remote name (create_repo, default origin)",
           "type": "string"
+        },
+        "remove_topics": {
+          "description": "topics to remove (repo_edit)",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "null",
+            "array"
+          ]
         },
         "run_id": {
           "description": "run ID; 0=latest (run_view/run_rerun)",

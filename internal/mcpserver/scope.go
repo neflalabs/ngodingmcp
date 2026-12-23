@@ -66,9 +66,9 @@ func toolScopeForCall(toolName string, args json.RawMessage) auth.Scope {
 		}
 	case "github":
 		switch parseToolAction(args) {
-		case "runs", "run_view":
+		case "runs", "run_view", "repo_view":
 			return auth.ScopeRead
-		case "create_repo", "run_rerun":
+		case "create_repo", "run_rerun", "repo_edit":
 			return auth.ScopeWrite
 		default:
 			return auth.ScopeAdmin

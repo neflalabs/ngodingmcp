@@ -2,7 +2,7 @@ package mcpserver
 
 // Consolidated git remote & GitHub tools (gated by ModuleGitRemote):
 // - git_remote (actions: list, add, set_url, remove, fetch, pull, push, merge)
-// - github (actions: create_repo, runs, run_view, run_rerun)
+// - github (actions: create_repo, repo_view, repo_edit, runs, run_view, run_rerun)
 //
 // push never forces and never pushes tags or deletes remote branches, pull
 // only fast-forwards, merge aborts itself on conflict, and network commands
@@ -39,20 +39,23 @@ type gitRemoteOut struct {
 }
 
 type gitHubArgs struct {
-	Action      string `json:"action" jsonschema:"create_repo, runs, run_view or run_rerun"`
-	Name        string `json:"name,omitempty" jsonschema:"repository name (create_repo)"`
-	Owner       string `json:"owner,omitempty" jsonschema:"org; defaults to gh account (create_repo)"`
-	Visibility  string `json:"visibility,omitempty" jsonschema:"private (default), public or internal (create_repo)"`
-	Description string `json:"description,omitempty" jsonschema:"one-line description (create_repo)"`
-	Remote      string `json:"remote,omitempty" jsonschema:"remote name (create_repo, default origin)"`
-	SkipRemote  bool   `json:"skip_remote,omitempty" jsonschema:"create only; no remote (create_repo)"`
-	Workflow    string `json:"workflow,omitempty" jsonschema:"workflow name, e.g. ci.yml (runs/run_view)"`
-	Branch      string `json:"branch,omitempty" jsonschema:"branch filter (runs/run_view)"`
-	Status      string `json:"status,omitempty" jsonschema:"status or conclusion (runs)"`
-	Limit       int    `json:"limit,omitempty" jsonschema:"max runs, default 10, max 50 (runs)"`
-	RunID       int64  `json:"run_id,omitempty" jsonschema:"run ID; 0=latest (run_view/run_rerun)"`
-	FailedLogs  bool   `json:"failed_logs,omitempty" jsonschema:"include failed step logs (run_view)"`
-	FailedOnly  bool   `json:"failed_only,omitempty" jsonschema:"only failed jobs (run_rerun)"`
+	Action       string   `json:"action" jsonschema:"create_repo, repo_view, repo_edit, runs, run_view or run_rerun"`
+	Name         string   `json:"name,omitempty" jsonschema:"repository name (create_repo)"`
+	Owner        string   `json:"owner,omitempty" jsonschema:"org; defaults to gh account (create_repo)"`
+	Visibility   string   `json:"visibility,omitempty" jsonschema:"private (default), public or internal (create_repo)"`
+	Description  string   `json:"description,omitempty" jsonschema:"one-line description (create_repo/repo_edit)"`
+	Homepage     string   `json:"homepage,omitempty" jsonschema:"homepage URL (repo_edit)"`
+	AddTopics    []string `json:"add_topics,omitempty" jsonschema:"topics to add (repo_edit)"`
+	RemoveTopics []string `json:"remove_topics,omitempty" jsonschema:"topics to remove (repo_edit)"`
+	Remote       string   `json:"remote,omitempty" jsonschema:"remote name (create_repo, default origin)"`
+	SkipRemote   bool     `json:"skip_remote,omitempty" jsonschema:"create only; no remote (create_repo)"`
+	Workflow     string   `json:"workflow,omitempty" jsonschema:"workflow name, e.g. ci.yml (runs/run_view)"`
+	Branch       string   `json:"branch,omitempty" jsonschema:"branch filter (runs/run_view)"`
+	Status       string   `json:"status,omitempty" jsonschema:"status or conclusion (runs)"`
+	Limit        int      `json:"limit,omitempty" jsonschema:"max runs, default 10, max 50 (runs)"`
+	RunID        int64    `json:"run_id,omitempty" jsonschema:"run ID; 0=latest (run_view/run_rerun)"`
+	FailedLogs   bool     `json:"failed_logs,omitempty" jsonschema:"include failed step logs (run_view)"`
+	FailedOnly   bool     `json:"failed_only,omitempty" jsonschema:"only failed jobs (run_rerun)"`
 }
 
 type gitHubRunRerunOut struct {
@@ -193,7 +196,7 @@ func addGitRemoteTool(s *mcp.Server, g *gitwrite.Git) {
 func addGitHubTool(s *mcp.Server, g *gitwrite.Git) {
 	addUntypedTool(s, &mcp.Tool{
 		Name:        "github",
-		Description: "GitHub operations via gh. action: create_repo, runs, run_view or run_rerun.",
+		Description: "GitHub operations via gh. action: create_repo, repo_view, repo_edit, runs, run_view or run_rerun.",
 		Annotations: network(additive()),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitHubArgs) (*mcp.CallToolResult, any, error) {
 		active := sessionGitWrite(ctx, g)
@@ -210,6 +213,30 @@ func addGitHubTool(s *mcp.Server, g *gitwrite.Git) {
 			}
 			text := fmt.Sprintf("created %s repository %s\n%s", res.Visibility, res.URL, res.Note)
 			return textResult(text), res, nil
+		case "repo_view":
+			res, err := active.ViewGitHubRepo(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
+			return textResult(formatGitHubRepoInfo(res)), res, nil
+		case "repo_edit":
+			opts := gitwrite.GitHubRepoEditOptions{
+				AddTopics:    in.AddTopics,
+				RemoveTopics: in.RemoveTopics,
+			}
+			if in.Description != "" {
+				desc := in.Description
+				opts.Description = &desc
+			}
+			if in.Homepage != "" {
+				hp := in.Homepage
+				opts.Homepage = &hp
+			}
+			res, err := active.EditGitHubRepo(ctx, opts)
+			if err != nil {
+				return nil, nil, err
+			}
+			return textResult("updated:\n" + formatGitHubRepoInfo(res)), res, nil
 		case "runs":
 			res, err := active.ListGitHubRuns(ctx, gitwrite.GitHubRunsOptions{
 				Workflow: in.Workflow, Branch: in.Branch, Status: in.Status, Limit: in.Limit,
@@ -274,9 +301,27 @@ func addGitHubTool(s *mcp.Server, g *gitwrite.Git) {
 			}
 			return textResult(msg), gitHubRunRerunOut{Message: msg}, nil
 		default:
-			return nil, nil, fmt.Errorf("unknown action %q; use create_repo, runs, run_view or run_rerun", in.Action)
+			return nil, nil, fmt.Errorf("unknown action %q; use create_repo, repo_view, repo_edit, runs, run_view or run_rerun", in.Action)
 		}
 	})
+}
+
+func formatGitHubRepoInfo(r gitwrite.GitHubRepoInfo) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s (%s)\n", r.NameWithOwner, r.Visibility)
+	fmt.Fprintf(&b, "URL: %s\n", r.URL)
+	if r.Description != "" {
+		fmt.Fprintf(&b, "Description: %s\n", r.Description)
+	} else {
+		b.WriteString("Description: (none)\n")
+	}
+	if r.HomepageURL != "" {
+		fmt.Fprintf(&b, "Homepage: %s\n", r.HomepageURL)
+	}
+	if len(r.Topics) > 0 {
+		fmt.Fprintf(&b, "Topics: %s\n", strings.Join(r.Topics, ", "))
+	}
+	return strings.TrimRight(b.String(), "\n")
 }
 
 func remoteMessage(msg string, err error) (*mcp.CallToolResult, gitRemoteOut, error) {
