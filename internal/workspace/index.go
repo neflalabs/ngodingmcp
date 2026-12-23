@@ -26,6 +26,9 @@ type workspaceIndex struct {
 	mu    sync.Mutex
 	cache map[string]cachedFile
 	snap  *indexSnapshot
+	// neg remembers files rejected by readForBulk (binary, unreadable) by
+	// size and mtime so they are not re-read on every rescan.
+	neg map[string]cachedFile
 }
 
 type indexSnapshot struct {
@@ -37,6 +40,7 @@ func (w *Workspace) clearIndex() {
 	w.idx.mu.Lock()
 	w.idx.cache = nil
 	w.idx.snap = nil
+	w.idx.neg = nil
 	w.idx.mu.Unlock()
 }
 
@@ -131,6 +135,9 @@ func (w *Workspace) getIndex() (*indexSnapshot, error) {
 			}
 			continue
 		}
+		if n, ok := w.idx.neg[rf.path]; ok && n.size == fi.Size() && n.modTime.Equal(fi.ModTime()) {
+			continue
+		}
 		toLoad = append(toLoad, rf.path)
 		toLoadSlots = append(toLoadSlots, i)
 	}
@@ -159,6 +166,14 @@ func (w *Workspace) getIndex() (*indexSnapshot, error) {
 			}
 		})
 		for j, r := range mapped {
+			if !r.ok {
+				if fi, err := os.Stat(toLoad[j]); err == nil {
+					if w.idx.neg == nil {
+						w.idx.neg = map[string]cachedFile{}
+					}
+					w.idx.neg[toLoad[j]] = cachedFile{size: fi.Size(), modTime: fi.ModTime()}
+				}
+			}
 			if r.ok {
 				cf := r.cf
 				slots[toLoadSlots[j]] = cf
