@@ -86,8 +86,12 @@ export function bindUIDialog() {
       $("uiDialogOk").click();
     }
   });
-  // Escape, backdrop click, atau close() dari kode lain membatalkan dialog.
+  // Escape atau close() dari kode lain membatalkan dialog.
   dlg.addEventListener("close", () => {
     if (pending) finish(cancelValue(pending.kind));
+  });
+  // Klik langsung pada backdrop <dialog> membatalkan dialog.
+  dlg.addEventListener("click", (ev) => {
+    if (ev.target === dlg && pending) finish(cancelValue(pending.kind));
   });
 }

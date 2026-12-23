@@ -142,12 +142,18 @@ function formatRelTime(iso) {
   return `${Math.floor(hr / 24)}d ago`;
 }
 
+function isRelocateOp(op) {
+  return op === "rename" || op === "move" || op === "copy";
+}
+
 function opGlyph(op) {
   switch (op) {
     case "create": return "＋";
     case "edit": return "✎";
     case "delete": return "🗑";
     case "rename": return "→";
+    case "move": return "↪";
+    case "copy": return "⎘";
     case "mkdir": return "📁";
     default: return "•";
   }
@@ -172,14 +178,15 @@ function renderTimeline() {
     btn.className = `change-item change-item-${opType}` + (chg.id === selectedId ? " is-selected" : "");
     btn.dataset.id = chg.id;
 
-    const fullPath = opType === "rename" && chg.oldPath ? `${chg.oldPath} → ${chg.path}` : chg.path;
+    const hasPair = isRelocateOp(opType) && chg.oldPath;
+    const fullPath = hasPair ? `${chg.oldPath} → ${chg.path}` : chg.path;
     const { dir, name } = splitFilePath(chg.path);
 
     const fileRow = document.createElement("div");
     fileRow.className = "change-file-row";
     const fileName = document.createElement("span");
     fileName.className = "change-filename";
-    fileName.textContent = opType === "rename" && chg.oldPath ? fullPath : (name || chg.path);
+    fileName.textContent = hasPair ? fullPath : (name || chg.path);
     fileName.title = fullPath;
     fileRow.appendChild(fileName);
 
@@ -190,7 +197,7 @@ function renderTimeline() {
 
     btn.appendChild(fileRow);
 
-    if (dir && !(opType === "rename" && chg.oldPath)) {
+    if (dir && !hasPair) {
       const dirEl = document.createElement("div");
       dirEl.className = "change-dir";
       dirEl.textContent = dir;
@@ -268,7 +275,7 @@ function renderDiffView(detail) {
     return;
   }
 
-  titleEl.textContent = detail.op === "rename" && detail.oldPath
+  titleEl.textContent = isRelocateOp(detail.op) && detail.oldPath
     ? `${detail.oldPath} → ${detail.path}`
     : detail.path;
   titleEl.title = titleEl.textContent;
@@ -305,7 +312,11 @@ function renderDiffView(detail) {
   if (!detail.diff) {
     const msg = detail.op === "rename"
       ? `Renamed from ${detail.oldPath || "?"} to ${detail.path}.`
-      : detail.op === "mkdir"
+      : detail.op === "move"
+        ? `Moved from ${detail.oldPath || "?"} to ${detail.path}.`
+        : detail.op === "copy"
+          ? `Copied from ${detail.oldPath || "?"} to ${detail.path}.`
+          : detail.op === "mkdir"
         ? `Created directory ${detail.path}.`
         : detail.binary
           ? "Binary file changed — text diff is not available."
@@ -424,8 +435,10 @@ export function notifyWorkspaceChangeEvent(ev) {
     recentFileBadges.set(ev.path, "M");
   } else if (ev.op === "delete") {
     recentFileBadges.delete(ev.path);
-  } else if (ev.op === "rename" && (ev.from || ev.oldPath)) {
+  } else if ((ev.op === "rename" || ev.op === "move") && (ev.from || ev.oldPath)) {
     recentFileBadges.delete(ev.from || ev.oldPath);
+    recentFileBadges.set(ev.path, "M");
+  } else if (ev.op === "copy") {
     recentFileBadges.set(ev.path, "M");
   }
 

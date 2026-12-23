@@ -52,7 +52,6 @@ import {
   jumpToLine,
   openFile,
   saveFile,
-  checkSyntax,
   updateCursor,
   bindEditorListeners,
 } from "./editor.js";
@@ -168,10 +167,10 @@ function handleWorkspaceEvent(ev) {
     return;
   }
 
-  if (ev.op === "rename" && ev.from) {
+  if ((ev.op === "rename" || ev.op === "move") && ev.from) {
     remapExpandedDirs(ev.from, ev.path);
     remapTabPaths(ev.from, ev.path);
-    if (state.currentPath === ev.path) setStatus("renamed externally to " + ev.path);
+    if (state.currentPath === ev.path) setStatus((ev.op === "move" ? "moved" : "renamed") + " externally to " + ev.path);
     notifyWorkspaceChangeEvent(ev);
     scheduleTreeRefresh();
     return;
@@ -784,7 +783,6 @@ $("btnCancelSettings").addEventListener("click", () => $("settingsModal").close(
 $("btnSaveSettings").addEventListener("click", saveSettings);
 
 $("btnSave").addEventListener("click", saveFile);
-$("btnCheckSyntax").addEventListener("click", checkSyntax);
 $("btnNewFile").addEventListener("click", newFile);
 $("btnNewFolder").addEventListener("click", newFolder);
 $("btnRename").addEventListener("click", renameCurrent);

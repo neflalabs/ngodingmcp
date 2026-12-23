@@ -1,11 +1,10 @@
 // editor.js — Core code editor operations: line numbers, token estimate,
-// open/save/syntax check, cursor tracking, indentation, and key bindings.
+// open/save, cursor tracking, indentation, and key bindings.
 
 import {
   $,
   editor,
   lineNumbers,
-  syntaxBanner,
   debounce,
   state,
   api,
@@ -216,49 +215,6 @@ export async function saveFile() {
     }
     ctx.renderTabs();
     setStatus(`saved ${data.bytes} bytes at ${new Date().toLocaleTimeString()}`);
-    // Auto-check syntax on save
-    checkSyntax();
-  } catch (err) {
-    setStatus(err.message, true);
-  }
-}
-
-export async function checkSyntax() {
-  if (!state.currentPath) return;
-  try {
-    const res = await api("/validate?path=" + encodeURIComponent(state.currentPath));
-    syntaxBanner.classList.remove("hidden");
-    if (res.check === "none") {
-      syntaxBanner.className = "syntax-banner info";
-      const label = res.language && res.language !== "unknown" ? res.language : "this file type";
-      syntaxBanner.textContent = `No syntax checker for ${label}`;
-      setTimeout(() => {
-        if (syntaxBanner.classList.contains("info")) {
-          syntaxBanner.classList.add("hidden");
-        }
-      }, 4000);
-    } else if (res.valid) {
-      syntaxBanner.className = "syntax-banner success";
-      syntaxBanner.textContent =
-        res.check === "delimiters"
-          ? `✓ Delimiters OK (${res.language})`
-          : `✓ Syntax OK (${res.language})`;
-      setTimeout(() => {
-        if (syntaxBanner.classList.contains("success")) {
-          syntaxBanner.classList.add("hidden");
-        }
-      }, 4000);
-    } else {
-      syntaxBanner.className = "syntax-banner";
-      let msg =
-        res.check === "delimiters"
-          ? `Delimiter Errors (${res.language}):\n`
-          : `Syntax Errors (${res.language}):\n`;
-      for (const e of res.errors || []) {
-        msg += `• Line ${e.line}, Col ${e.col}: ${e.message}\n`;
-      }
-      syntaxBanner.textContent = msg.trim();
-    }
   } catch (err) {
     setStatus(err.message, true);
   }

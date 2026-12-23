@@ -90,6 +90,13 @@
           !res.ok ||
           (finalUrl && finalUrl.pathname === "/login" && finalUrl.searchParams.get("error") === "1");
 
+        const resetSubmit = () => {
+          submitting = false;
+          submit.disabled = false;
+          submit.classList.remove("busy");
+          submit.textContent = "Sign in";
+        };
+
         if (isLoginError) {
           setLoginVisualState("error");
           if (errorEl) {
@@ -101,10 +108,7 @@
             void errorEl.offsetWidth;
             errorEl.classList.add("visible");
           }
-          submit.disabled = false;
-          submit.classList.remove("busy");
-          submit.textContent = "Sign in";
-          submitting = false;
+          resetSubmit();
           if (token) {
             token.focus();
             token.select();
@@ -119,10 +123,7 @@
         });
       } catch (_) {
         // Fallback ke submit normal jika fetch gagal.
-        submitting = false;
-        submit.disabled = false;
-        submit.classList.remove("busy");
-        submit.textContent = "Sign in";
+        resetSubmit();
         form.submit();
       }
     });
@@ -651,6 +652,7 @@
       mouse.active = true;
     });
     let syncRaf = 0;
+    let settleTimer = 0;
     function scheduleTraceSync() {
       if (syncRaf) return;
       syncRaf = requestAnimationFrame(() => {
@@ -658,6 +660,12 @@
         buildTraces();
         render(0);
       });
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        settleTimer = 0;
+        buildTraces();
+        render(0);
+      }, 260);
     }
     window.addEventListener("scroll", scheduleTraceSync, { passive: true });
     if (window.visualViewport) {
@@ -679,6 +687,7 @@
     if (typeof MutationObserver !== "undefined") {
       new MutationObserver(() => {
         palette = readPalette();
+        scheduleTraceSync();
         if (reducedMotion) render(0);
       }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     }
@@ -706,19 +715,44 @@
             bl: { x: [12, 26], y: [64, 84] },
             br: { x: [74, 88], y: [64, 84] },
           };
+      const cardRect = form ? form.getBoundingClientRect() : null;
+      const vw = window.innerWidth || 1;
+      const vh = window.innerHeight || 1;
       nodes.forEach((node, idx) => {
         const corner = corners[idx % corners.length];
         node.setAttribute("data-corner", corner);
         const b = bounds[corner];
-        const lx = b.x[0] + Math.random() * (b.x[1] - b.x[0]);
-        const ty = b.y[0] + Math.random() * (b.y[1] - b.y[0]);
-        node.style.left = lx.toFixed(1) + "%";
-        node.style.top = ty.toFixed(1) + "%";
+        let lx = b.x[0] + Math.random() * (b.x[1] - b.x[0]);
+        let ty = b.y[0] + Math.random() * (b.y[1] - b.y[0]);
+        if (cardRect && cardRect.width > 0 && cardRect.height > 0) {
+          const pad = isMobile ? 64 : 84;
+          const px = (lx / 100) * vw;
+          const py = (ty / 100) * vh;
+          const overlapsCard =
+            px > cardRect.left - pad &&
+            px < cardRect.right + pad &&
+            py > cardRect.top - pad &&
+            py < cardRect.bottom + pad;
+          if (overlapsCard) {
+            ty = corner.startsWith("t") ? 12 : 88;
+          }
+        }
+        node.style.left = Math.min(90, Math.max(10, lx)).toFixed(1) + "%";
+        node.style.top = Math.min(92, Math.max(8, ty)).toFixed(1) + "%";
       });
     }
 
     randomizeProviderNodes();
     resize();
     startLoop();
+    let lastMobile = window.matchMedia && window.matchMedia("(max-width: 720px)").matches;
+    window.addEventListener("resize", () => {
+      const nowMobile = window.matchMedia && window.matchMedia("(max-width: 720px)").matches;
+      if (nowMobile !== lastMobile) {
+        lastMobile = nowMobile;
+        randomizeProviderNodes();
+        scheduleTraceSync();
+      }
+    }, { passive: true });
   }
 })();

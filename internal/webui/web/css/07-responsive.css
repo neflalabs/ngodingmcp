@@ -9,6 +9,8 @@
     padding: 0 max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
     overflow-x: auto;
     scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent 100%);
   }
   .topbar::-webkit-scrollbar { display: none; }
   .topbar > * { flex-shrink: 0; }
@@ -87,8 +89,11 @@ height: calc(100dvh - 46px);
 .toolbar button { min-height: 36px; font-size: 12px; }
 .search input { min-height: 36px; font-size: 16px; }
 .node { padding: 7px 8px 7px 12px; font-size: 13px; }
-.node-actions { display: flex; }
-.node-actions button { padding: 4px 7px; font-size: 11px; }
+.node-actions { display: none; }
+.node.active .node-actions,
+.node:focus-within .node-actions { display: flex; }
+.node-actions button { padding: 4px 7px; font-size: 11px; min-height: 28px; }
+.tab-close { width: 26px; height: 26px; }
 
 .editor-pane {
   height: 100%;
@@ -209,9 +214,17 @@ height: calc(100dvh - 46px);
 
 /* Very small screens: shed the last few pixels of chrome. */
 @media (max-width: 480px) {
+  .topbar {
+    gap: 4px;
+    padding: 0 max(6px, env(safe-area-inset-right)) 0 max(6px, env(safe-area-inset-left));
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .top-actions { gap: 2px; }
+  .top-actions form { padding-left: 4px; }
   .badge { display: none; }
-  .top-actions button { min-height: 32px; padding: 5px 6px; }
-  .ws-switch { max-width: 30vw; }
+  .top-actions button { min-height: 32px; padding: 5px 5px; }
+  .ws-switch { max-width: 26vw; }
   .stats-grid { grid-template-columns: 1fr 1fr; }
   .consent-actions { flex-direction: column; }
   .consent-actions button { padding: 12px; }

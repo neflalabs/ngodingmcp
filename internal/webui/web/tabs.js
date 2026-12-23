@@ -4,7 +4,6 @@ import {
   $,
   editor,
   lineNumbers,
-  syntaxBanner,
   externalBanner,
   state,
   onState,
@@ -150,7 +149,6 @@ export function updateUI() {
   $("btnSave").disabled = !hasFile || isImg || !state.dirty;
   $("btnRename").disabled = !hasFile;
   $("btnDelete").disabled = !hasFile;
-  $("btnCheckSyntax").disabled = !hasFile || isImg;
   if (!syncImageView()) {
     syncMarkdownView();
   }
@@ -216,8 +214,6 @@ export function applyTabToEditor(tab, lineNum = null) {
     tab.preview = false;
   }
   const savedPreviewScroll = tab.previewScrollTop || 0;
-  syntaxBanner.classList.add("hidden");
-  syntaxBanner.textContent = "";
   ctx.setActiveNode(tab.path);
   updateUI();
   const previewEl = $("mdPreview");
@@ -248,8 +244,6 @@ export function resetEditorView(statusMsg) {
   editor.value = "";
   const codeEl = $("editorHighlightCode");
   if (codeEl) updateHighlight(editor, codeEl, null);
-  syntaxBanner.classList.add("hidden");
-  syntaxBanner.textContent = "";
   state.currentPath = null;
   state.dirty = false;
   updateUI();

@@ -155,6 +155,8 @@ function isBlockStart(lines, i) {
   if (isHorizontalRule(line)) return true;
   if (/^\s*[-*+]\s+/.test(line)) return true;
   if (/^\s*\d+\.\s+/.test(line)) return true;
+  if (/^\s*<div(?:\s+align=["']?(left|center|right)["']?)?\s*>\s*$/i.test(line)) return true;
+  if (/^\s*<\/div>\s*$/i.test(line)) return true;
   if (i + 1 < lines.length && line.includes("|") && parseTableAlignments(lines[i + 1])) return true;
   return false;
 }
@@ -172,6 +174,37 @@ export function renderMarkdown(source) {
 
     // Blank line
     if (!line.trim()) {
+      i++;
+      continue;
+    }
+
+    // Safe <div align="..."> block wrapper (recursively renders inner Markdown)
+    const divOpenMatch = line.match(/^\s*<div(?:\s+align=["']?(left|center|right)["']?)?\s*>\s*$/i);
+    if (divOpenMatch) {
+      const align = (divOpenMatch[1] || "").toLowerCase();
+      const innerLines = [];
+      let depth = 1;
+      i++;
+      while (i < lines.length) {
+        if (/^\s*<div(?:\s+align=["']?(left|center|right)["']?)?\s*>\s*$/i.test(lines[i])) {
+          depth++;
+        } else if (/^\s*<\/div>\s*$/i.test(lines[i])) {
+          depth--;
+          if (depth === 0) {
+            i++;
+            break;
+          }
+        }
+        innerLines.push(lines[i]);
+        i++;
+      }
+      const cls = align ? ` class="md-align-${align}"` : "";
+      out.push(`<div${cls}>${renderMarkdown(innerLines.join("\n"))}</div>`);
+      continue;
+    }
+
+    // Stray closing </div>
+    if (/^\s*<\/div>\s*$/i.test(line)) {
       i++;
       continue;
     }
@@ -302,7 +335,9 @@ export function renderMarkdown(source) {
       i++;
     }
     if (paraLines.length) {
-      out.push(`<p>${paraLines.map(renderInline).join("<br>")}</p>`);
+      const imgLineRe = /^(?:!\[[^\]]*\]\([^)\s]+(?:\s+"[^"]*")?\)|\[!\[[^\]]*\]\([^)\s]+(?:\s+"[^"]*")?\)\]\([^)\s]+(?:\s+"[^"]*")?\))$/;
+      const allImages = paraLines.length > 1 && paraLines.every((l) => imgLineRe.test(l));
+      out.push(`<p>${paraLines.map(renderInline).join(allImages ? " " : "<br>")}</p>`);
     }
   }
 

@@ -45,9 +45,9 @@
   <div id="sidebarBackdrop" class="sidebar-backdrop" aria-hidden="true"></div>
   <aside class="sidebar" id="sidebar">
     <div class="toolbar">
-      <button id="btnNewFile" title="New file"><svg class="icon" aria-hidden="true"><use href="#i-filePlus"/></svg><span class="btn-label">file</span></button>
-      <button id="btnNewFolder" title="New folder"><svg class="icon" aria-hidden="true"><use href="#i-folderPlus"/></svg><span class="btn-label">dir</span></button>
-      <button id="btnUpload" title="Upload files"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg><span class="btn-label">upload</span></button>
+      <button id="btnNewFile" title="New file"><svg class="icon" aria-hidden="true"><use href="#i-filePlus"/></svg><span class="btn-label">File</span></button>
+      <button id="btnNewFolder" title="New folder"><svg class="icon" aria-hidden="true"><use href="#i-folderPlus"/></svg><span class="btn-label">Dir</span></button>
+      <button id="btnUpload" title="Upload files"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg><span class="btn-label">Upload</span></button>
       <button id="btnSearchReplaceModal" title="Global Search & Replace"><svg class="icon" aria-hidden="true"><use href="#i-zap"/></svg><span class="btn-label">Replace</span></button>
     </div>
     <div class="search">
@@ -62,7 +62,7 @@
         <span class="proc-actions">
           <button id="btnRefreshProc" class="ghost icon-only" title="Refresh processes"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
           <button id="btnClearExitedProc" class="ghost icon-only" title="Clear exited processes" aria-label="Clear exited processes"><svg class="icon" aria-hidden="true"><use href="#i-broom"/></svg></button>
-          <button id="btnStopAllProc" class="ghost danger" title="Stop all processes"><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg><span class="btn-label">all</span></button>
+          <button id="btnStopAllProc" class="ghost danger" title="Stop all processes"><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg><span class="btn-label">All</span></button>
         </span>
       </div>
       <ul id="procList" class="proc-list"></ul>
@@ -80,10 +80,9 @@
           <button id="btnMdEdit" type="button" title="Edit Markdown"><svg class="icon" aria-hidden="true"><use href="#i-pencil"/></svg>Edit</button>
           <button id="btnMdPreview" type="button" class="active" title="Preview Markdown"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg>Preview</button>
         </div>
-        <button id="btnCheckSyntax" disabled title="Check syntax"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="btn-label">check syntax</span></button>
-        <button id="btnRename" disabled title="Rename file"><svg class="icon" aria-hidden="true"><use href="#i-pencil"/></svg><span class="btn-label">rename</span></button>
-        <button id="btnDelete" disabled class="danger" title="Delete file"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg><span class="btn-label">delete</span></button>
-        <button id="btnSave" class="primary" disabled title="Save (Ctrl+S)"><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg>save<span class="btn-hint"> (Ctrl+S)</span></button>
+        <button id="btnRename" disabled title="Rename file"><svg class="icon" aria-hidden="true"><use href="#i-pencil"/></svg><span class="btn-label">Rename</span></button>
+        <button id="btnDelete" disabled class="danger" title="Delete file"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg><span class="btn-label">Delete</span></button>
+        <button id="btnSave" class="primary" disabled title="Save (Ctrl+S)"><svg class="icon" aria-hidden="true"><use href="#i-save"/></svg>Save<span class="btn-hint"> (Ctrl+S)</span></button>
       </div>
     </div>
     <div id="externalChangeBanner" class="external-banner hidden" role="alert">
@@ -105,7 +104,6 @@
         <div id="imagePreviewMeta" class="image-preview-meta"></div>
       </div>
     </div>
-    <div id="syntaxBanner" class="syntax-banner hidden"></div>
     <footer class="statusbar">
       <span id="liveDot" class="live-dot" title="Connecting live sync…"></span>
       <span id="status">ready</span>
@@ -118,37 +116,37 @@
 </main>
 
 <!-- Stats Modal -->
-<dialog id="statsModal" class="modal stats-modal">
+<dialog id="statsModal" class="modal stats-modal" aria-labelledby="statsModalTitle">
   <div class="modal-content">
     <div class="modal-header">
       <div class="ws-header-title">
-        <h3>Workspace Statistics</h3>
+        <h3 id="statsModalTitle">Workspace Statistics</h3>
         <span id="statsWsName" class="ws-count"></span>
       </div>
-      <button class="ghost close-modal" id="btnCloseStats"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      <button class="ghost close-modal" id="btnCloseStats" type="button" aria-label="Close workspace statistics"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="modal-body" id="statsBody">Loading stats…</div>
   </div>
 </dialog>
 
 <!-- Search and Replace Modal -->
-<dialog id="searchReplaceModal" class="modal">
+<dialog id="searchReplaceModal" class="modal" aria-labelledby="srModalTitle">
   <div class="modal-content">
     <div class="modal-header">
-      <h3>Global Search & Replace</h3>
-      <button class="ghost close-modal" id="btnCloseSearchReplace"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      <h3 id="srModalTitle">Global Search & Replace</h3>
+      <button class="ghost close-modal" id="btnCloseSearchReplace" type="button" aria-label="Close search and replace"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="modal-body">
       <div class="form-group">
-        <label>Regex Pattern:</label>
+        <label for="srPattern">Regex Pattern:</label>
         <input id="srPattern" placeholder="e.g. func ([A-Z]\w+)">
       </div>
       <div class="form-group">
-        <label>Replacement (supports $1, $2):</label>
+        <label for="srReplacement">Replacement (supports $1, $2):</label>
         <input id="srReplacement" placeholder="e.g. func Exported$1">
       </div>
       <div class="form-group">
-        <label>Glob Filter (optional):</label>
+        <label for="srGlob">Glob Filter (optional):</label>
         <input id="srGlob" placeholder="e.g. *.go or internal/**/*.go">
       </div>
       <div class="modal-actions">
@@ -161,28 +159,28 @@
 </dialog>
 
 <!-- Process Logs Modal -->
-<dialog id="procLogsModal" class="modal">
+<dialog id="procLogsModal" class="modal" aria-labelledby="procLogsName">
   <div class="modal-content proc-logs-content">
     <div class="modal-header">
       <h3><span class="proc-dot" id="procLogsDot"></span> <span id="procLogsName">process</span></h3>
-      <button class="ghost close-modal" id="btnCloseProcLogs"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      <button class="ghost close-modal" id="btnCloseProcLogs" type="button" aria-label="Close process logs"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="proc-logs-bar">
       <span id="procLogsMeta" class="proc-logs-meta">…</span>
-      <label class="proc-follow"><input type="checkbox" id="procLogsFollow" checked> follow</label>
-      <button id="btnProcLogsClear" class="ghost" title="Clear the view (the process log is kept)">clear</button>
-      <button id="btnProcLogsRestart" title="Restart this process"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>restart</button>
-      <button id="btnProcLogsStop" class="danger" title="Stop this process"><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg>stop</button>
+      <label class="proc-follow"><input type="checkbox" id="procLogsFollow" checked> Follow</label>
+      <button id="btnProcLogsClear" class="ghost" title="Clear the view (the process log is kept)">Clear</button>
+      <button id="btnProcLogsRestart" title="Restart this process"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Restart</button>
+      <button id="btnProcLogsStop" class="danger" title="Stop this process"><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg>Stop</button>
     </div>
     <pre id="procLogsOutput" class="proc-logs-output"></pre>
   </div>
 </dialog>
 
 <!-- Activity & Connection Logs Modal -->
-<dialog id="logsModal" class="modal">
+<dialog id="logsModal" class="modal" aria-labelledby="logsModalTitle">
   <div class="modal-content logs-modal-content">
     <div class="modal-header">
-      <h3>Activity &amp; Connection Logs</h3>
+      <h3 id="logsModalTitle">Activity &amp; Connection Logs</h3>
       <button class="ghost close-modal" id="btnCloseLogs" type="button" aria-label="Close logs"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="logs-toolbar">
@@ -194,9 +192,9 @@
       </div>
       <div class="logs-controls">
         <input id="logsSearch" class="logs-search" type="search" placeholder="Filter tool, path, IP…" autocomplete="off" spellcheck="false">
-        <label class="proc-follow"><input type="checkbox" id="logsFollow" checked> follow</label>
-        <button type="button" id="btnLogsPause" class="ghost" title="Pause live updates">pause</button>
-        <button type="button" id="btnLogsClear" class="ghost" title="Clear current view">clear</button>
+        <label class="proc-follow"><input type="checkbox" id="logsFollow" checked> Follow</label>
+        <button type="button" id="btnLogsPause" class="ghost" title="Pause live updates">Pause</button>
+        <button type="button" id="btnLogsClear" class="ghost" title="Clear current view">Clear</button>
       </div>
     </div>
     <div id="logsList" class="logs-list" role="log" aria-live="polite">
@@ -206,10 +204,10 @@
 </dialog>
 
 <!-- Code Changes & Diff History Modal -->
-<dialog id="changesModal" class="modal">
+<dialog id="changesModal" class="modal" aria-labelledby="changesModalTitle">
   <div class="modal-content changes-modal-content">
     <div class="modal-header">
-      <h3>Code Changes &amp; Diff History</h3>
+      <h3 id="changesModalTitle">Code Changes &amp; Diff History</h3>
       <button class="ghost close-modal" id="btnCloseChanges" type="button" aria-label="Close changes"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="changes-toolbar" id="changesToolbar">
@@ -253,11 +251,11 @@
 </dialog>
 
 <!-- Upload Modal -->
-<dialog id="uploadModal" class="modal">
+<dialog id="uploadModal" class="modal" aria-labelledby="uploadModalTitle">
   <div class="modal-content">
     <div class="modal-header">
-      <h3>Upload files</h3>
-      <button class="ghost close-modal" id="btnCloseUpload"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      <h3 id="uploadModalTitle">Upload files</h3>
+      <button class="ghost close-modal" id="btnCloseUpload" type="button" aria-label="Close upload dialog"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="modal-body">
       <div class="form-group">
@@ -272,7 +270,7 @@
       <ul id="uploadList" class="upload-list"></ul>
       <div class="modal-actions">
         <label class="proc-follow"><input type="checkbox" id="uploadOverwrite"> overwrite existing files</label>
-        <button id="btnUploadClear" class="ghost">clear</button>
+        <button id="btnUploadClear" class="ghost">Clear</button>
         <button id="btnUploadSend" class="primary" disabled>Upload</button>
       </div>
       <div id="uploadResults" class="sr-results hidden"></div>
@@ -281,11 +279,11 @@
 </dialog>
 
 <!-- Settings Modal -->
-<dialog id="settingsModal" class="modal">
+<dialog id="settingsModal" class="modal" aria-labelledby="settingsModalTitle">
   <div class="modal-content settings-modal-content">
     <div class="modal-header">
-      <h3>Settings</h3>
-      <button class="ghost close-modal" id="btnCloseSettings"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      <h3 id="settingsModalTitle">Settings</h3>
+      <button class="ghost close-modal" id="btnCloseSettings" type="button" aria-label="Close settings"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="settings-tabs" role="tablist" aria-label="Settings sections">
       <button type="button" class="settings-tab is-active" role="tab" aria-selected="true" data-settings-tab="general">General &amp; Auth</button>
@@ -439,11 +437,11 @@
 </dialog>
 
 <!-- Workspaces Modal -->
-<dialog id="workspacesModal" class="modal ws-modal">
+<dialog id="workspacesModal" class="modal ws-modal" aria-labelledby="workspacesModalTitle">
   <div class="modal-content">
     <div class="modal-header ws-modal-header">
       <div class="ws-header-title">
-        <h3>Workspaces</h3>
+        <h3 id="workspacesModalTitle">Workspaces</h3>
         <span id="wsCount" class="ws-count"></span>
       </div>
       <div class="ws-tabs" role="tablist" aria-label="Workspace modal views">
@@ -451,7 +449,7 @@
         <button type="button" id="wsTabForm" class="ws-tab" role="tab" aria-selected="false">Edit</button>
         <button type="button" id="wsTabRoots" class="ws-tab" role="tab" aria-selected="false">Roots</button>
       </div>
-      <button class="ghost close-modal" id="btnCloseWorkspaces"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      <button class="ghost close-modal" id="btnCloseWorkspaces" type="button" aria-label="Close workspaces"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="modal-body">
       <div id="wsPaneList" class="ws-pane">
@@ -525,8 +523,8 @@
           </div>
           <div class="upload-hint" id="wsDefaults"></div>
           <div class="modal-actions">
-            <button type="button" id="btnWsUseCurrent" class="ghost">use current folder</button>
-            <button type="button" id="btnWsCancelEdit" class="ghost">cancel</button>
+            <button type="button" id="btnWsUseCurrent" class="ghost">Use current folder</button>
+            <button type="button" id="btnWsCancelEdit" class="ghost">Cancel</button>
             <button type="submit" id="btnWsSave" class="primary">Save</button>
           </div>
         </form>
@@ -568,7 +566,7 @@
   <div class="modal-content">
     <div class="modal-header">
       <h3 id="uiDialogTitle">Confirm</h3>
-      <button class="ghost close-modal" id="uiDialogClose" type="button" title="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      <button class="ghost close-modal" id="uiDialogClose" type="button" title="Close" aria-label="Close dialog"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <div class="modal-body">
       <p id="uiDialogMessage" class="ui-dialog-message"></p>
@@ -586,7 +584,7 @@
   <div class="modal-content">
     <div class="modal-header">
       <h3 id="yoloModalTitle">Enable Temporary YOLO Mode</h3>
-      <button class="ghost close-modal" id="yoloModalClose" type="button" title="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      <button class="ghost close-modal" id="yoloModalClose" type="button" title="Close" aria-label="Close YOLO dialog"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <form id="yoloForm">
       <div class="modal-body">

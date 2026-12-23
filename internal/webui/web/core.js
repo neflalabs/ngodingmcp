@@ -16,7 +16,6 @@ export const editor = $("editor");
 export const lineNumbers = $("lineNumbers");
 export const treeEl = $("tree");
 export const searchResults = $("searchResults");
-export const syntaxBanner = $("syntaxBanner");
 export const externalBanner = $("externalChangeBanner");
 
 // Shared callback registry populated by app.js during bootstrap to avoid

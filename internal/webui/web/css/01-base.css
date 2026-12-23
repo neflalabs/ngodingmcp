@@ -10,9 +10,21 @@
   --muted: #8792a2;
   --accent: #5eead4;
   --accent-2: #38bdf8;
+  --on-accent: #0b0d10;
   --danger: #f87171;
   --success: #4ade80;
   --warning: #fbbf24;
+  --diff-add: #3fb950;
+  --diff-add-bg: rgba(63, 185, 80, 0.12);
+  --diff-rem: #f85149;
+  --diff-rem-bg: rgba(248, 81, 73, 0.12);
+  --diff-hunk: #58a6ff;
+  --diff-hunk-bg: rgba(88, 166, 255, 0.08);
+  --diff-rename: #d29922;
+  --yolo-text: #f59e0b;
+  --yolo-bg: rgba(245, 158, 11, 0.16);
+  --yolo-border: rgba(245, 158, 11, 0.55);
+  --lock-text: #818cf8;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 
   --btn-hover-bg: #232b36;
@@ -50,9 +62,21 @@
   --muted: #6c6a64;
   --accent: #2f6f66;
   --accent-2: #3b6ea5;
+  --on-accent: #ffffff;
   --danger: #b84a4a;
   --success: #2f7a53;
   --warning: #a66a2c;
+  --diff-add: #1a7f37;
+  --diff-add-bg: rgba(26, 127, 55, 0.1);
+  --diff-rem: #cf222e;
+  --diff-rem-bg: rgba(207, 34, 46, 0.1);
+  --diff-hunk: #0969da;
+  --diff-hunk-bg: rgba(9, 105, 218, 0.08);
+  --diff-rename: #9a6700;
+  --yolo-text: #b45309;
+  --yolo-bg: rgba(217, 119, 6, 0.12);
+  --yolo-border: rgba(180, 83, 9, 0.45);
+  --lock-text: #4338ca;
 
   --btn-hover-bg: #e5dfd5;
   --btn-hover-border: #c9c0b2;

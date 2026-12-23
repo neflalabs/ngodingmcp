@@ -148,7 +148,7 @@
 .checkbox-row input[type="checkbox"] {
   width: 16px;
   height: 16px;
-  accent-color: var(--accent, #4f8ef7);
+  accent-color: var(--accent);
 }
 .form-divider {
   height: 1px;
@@ -214,7 +214,7 @@
   background: var(--muted);
 }
 .toast-success { border-color: var(--primary-border); }
-.toast-success .toast-dot { background: #3fb950; }
+.toast-success .toast-dot { background: var(--success); }
 .toast-error {
   border-color: var(--danger-border);
   background: var(--banner-err-bg);
