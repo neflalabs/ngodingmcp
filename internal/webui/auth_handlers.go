@@ -89,7 +89,19 @@ func (u *UI) recordFailedLogin(key string) (throttled bool) {
 	v.failures++
 	// Cap the map so it cannot grow without bound under spoofed IPs.
 	if len(u.loginFailures) > 4096 {
-		u.loginFailures = map[string]*loginAttempts{key: v}
+		var oldestKey string
+		var oldestWindow time.Time
+		for k, entry := range u.loginFailures {
+			if !now.Before(entry.window) {
+				delete(u.loginFailures, k)
+			} else if k != key && (oldestKey == "" || entry.window.Before(oldestWindow)) {
+				oldestKey = k
+				oldestWindow = entry.window
+			}
+		}
+		if len(u.loginFailures) > 4096 && oldestKey != "" {
+			delete(u.loginFailures, oldestKey)
+		}
 	}
 	return false
 }
@@ -112,13 +124,14 @@ func clientIP(r *http.Request) string {
 
 // LoginSubmit validates the submitted token and sets the session cookie.
 func (u *UI) LoginSubmit(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form", http.StatusBadRequest)
-		return
-	}
 	key := throttleKey(clientIP(r))
 	if u.loginThrottled(key) {
 		http.Error(w, "too many failed logins; try again in a minute", http.StatusTooManyRequests)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
 		return
 	}
 	token := strings.TrimSpace(r.PostFormValue("token"))
@@ -164,12 +177,14 @@ func (u *UI) LoginSubmit(w http.ResponseWriter, r *http.Request) {
 // Logout revokes the UI session server-side and clears the cookie.
 func (u *UI) Logout(w http.ResponseWriter, r *http.Request) {
 	u.auth.EndSession(r)
+	secure := r.TLS != nil || (strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") && u.peerTrusted(r))
 	http.SetCookie(w, &http.Cookie{
 		Name:     u.auth.CookieName(),
 		Value:    "",
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
+		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
 	})
 	http.Redirect(w, r, "/login", http.StatusSeeOther)

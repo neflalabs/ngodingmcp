@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"ngodingmcp/internal/gitutil"
 	"ngodingmcp/internal/runner"
 	"os"
 	"os/exec"
@@ -189,6 +190,7 @@ func (m *Manager) SwitchRoot(ctx context.Context, root string, grace time.Durati
 		m.remove(info.Name) // remove keeps processes that still run
 	}
 	m.root.Store(root)
+	m.saveState()
 	return stopped
 }
 
@@ -201,7 +203,7 @@ func (m *Manager) Start(name string, argv []string) (Info, error) {
 // background. When readiness checks are requested, StartWithOptions blocks
 // until they pass, the process exits, or the timeout fires.
 func (m *Manager) StartWithOptions(opts StartOptions) (Info, error) {
-	if err := m.run.Check(opts.Argv); err != nil {
+	if err := m.runner().Check(opts.Argv); err != nil {
 		return Info{}, err
 	}
 	if runner.IsRestart(opts.Argv) {
@@ -277,7 +279,7 @@ func (m *Manager) StartWithOptions(opts StartOptions) (Info, error) {
 	}
 	cmd := exec.Command(opts.Argv[0], opts.Argv[1:]...)
 	cmd.Dir = dir
-	cmd.Env = append(runner.CleanEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(gitutil.SanitizeEnv(runner.CleanEnv(os.Environ())), "GIT_TERMINAL_PROMPT=0")
 	cmd.Env = append(cmd.Env, envPairs(env)...)
 	prepareCmd(cmd)
 	cmd.Stdout = p.logs
@@ -364,12 +366,30 @@ func (m *Manager) Logs(name string, tailLines int, afterSeq int64) (Info, LogsRe
 	return p.info(), p.logs.Read(tailLines, afterSeq), nil
 }
 
+// SetRunner atomically replaces the runner policy used for new processes.
+func (m *Manager) SetRunner(r *runner.Runner) {
+	if r == nil {
+		return
+	}
+	m.mu.Lock()
+	m.run = r
+	m.mu.Unlock()
+}
+
+func (m *Manager) runner() *runner.Runner {
+	m.mu.Lock()
+	r := m.run
+	m.mu.Unlock()
+	return r
+}
+
 // Allowlist exposes the command policy applied to background processes.
 func (m *Manager) Allowlist() (prefix, exact []string) {
-	return m.run.Allowlist(), m.run.ExactAllowlist()
+	r := m.runner()
+	return r.Allowlist(), r.ExactAllowlist()
 }
 
 // Tier exposes the configured command tier, or empty string in legacy mode.
 func (m *Manager) Tier() runner.Tier {
-	return m.run.Tier()
+	return m.runner().Tier()
 }

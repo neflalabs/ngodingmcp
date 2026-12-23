@@ -271,9 +271,16 @@ function connectLogsStream() {
       appendRowIfVisible(data);
     }
   };
+  src.onerror = () => {
+    const empty = $("logsStatus");
+    if (empty) empty.textContent = "Reconnecting…";
+  };
 }
 
+let logsOpenSeq = 0;
+
 async function openLogsModal() {
+  const seq = ++logsOpenSeq;
   const modal = $("logsModal");
   if (!modal) return;
   modal.showModal();
@@ -284,10 +291,12 @@ async function openLogsModal() {
 
   try {
     const data = await api("/logs?limit=200");
+    if (seq !== logsOpenSeq) return;
     if (data && Array.isArray(data.entries)) {
       for (const e of data.entries) addEntry(e);
     }
   } catch (err) {
+    if (seq !== logsOpenSeq) return;
     const list = $("logsList");
     if (list) {
       list.textContent = "";
@@ -297,7 +306,7 @@ async function openLogsModal() {
       list.append(empty);
     }
   }
-  if (!modal.open) return;
+  if (seq !== logsOpenSeq || !modal.open) return;
   renderLogs();
   connectLogsStream();
 }
@@ -318,16 +327,23 @@ export function bindLogsListeners() {
     chip.addEventListener("click", () => {
       logState.filter = chip.getAttribute("data-log-filter") || "all";
       document.querySelectorAll("[data-log-filter]").forEach((c) => {
-        c.classList.toggle("is-active", c === chip);
+        const active = c === chip;
+        c.classList.toggle("is-active", active);
+        c.setAttribute("aria-selected", active ? "true" : "false");
       });
       renderLogs();
     });
   });
 
   if (search) {
+    let logSearchTimer = null;
     search.addEventListener("input", () => {
       logState.query = search.value.trim().toLowerCase();
-      renderLogs();
+      if (logSearchTimer) clearTimeout(logSearchTimer);
+      logSearchTimer = setTimeout(() => {
+        logSearchTimer = null;
+        renderLogs();
+      }, 120);
     });
   }
 

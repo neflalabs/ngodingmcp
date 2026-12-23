@@ -101,7 +101,7 @@ func (g *Git) CreateGitHubRepo(ctx context.Context, o GitHubRepoOptions) (GitHub
 	}
 	args := []string{"repo", "create", full, "--" + vis}
 	if desc != "" {
-		args = append(args, "--description", desc)
+		args = append(args, "--description="+desc)
 	}
 	out, err := g.gh(ctx, args...)
 	if err != nil {

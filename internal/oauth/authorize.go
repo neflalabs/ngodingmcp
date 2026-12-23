@@ -178,9 +178,14 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		// secret instead.
 		if csrf, err := randomID(16); err == nil {
 			s.mu.Lock()
-			s.csrfTokens[csrf] = csrfEntry{session: s.sessionKey(r), exp: time.Now().Add(10 * time.Minute)}
+			if len(s.csrfTokens) >= 4096 {
+				s.sweepExpiredLocked(time.Now())
+			}
+			if len(s.csrfTokens) < 4096 {
+				s.csrfTokens[csrf] = csrfEntry{session: s.sessionKey(r), exp: time.Now().Add(10 * time.Minute)}
+				data.CSRFToken = csrf
+			}
 			s.mu.Unlock()
-			data.CSRFToken = csrf
 		}
 	}
 	s.renderConsent(w, data, nil)
@@ -194,6 +199,7 @@ func (s *Server) handleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.sweepExpiredLocked(time.Now())
 	s.mu.Unlock()
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "malformed form", http.StatusBadRequest)
 		return
@@ -283,8 +289,16 @@ func (s *Server) handleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 			s.renderConsent(w, data, nil)
 			return
 		}
+		if s.auth.HeaderThrottled(r) {
+			http.Error(w, "too many failed token attempts; try again later", http.StatusTooManyRequests)
+			return
+		}
 		clientSession, _, ok := s.auth.MatchToken(token)
 		if !ok {
+			if s.auth.RecordHeaderFailure(r) {
+				http.Error(w, "too many failed token attempts; try again later", http.StatusTooManyRequests)
+				return
+			}
 			data := baseConsent(in)
 			data.NeedsToken = csrfToken == "" || s.auth.HasClientTokens()
 			if csrfToken != "" {
@@ -301,6 +315,7 @@ func (s *Server) handleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 			s.renderConsent(w, data, nil)
 			return
 		}
+		s.auth.ClearHeaderFailures(r)
 		// A per-client token binds the OAuth grant to that client's
 		// workspace session; the main token keeps the shared default.
 		sessionID = clientSession
@@ -313,6 +328,14 @@ func (s *Server) handleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	now := time.Now()
+	if len(s.authCodes) >= 4096 {
+		s.sweepExpiredLocked(now)
+	}
+	if len(s.authCodes) >= 4096 {
+		s.mu.Unlock()
+		http.Error(w, "too many pending authorizations", http.StatusServiceUnavailable)
+		return
+	}
 	s.authCodes[string(hashSecret(code))] = &authCode{
 		clientID:      in.clientID,
 		redirectURI:   in.redirectURI,

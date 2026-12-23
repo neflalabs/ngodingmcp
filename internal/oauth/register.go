@@ -4,13 +4,63 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 )
 
-const maxRegisterBody = 16 << 10
+const (
+	maxRegisterBody   = 16 << 10
+	regRateLimit      = 20
+	regRateWindow     = time.Minute
+	maxRegRateEntries = 4096
+)
+
+func (s *Server) allowRegisterIP(ip string) bool {
+	now := time.Now()
+	cutoff := now.Add(-regRateWindow)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.regWindow == nil {
+		s.regWindow = make(map[string][]time.Time)
+	}
+	if len(s.regWindow) >= maxRegRateEntries {
+		for k, times := range s.regWindow {
+			var kept []time.Time
+			for _, t := range times {
+				if t.After(cutoff) {
+					kept = append(kept, t)
+				}
+			}
+			if len(kept) == 0 {
+				delete(s.regWindow, k)
+			} else {
+				s.regWindow[k] = kept
+			}
+		}
+		if len(s.regWindow) >= maxRegRateEntries {
+			for k := range s.regWindow {
+				delete(s.regWindow, k)
+				break
+			}
+		}
+	}
+	times := s.regWindow[ip]
+	var kept []time.Time
+	for _, t := range times {
+		if t.After(cutoff) {
+			kept = append(kept, t)
+		}
+	}
+	if len(kept) >= regRateLimit {
+		s.regWindow[ip] = kept
+		return false
+	}
+	s.regWindow[ip] = append(kept, now)
+	return true
+}
 
 // RegisterRequest is the DCR request payload (RFC 7591 §2). Only the fields we
 // care about are decoded; unknown ones are tolerated.
@@ -23,19 +73,41 @@ type RegisterRequest struct {
 	ApplicationType         string   `json:"application_type"`
 }
 
-// RegisterResponse is the DCR response (RFC 7591 §3).
-type RegisterResponse struct {
-	ClientID                string   `json:"client_id"`
-	ClientName              string   `json:"client_name"`
-	RedirectURIs            []string `json:"redirect_uris"`
-	GrantTypes              []string `json:"grant_types"`
-	ResponseTypes           []string `json:"response_types"`
-	TokenEndpointAuthMethod string   `json:"token_endpoint_auth_method"`
-	ClientIDIssuedAt        int64    `json:"client_id_issued_at"`
+func (s *Server) regClientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	peer := net.ParseIP(strings.TrimSpace(host))
+	if peer == nil {
+		return host
+	}
+	for _, n := range s.trusted {
+		if n != nil && n.Contains(peer) {
+			if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
+				if ip := net.ParseIP(cf); ip != nil {
+					return ip.String()
+				}
+			}
+			if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+				first := strings.TrimSpace(strings.Split(xff, ",")[0])
+				if ip := net.ParseIP(first); ip != nil {
+					return ip.String()
+				}
+			}
+			break
+		}
+	}
+	return peer.String()
 }
 
 // handleRegister implements POST /oauth/register.
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
+	if !s.allowRegisterIP(s.regClientIP(r)) {
+		writeRegisterError(w, http.StatusTooManyRequests,
+			"invalid_client_metadata", "too many registration requests; try again shortly")
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxRegisterBody)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -149,6 +221,9 @@ func (s *Server) validateClientMetadata(req RegisterRequest) error {
 		}
 		switch u.Scheme {
 		case "https":
+			if u.Host == "" {
+				return fmt.Errorf("redirect_uri %q must include a host", raw)
+			}
 		case "http":
 			if !isLoopbackHost(u.Host) {
 				return fmt.Errorf("redirect_uri %q must use https unless it is loopback", raw)

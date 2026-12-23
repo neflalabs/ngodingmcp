@@ -1,5 +1,7 @@
 // highlight.js — Syntax highlight overlay backed by vendored highlight.js.
 
+import { escapeHtml } from "./core.js";
+
 const EXT_TO_LANG = {
   go: "go",
   js: "javascript",
@@ -28,13 +30,6 @@ const EXT_TO_LANG = {
 };
 
 const MAX_HIGHLIGHT_BYTES = 200 * 1024;
-
-function escapeHTML(str) {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
 
 export function detectLanguage(path) {
   if (!path) return "";
@@ -67,7 +62,7 @@ export function updateHighlight(editorEl, codeEl, path) {
     codeEl.innerHTML = result.value;
     codeEl.className = `language-${lang}`;
   } catch (_) {
-    codeEl.innerHTML = escapeHTML(padded);
+    codeEl.innerHTML = escapeHtml(padded);
     codeEl.className = "";
   }
 }

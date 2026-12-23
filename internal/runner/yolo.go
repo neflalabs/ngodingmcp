@@ -77,8 +77,11 @@ func checkYoloFatalDeny(argv []string) error {
 	}
 	if cmd == "dd" {
 		for _, arg := range argv[1:] {
-			if strings.HasPrefix(strings.ToLower(arg), "of=/dev/") {
-				return fmt.Errorf("%w: blocked in yolo mode: %q (raw device write is denied)", ErrNotAllowed, FormatArgv(argv))
+			if strings.HasPrefix(strings.ToLower(arg), "of=") {
+				target := filepath.Clean(arg[3:])
+				if strings.HasPrefix(strings.ToLower(target), "/dev/") {
+					return fmt.Errorf("%w: blocked in yolo mode: %q (raw device write is denied)", ErrNotAllowed, FormatArgv(argv))
+				}
 			}
 		}
 	}
@@ -127,7 +130,7 @@ func isFatalRMTarget(target, home string) bool {
 	if cleaned == "/" {
 		return true
 	}
-	if home != "" && home != "." && cleaned == home {
+	if home != "" && home != "." && (cleaned == home || cleaned == home+"/*") {
 		return true
 	}
 	return false

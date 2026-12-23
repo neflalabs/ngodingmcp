@@ -103,7 +103,7 @@
   min-width: 0;
 }
 .log-row.is-expandable .log-row-main { cursor: pointer; }
-.log-row.is-expandable .log-row-main:hover { background: rgba(255, 255, 255, 0.03); }
+.log-row.is-expandable .log-row-main:hover { background: var(--btn-hover-bg); }
 .log-time {
   color: var(--muted);
   font-size: 11px;

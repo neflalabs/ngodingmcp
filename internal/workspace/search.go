@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -154,7 +152,20 @@ func searchLines(re *regexp.Regexp, relpath string, data []byte, budget int) []M
 
 // prepareSearch compiles the pattern and glob shared by SearchText and
 // SearchReplace, including their error messages and glob default.
+const (
+	maxSearchPatternLen = 1024
+	maxSearchGlobLen    = 512
+	maxSearchLimit      = 1000
+	maxSearchOffset     = 10000
+)
+
 func prepareSearch(pattern, glob string) (*regexp.Regexp, *regexp.Regexp, bool, error) {
+	if len(pattern) > maxSearchPatternLen {
+		return nil, nil, false, fmt.Errorf("invalid pattern: exceeds %d bytes", maxSearchPatternLen)
+	}
+	if len(glob) > maxSearchGlobLen {
+		return nil, nil, false, fmt.Errorf("invalid glob: exceeds %d bytes", maxSearchGlobLen)
+	}
 	re, err := regexp.Compile(pattern)
 	if err != nil {
 		return nil, nil, false, fmt.Errorf("invalid pattern: %w", err)
@@ -302,10 +313,14 @@ func (w *Workspace) SearchTextWithOptions(rel, pattern, glob string, opts Search
 	limit := opts.MaxResults
 	if limit <= 0 {
 		limit = 30
+	} else if limit > maxSearchLimit {
+		limit = maxSearchLimit
 	}
 	offset := opts.Offset
 	if offset < 0 {
 		offset = 0
+	} else if offset > maxSearchOffset {
+		offset = maxSearchOffset
 	}
 	all, err := w.SearchText(rel, pattern, glob, offset+limit+1)
 	if err != nil {
@@ -348,17 +363,22 @@ func (w *Workspace) attachContextLines(matches []Match, ctxLines int) {
 				cache[m.Path] = nil
 				continue
 			}
-			fi, err := os.Stat(full)
-			if err != nil || !fi.Mode().IsRegular() || fi.Size() > w.MaxRead() {
+			data, _, put, ok := w.readForBulkPooled(full)
+			if !ok {
 				cache[m.Path] = nil
 				continue
 			}
-			data, err := os.ReadFile(full)
-			if err != nil || looksBinary(data) {
+			if looksBinary(data) {
+				if put != nil {
+					put()
+				}
 				cache[m.Path] = nil
 				continue
 			}
 			lines = strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+			if put != nil {
+				put()
+			}
 			cache[m.Path] = lines
 		}
 		if len(lines) == 0 || m.Line <= 0 || m.Line > len(lines) {
@@ -509,8 +529,8 @@ func (w *Workspace) SearchReplace(rel, pattern, replacement, glob string, dryRun
 func (w *Workspace) applyPlannedEdits(planned []plannedEdit) error {
 	var stale []string
 	for _, pe := range planned {
-		cur, err := os.ReadFile(filepath.Join(w.Root(), filepath.FromSlash(pe.path)))
-		if err != nil || string(cur) != pe.original {
+		_, cur, err := w.readAll(pe.path)
+		if err != nil || cur != pe.original {
 			stale = append(stale, pe.path)
 		}
 	}

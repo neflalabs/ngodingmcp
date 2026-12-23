@@ -54,6 +54,8 @@ var sensitiveExts = map[string]bool{
 	".keystore": true,
 	".tfvars":   true,
 	".tfstate":  true,
+	".ppk":      true,
+	".env":      true,
 	".p8":       true,
 	".gpg":      true,
 	".kdbx":     true,
@@ -93,6 +95,9 @@ func sensitiveName(name string) bool {
 	if strings.HasPrefix(name, ".env.") {
 		return !envTemplates[name]
 	}
+	if strings.HasSuffix(name, ".tfstate.backup") || (strings.HasPrefix(name, "id_") && strings.HasSuffix(name, "_sk")) || name == ".vault-token" {
+		return true
+	}
 	return sensitiveExts[path.Ext(name)]
 }
 
@@ -101,17 +106,17 @@ func sensitiveName(name string) bool {
 func SensitivePatterns() []string {
 	var out []string
 	for d := range sensitiveDirs {
-		out = append(out, ":(exclude,glob)**/"+d+"/**")
+		out = append(out, ":(exclude,icase,glob)**/"+d+"/**")
 	}
 	for n := range sensitiveNames {
-		out = append(out, ":(exclude,glob)**/"+n)
+		out = append(out, ":(exclude,icase,glob)**/"+n)
 	}
 	for e := range sensitiveExts {
-		out = append(out, ":(exclude,glob)**/*"+e)
+		out = append(out, ":(exclude,icase,glob)**/*"+e)
 	}
 	// .env.example and friends are hidden from git output too; exclude magic
 	// cannot re-include them, and hiding a template is the safe direction.
-	out = append(out, ":(exclude,glob)**/.env.*")
+	out = append(out, ":(exclude,icase,glob)**/.env.*", ":(exclude,icase,glob)**/*.tfstate.backup", ":(exclude,icase,glob)**/id_*_sk", ":(exclude,icase,glob)**/.vault-token")
 	sort.Strings(out)
 	return out
 }

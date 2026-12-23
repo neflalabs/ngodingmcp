@@ -4,6 +4,7 @@ package audit
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -67,12 +68,16 @@ func (l *Logger) Record(e Entry) error {
 		return err
 	}
 	if info, err := os.Stat(l.path); err == nil && info.Size() >= maxAuditBytes {
+		for i := 2; i >= 1; i-- {
+			_ = os.Rename(fmt.Sprintf("%s.%d", l.path, i), fmt.Sprintf("%s.%d", l.path, i+1))
+		}
 		_ = os.Rename(l.path, l.path+".1")
 	}
 	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
+	_ = f.Chmod(0o600)
 	_, werr := f.Write(line)
 	cerr := f.Close()
 	if werr != nil {

@@ -44,7 +44,7 @@ Simpan tier dan aturan kustom di bawah objek `run` pada `~/.config/ngodingmcp/co
 }
 ```
 
-Aturan evaluasi: `disableTools` → `customDeny` → `customAllow` → guard flag tier → allowlist tier.
+Aturan evaluasi: `disableTools` → `customDeny` → cek YOLO → flag terblokir → script skill tepercaya (`python3`/`python` literal + `<skillsDir>/<skill>/scripts/*.py` dengan `SKILL.md` di `build`/`ops`, `argv[2:]` tetap terkunci) → `checkOutsidePaths` → `customAllow` → guard flag tier → allowlist tier.
 
 - **Guard tier:** `read` memblokir `gofmt -w`/`-lw`/`--write` dan `go vet -fix`; `build` memblokir flag eval/preload `node` (`-e`, `--eval`, `-p`, `--print`, `-r`, `--require`, `--import`, termasuk short-flag gabungan); `ops` mengaktifkan lifecycle Docker Compose, dev server, `ngodingmcp restart`, serta `process` `stop`/`restart`/`stop_all`.
 - **Aturan kustom:** mendukung exact, prefix, atau satu trailing wildcard `*`. Pola kosong, `*` tunggal, wildcard awal/tengah, dan operator shell (`;`, `&&`, `||`, `|`, `` ` ``, `$(`) ditolak.

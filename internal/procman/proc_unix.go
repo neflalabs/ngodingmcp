@@ -53,9 +53,12 @@ func pidAlive(pid int) bool {
 	if err != nil {
 		return true
 	}
-	// Zombie processes still respond to kill(0) with nil; treat 'Z' as exited.
-	if i := strings.LastIndexByte(string(data), ')'); i >= 0 && i+2 < len(data) && data[i+2] == 'Z' {
-		return false
+	// Zombie/dead processes still respond to kill(0) with nil; treat Z/X/x as exited.
+	if i := strings.LastIndexByte(string(data), ')'); i >= 0 && i+2 < len(data) {
+		switch data[i+2] {
+		case 'Z', 'X', 'x':
+			return false
+		}
 	}
 	return true
 }

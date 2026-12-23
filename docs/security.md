@@ -25,7 +25,7 @@
 - Special files (FIFO, devices, sockets) are rejected before `open`, including through symlinks.
 - `move_path` refuses to overwrite an existing destination (file, directory, or symlink).
 - **No host path leaks**: tool errors scrub absolute host workspace paths and replace them with workspace-relative paths.
-- Skills: `skill` `write` checks parent components against symlinks; `import` validates zip archives and swaps transactionally with rollback.
+- Skills: `skill` mutations (`write`/`delete`/`import`) require `workspace:admin` because skills can contain scripts auto-allowed by the runner; `write` checks parent components against symlinks; `import` validates zip archives and swaps transactionally with rollback.
 
 ## Sensitive files (blocked by default)
 
@@ -51,7 +51,7 @@ Blocked entries cannot be read/written/edited, are hidden from listings/search/s
 
 ## Execution & downloads (opt-in)
 
-- `run_command`, `process`, and `sysproc` follow the 2-layer policy (`read` / `build` / `ops` + `customDeny` → `customAllow`). Optional temporary YOLO mode is time-boxed, requires re-auth, and keeps a fatal denylist. See [run-and-processes.md](run-and-processes.md).
+- `run_command`, `process`, and `sysproc` follow the 2-layer policy (`read` / `build` / `ops` + `customDeny` → `customAllow`). On `build`/`ops`, Python scripts at `<skillsDir>/<skill>/scripts/*.py` (direct child, skill must have `SKILL.md`, symlink-resolved) are auto-allowed only via the literal interpreter names `python3`/`python` (never a path such as `./python3`); remaining arguments stay confined to the workspace root and `customDeny` still wins. Optional temporary YOLO mode is time-boxed, requires re-auth, and keeps a fatal denylist. See [run-and-processes.md](run-and-processes.md).
 - When `run_command` executes `git`, it also injects `-c core.hooksPath=/dev/null`, `-c core.fsmonitor=false`, `-c core.pager=cat`, and (for `diff`/`show`/`log`) `--no-ext-diff --no-textconv`. `make taskdev-validate` requires `build` tier because `Makefile` can be edited inside the workspace.
 - **Threat model boundary (`build` / `ops`):** allowlists restrict the system command surface, not code already inside the workspace. Commands such as `npm run *`, `pnpm run *`, `bun run *`, `make`, `go test`, and `go generate` execute repo-defined scripts or source files; use container/VM isolation when working with fully untrusted repositories.
 - `download_file` accepts public `https://` hosts only; loopback, private, CGNAT, and link-local/cloud metadata IPs are rejected at dial time.

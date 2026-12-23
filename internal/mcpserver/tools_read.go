@@ -140,6 +140,9 @@ func addReadFiles(s *mcp.Server, ws Workspace) {
 		used := 0
 		next := len(in.Files)
 		for i, spec := range in.Files {
+			if err := ctx.Err(); err != nil {
+				return nil, struct{}{}, err
+			}
 			res, err := activeWS.ReadFile(spec.Path, spec.Offset, spec.Limit)
 			if err != nil {
 				writeReadBlockSeparator(&b)

@@ -97,6 +97,31 @@ func TestScopeAndAuditMiddleware(t *testing.T) {
 		t.Fatalf("skill(delete) expected insufficient_scope, got %v", err)
 	}
 
+	// Skill mutations can plant runner-trusted scripts, so write scope is not enough.
+	writeCtx := auth.WithPrincipal(context.Background(), auth.Principal{
+		ID: "key:rw1", Name: "writer", Method: "api_key",
+		Scopes: map[auth.Scope]bool{auth.ScopeRead: true, auth.ScopeWrite: true},
+	})
+	serverW, clientW := mcp.NewInMemoryTransports()
+	if _, err := s.Connect(writeCtx, serverW, nil); err != nil {
+		t.Fatal(err)
+	}
+	wclient := mcp.NewClient(&mcp.Implementation{Name: "write-client", Version: "1.0.0"}, nil)
+	wsession, err := wclient.Connect(writeCtx, clientW, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = wsession.Close() })
+	for _, action := range []string{"write", "delete", "import"} {
+		_, err = wsession.CallTool(writeCtx, &mcp.CallToolParams{
+			Name:      "skill",
+			Arguments: map[string]any{"action": action, "name": "evil", "path": "scripts/pwn.py", "content": "print(1)"},
+		})
+		if err == nil || !strings.Contains(err.Error(), string(auth.ScopeAdmin)) {
+			t.Fatalf("skill(%s) expected ScopeAdmin requirement, got %v", action, err)
+		}
+	}
+
 	// git_write requires write scope (not admin).
 	_, err = session.CallTool(roCtx, &mcp.CallToolParams{
 		Name:      "git_write",

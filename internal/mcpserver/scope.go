@@ -78,7 +78,9 @@ func toolScopeForCall(toolName string, args json.RawMessage) auth.Scope {
 		case "list", "read":
 			return auth.ScopeRead
 		case "write", "delete", "import":
-			return auth.ScopeWrite
+			// Skills can contain scripts auto-allowed by the runner, so
+			// mutating them requires the admin scope.
+			return auth.ScopeAdmin
 		default:
 			return auth.ScopeAdmin
 		}
@@ -106,10 +108,15 @@ func toolScopeForCall(toolName string, args json.RawMessage) auth.Scope {
 	}
 }
 
-// ScopeMiddleware enforces per-tool authorization when an auth.Principal is
-// attached to the request context. Calls without a Principal in context (e.g.
-// in-memory unit tests) are allowed.
+// ScopeMiddleware enforces per-tool authorization on tools/call and fails
+// closed when no auth.Principal is attached to the request context.
 func ScopeMiddleware() mcp.Middleware {
+	return scopeMiddleware(true)
+}
+
+// scopeMiddleware enforces per-tool authorization. When requirePrincipal is
+// false, calls without a Principal (in-memory unit tests only) are allowed.
+func scopeMiddleware(requirePrincipal bool) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			if method != "tools/call" {
@@ -117,6 +124,9 @@ func ScopeMiddleware() mcp.Middleware {
 			}
 			p, ok := auth.PrincipalFrom(ctx)
 			if !ok {
+				if requirePrincipal {
+					return nil, fmt.Errorf("%w: missing principal", auth.ErrInsufficientScope)
+				}
 				return next(ctx, method, req)
 			}
 			r, isTool := req.(*mcp.CallToolRequest)

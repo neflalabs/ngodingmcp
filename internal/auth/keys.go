@@ -137,11 +137,31 @@ func (ks *KeyStore) saveLocked() error {
 		return err
 	}
 	data = append(data, '\n')
-	tmp := ks.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	tmpFile, err := os.CreateTemp(dir, ".keys-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := tmpFile.Name()
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := tmpFile.Sync(); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Chmod(tmp, 0o600); err != nil {
+		_ = os.Remove(tmp)
 		return err
 	}
 	if err := os.Rename(tmp, ks.path); err != nil {
+		_ = os.Remove(tmp)
 		return err
 	}
 	if info, err := os.Stat(ks.path); err == nil {
@@ -192,6 +212,7 @@ func (ks *KeyStore) Create(name string, scopes []Scope, ttl time.Duration) (stri
 		ExpiresAt: exp,
 	}
 
+	ks.maybeReload()
 	ks.mu.Lock()
 	defer ks.mu.Unlock()
 	ks.keys = append(ks.keys, rec)
@@ -221,6 +242,7 @@ func (ks *KeyStore) Revoke(idOrPrefix string) error {
 	if idOrPrefix == "" {
 		return errors.New("key id is required")
 	}
+	ks.maybeReload()
 	ks.mu.Lock()
 	defer ks.mu.Unlock()
 	now := time.Now().UTC()

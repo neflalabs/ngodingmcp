@@ -54,13 +54,13 @@ func TestActivityTargetSkipsContent(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{map[string]any{"command": "go test", "args": []string{"./..."}, "env": map[string]string{"TOKEN": secret}}, "go test (+1 args)"},
+		{map[string]any{"command": "go test", "args": []string{"./..."}, "env": map[string]string{"TOKEN": secret}}, "go (+2 args)"},
 		{map[string]any{"path": "a.go", "content": secret}, "a.go"},
 		{map[string]any{"path": "a.go", "new_content": secret, "from": 1, "to": 2}, "a.go"},
 		{map[string]any{"from": "a.go", "to": "b.go"}, "a.go → b.go"},
 		{map[string]any{"name": "dev"}, "dev"},
 		{map[string]any{"paths": []string{"x", "y", "z"}}, "x (+2)"},
-		{map[string]any{"pattern": "foo", "replacement": secret}, `"foo"`},
+		{map[string]any{"pattern": "foo", "replacement": secret}, "pattern(len=3)"},
 		{map[string]any{"path": "multi\nline\tpath"}, "multi line path"},
 		{map[string]any{"source_url": "https://cdn.example.com/a/b.webp?sig=" + secret, "path": "img/b.webp"}, "cdn.example.com → img/b.webp"},
 		{map[string]any{"source_url": "::not a url" + secret, "path": "x"}, "? → x"},

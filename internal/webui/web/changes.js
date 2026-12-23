@@ -1,7 +1,7 @@
 // changes.js — Code Changes & Diff History modal backed by GET /api/changes,
 // GET /api/changes/{id}, and DELETE /api/changes.
 
-import { $, api, setStatus, ctx, getActiveWorkspace } from "./core.js";
+import { $, api, copyToClipboard, setStatus, ctx, getActiveWorkspace } from "./core.js";
 import { uiConfirm } from "./dialog.js";
 
 const recentFileBadges = new Map(); // path -> "M" | "N"
@@ -144,19 +144,6 @@ function formatRelTime(iso) {
 
 function isRelocateOp(op) {
   return op === "rename" || op === "move" || op === "copy";
-}
-
-function opGlyph(op) {
-  switch (op) {
-    case "create": return "＋";
-    case "edit": return "✎";
-    case "delete": return "🗑";
-    case "rename": return "→";
-    case "move": return "↪";
-    case "copy": return "⎘";
-    case "mkdir": return "📁";
-    default: return "•";
-  }
 }
 
 function renderTimeline() {
@@ -531,7 +518,7 @@ export function bindChanges() {
     btnCopy.addEventListener("click", async () => {
       if (!selectedDetail || !selectedDetail.diff) return;
       try {
-        await navigator.clipboard.writeText(selectedDetail.diff);
+        await copyToClipboard(selectedDetail.diff);
         setStatus("diff copied to clipboard");
       } catch (_) {
         setStatus("failed to copy diff", true);
@@ -576,8 +563,11 @@ export function bindChanges() {
 
   document.querySelectorAll(".changes-chip").forEach((chip) => {
     chip.addEventListener("click", () => {
-      document.querySelectorAll(".changes-chip").forEach((c) => c.classList.remove("is-active"));
-      chip.classList.add("is-active");
+      document.querySelectorAll(".changes-chip").forEach((c) => {
+        const active = c === chip;
+        c.classList.toggle("is-active", active);
+        c.setAttribute("aria-selected", active ? "true" : "false");
+      });
       activeFilter = chip.dataset.changeFilter || "all";
       applyChangesFilter();
     });

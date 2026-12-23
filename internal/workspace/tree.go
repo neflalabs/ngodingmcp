@@ -3,6 +3,7 @@ package workspace
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -60,15 +61,34 @@ func (w *Workspace) ProjectTree(rel string, maxDepth, maxEntries int) (string, e
 	return formatTree(rootLabel, paths, maxDepth, maxEntries), nil
 }
 
+const maxGitTreeOutputBytes = 4 << 20 // 4 MiB
+
+type cappedWriter struct {
+	buf      bytes.Buffer
+	limit    int
+	overflow bool
+}
+
+func (c *cappedWriter) Write(p []byte) (int, error) {
+	if c.buf.Len()+len(p) > c.limit {
+		c.overflow = true
+		return 0, errors.New("git ls-files output limit exceeded")
+	}
+	return c.buf.Write(p)
+}
+
 func (w *Workspace) gitTreePaths(dir string) ([]string, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	cmd.Dir = dir
-	out, err := cmd.Output()
-	if err != nil {
+	var cw cappedWriter
+	cw.limit = maxGitTreeOutputBytes
+	cmd.Stdout = &cw
+	if err := cmd.Run(); err != nil || cw.overflow {
 		return nil, false
 	}
+	out := cw.buf.Bytes()
 	parts := bytes.Split(out, []byte{0})
 	paths := make([]string, 0, len(parts))
 	for _, p := range parts {

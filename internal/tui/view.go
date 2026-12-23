@@ -98,7 +98,7 @@ func (m *Model) View() string {
 		b.WriteString("\n" + labelStyle.Render("Processes") + dimStyle.Render("  (ctrl+x stop all)") + "\n")
 		for _, p := range procs {
 			status := tuiProcessStatus(p)
-			line := "  " + p.Name + "  " + status + "  pid " + itoa(p.PID) + "  " + shortDuration(p.DurationMS)
+			line := m.clip("  " + p.Name + "  " + status + "  pid " + itoa(p.PID) + "  " + shortDuration(p.DurationMS))
 			if p.Running {
 				b.WriteString(okStyle.Render(line) + "\n")
 			} else {
@@ -185,10 +185,13 @@ func (m *Model) logLineCount(nprocs int) int {
 			n-- // token hint line
 		}
 	}
-	if m.errMsg != "" {
-		n--
-	} else if m.statusMsg != "" {
-		n--
+	msg := m.errMsg
+	if msg == "" {
+		msg = m.statusMsg
+	}
+	if msg != "" {
+		w := max(10, m.width-2)
+		n -= (len([]rune(msg)) + w - 1) / w
 	}
 	if m.allowSensitive {
 		n--

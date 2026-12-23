@@ -72,6 +72,13 @@
       setLoginVisualState("idle");
       triggerBurst();
 
+      const resetSubmit = () => {
+        submitting = false;
+        submit.disabled = false;
+        submit.classList.remove("busy");
+        submit.textContent = "Sign in";
+      };
+
       try {
         const res = await fetch(form.action, {
           method: "POST",
@@ -89,13 +96,6 @@
         const isLoginError =
           !res.ok ||
           (finalUrl && finalUrl.pathname === "/login" && finalUrl.searchParams.get("error") === "1");
-
-        const resetSubmit = () => {
-          submitting = false;
-          submit.disabled = false;
-          submit.classList.remove("busy");
-          submit.textContent = "Sign in";
-        };
 
         if (isLoginError) {
           setLoginVisualState("error");

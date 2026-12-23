@@ -273,7 +273,7 @@ func (u *UI) handleBrowseWorkspaceDirs(w http.ResponseWriter, r *http.Request) {
 	}
 	entries, err := os.ReadDir(target)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "directory is not readable or does not exist"})
 		return
 	}
 	dirs := make([]browseDirEntry, 0, len(entries))

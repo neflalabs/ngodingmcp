@@ -113,22 +113,29 @@ function addRootPath(p) {
   return true;
 }
 
+let pickerLoadSeq = 0;
+
 async function loadPickerDirs(path) {
+  const seq = ++pickerLoadSeq;
   wsState.picker.loading = true;
   wsState.picker.error = "";
   renderPicker();
   try {
     const target = path || "~";
     const res = await api("/workspaces/browse?path=" + encodeURIComponent(target));
+    if (seq !== pickerLoadSeq) return;
     wsState.picker.path = res.path || "";
     wsState.picker.parent = res.parent || "";
     wsState.picker.home = res.home || "";
     wsState.picker.dirs = Array.isArray(res.dirs) ? res.dirs : [];
   } catch (err) {
+    if (seq !== pickerLoadSeq) return;
     wsState.picker.error = err.message || "failed to load folders";
   } finally {
-    wsState.picker.loading = false;
-    renderPicker();
+    if (seq === pickerLoadSeq) {
+      wsState.picker.loading = false;
+      renderPicker();
+    }
   }
 }
 
@@ -840,9 +847,14 @@ export function bindWorkspaceListeners() {
     switchWsTab("form");
     $("wsFormName").focus();
   });
+  let wsFilterTimer = null;
   $("wsFilter").addEventListener("input", (ev) => {
     wsState.filter = ev.target.value;
-    renderWorkspaces();
+    if (wsFilterTimer) clearTimeout(wsFilterTimer);
+    wsFilterTimer = setTimeout(() => {
+      wsFilterTimer = null;
+      renderWorkspaces();
+    }, 120);
   });
   $("wsForm").addEventListener("submit", saveWorkspace);
   $("btnWsCancelEdit").addEventListener("click", () => {

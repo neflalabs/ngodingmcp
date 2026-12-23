@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"ngodingmcp/internal/gitutil"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -79,6 +80,10 @@ type Options struct {
 	CustomAllow []string
 	// CustomDeny holds hard-block rules evaluated before CustomAllow and Tier.
 	CustomDeny []string
+	// SkillsDir holds the trusted user skills directory (e.g. ~/.config/ngodingmcp/skills).
+	// When set on TierBuild or TierOps, Python scripts at <SkillsDir>/<skill>/scripts/*.py
+	// are auto-allowed while remaining arguments stay confined to the workspace root.
+	SkillsDir string
 }
 
 // Result describes one finished command.
@@ -102,6 +107,7 @@ type Runner struct {
 	yoloUntil    atomic.Int64 // Unix nano; 0 means inactive (in-memory only)
 	customAllow  []string
 	customDeny   []string
+	skillsDir    string
 	timeout      time.Duration
 	maxOutput    int
 	restart      func() (string, error)
@@ -168,6 +174,7 @@ func New(opts Options) (*Runner, error) {
 		tier:         tier,
 		customAllow:  customAllow,
 		customDeny:   customDeny,
+		skillsDir:    strings.TrimSpace(opts.SkillsDir),
 		timeout:      timeout,
 		maxOutput:    maxOutput,
 		restart:      opts.Restart,
@@ -240,11 +247,12 @@ func hardenGitArgv(argv []string) []string {
 	if len(argv) == 0 || filepath.Base(argv[0]) != "git" {
 		return argv
 	}
-	out := make([]string, 0, len(argv)+8)
+	out := make([]string, 0, len(argv)+10)
 	out = append(out, argv[0],
 		"-c", "core.hooksPath="+os.DevNull,
 		"-c", "core.fsmonitor=false",
 		"-c", "core.pager=cat",
+		"-c", "diff.external=",
 	)
 	if len(argv) > 1 {
 		sub := argv[1]
@@ -285,7 +293,7 @@ func (r *Runner) RunInDir(ctx context.Context, cwd string, argv []string) (Resul
 	cmd.Dir = dir
 	// Children could exfiltrate the parent's environment, so secrets are
 	// stripped; an allowlist of flags/commands still governs what runs.
-	cmd.Env = append(CleanEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(gitutil.SanitizeEnv(CleanEnv(os.Environ())), "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=https:ssh")
 	// Ensure cancellation (timeout) also terminates child processes spawned by
 	// the command, e.g. the workers started by package managers.
 	setProcessGroup(cmd)
@@ -376,18 +384,21 @@ func (r *Runner) Check(argv []string) error {
 	if err := checkBlockedFlags(argv); err != nil {
 		return err
 	}
+	if matched, err := r.checkTrustedSkillScript(argv); matched {
+		return err
+	}
 	if err := r.checkOutsidePaths(argv); err != nil {
 		return err
 	}
-	// Evaluation order: customDeny -> customAllow -> tier flag guards -> allowlist.
-	for _, rule := range r.customAllow {
-		if MatchCustomRule(argv, rule) {
-			return nil
-		}
-	}
+	// Evaluation order: customDeny -> yolo -> blockedFlags -> trustedSkill -> outsidePaths -> tier flag guards -> customAllow -> allowlist.
 	if r.tier != "" {
 		if err := checkTierFlags(r.tier, argv); err != nil {
 			return err
+		}
+	}
+	for _, rule := range r.customAllow {
+		if MatchCustomRule(argv, rule) {
+			return nil
 		}
 	}
 	if !r.allowed(argv) {
@@ -397,6 +408,39 @@ func (r *Runner) Check(argv []string) error {
 			}
 		}
 		return fmt.Errorf("%w: %s", ErrNotAllowed, cmdStr)
+	}
+	return nil
+}
+
+var gitBlockedFlags = []string{
+	"-c", "--config",
+	"--upload-pack", "--receive-pack",
+	"--template", "--exec-path",
+	"--ext-diff", "--textconv",
+	"--git-dir", "--work-tree",
+}
+
+func checkGitBlockedArgs(argv []string) error {
+	if len(argv) == 0 || filepath.Base(argv[0]) != "git" {
+		return nil
+	}
+	sub := ""
+	if len(argv) > 1 {
+		sub = argv[1]
+	}
+	for _, tok := range argv[1:] {
+		for _, flag := range gitBlockedFlags {
+			if tok == flag || strings.HasPrefix(tok, flag+"=") {
+				return fmt.Errorf("%w: git argument %q is not allowed", ErrNotAllowed, tok)
+			}
+		}
+		if (sub == "clone" || sub == "fetch" || sub == "pull") && (tok == "-u" || strings.HasPrefix(tok, "-u=")) {
+			return fmt.Errorf("%w: git argument %q is not allowed on %s", ErrNotAllowed, tok, sub)
+		}
+		lower := strings.ToLower(tok)
+		if strings.HasPrefix(lower, "file://") || strings.HasPrefix(lower, "ext::") {
+			return fmt.Errorf("%w: git transport %q is not allowed (only https/ssh permitted)", ErrNotAllowed, tok)
+		}
 	}
 	return nil
 }
@@ -412,7 +456,7 @@ func checkBlockedFlags(argv []string) error {
 			}
 		}
 	}
-	return nil
+	return checkGitBlockedArgs(argv)
 }
 
 // checkOutsidePaths rejects arguments that name files outside the workspace

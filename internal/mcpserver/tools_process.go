@@ -52,9 +52,13 @@ type processLogsOut struct {
 	Dropped   bool              `json:"dropped"`
 }
 
+func processControlAllowed(mgr *procman.Manager) bool {
+	return mgr.Tier() == "" || runner.AllowProcessControl(mgr.Tier())
+}
+
 // addProcessTools registers the consolidated process and sysproc tools backed by mgr.
 func addProcessTools(s *mcp.Server, mgr *procman.Manager) {
-	allowControl := mgr.Tier() == "" || runner.AllowProcessControl(mgr.Tier())
+	allowControl := processControlAllowed(mgr)
 	desc := "Manage background processes (no shell). action: start, list, logs"
 	if allowControl {
 		desc += ", stop, restart or stop_all"
@@ -153,7 +157,7 @@ func addProcessTools(s *mcp.Server, mgr *procman.Manager) {
 				Dropped:   logs.Dropped,
 			}, nil
 		case "stop":
-			if !allowControl {
+			if !processControlAllowed(activeMgr) {
 				return nil, nil, fmt.Errorf("process action=stop requires tier ops")
 			}
 			wait := in.Wait == nil || *in.Wait
@@ -163,7 +167,7 @@ func addProcessTools(s *mcp.Server, mgr *procman.Manager) {
 			}
 			return textResult(fmt.Sprintf("%s %s", info.Name, stopState(info, wait))), processInfoOut{Info: info}, nil
 		case "restart":
-			if !allowControl {
+			if !processControlAllowed(activeMgr) {
 				return nil, nil, fmt.Errorf("process action=restart requires tier ops")
 			}
 			info, err := activeMgr.Restart(in.Name, seconds(in.TimeoutSeconds))
@@ -172,7 +176,7 @@ func addProcessTools(s *mcp.Server, mgr *procman.Manager) {
 			}
 			return textResult(fmt.Sprintf("restarted %s (pid %d): %s", info.Name, info.PID, info.ArgvString())), processInfoOut{Info: info}, nil
 		case "stop_all":
-			if !allowControl {
+			if !processControlAllowed(activeMgr) {
 				return nil, nil, fmt.Errorf("process action=stop_all requires tier ops")
 			}
 			procs := activeMgr.StopAll(ctx, seconds(in.TimeoutSeconds))
@@ -184,7 +188,7 @@ func addProcessTools(s *mcp.Server, mgr *procman.Manager) {
 			}
 			return textResult(fmt.Sprintf("stopped processes; %d still running", running)), listProcessesOut{Processes: procs}, nil
 		default:
-			if allowControl {
+			if processControlAllowed(activeMgr) {
 				return nil, nil, fmt.Errorf("unknown action %q; use start, list, logs, stop, restart or stop_all", in.Action)
 			}
 			return nil, nil, fmt.Errorf("unknown action %q; use start, list or logs", in.Action)

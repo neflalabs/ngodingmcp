@@ -27,6 +27,18 @@ var updateGolden = flag.Bool("update", false, "rewrite testdata/tools.golden.jso
 
 const toolsGolden = "testdata/tools.golden.json"
 
+type contractWorkspaceSwitcher struct {
+	*fakeWorkspaceSwitcher
+}
+
+func (c *contractWorkspaceSwitcher) RegisterWorkspace(context.Context, string, string) (mcpserver.WorkspaceSwitchResult, error) {
+	return mcpserver.WorkspaceSwitchResult{}, nil
+}
+
+func (c *contractWorkspaceSwitcher) CopyBetweenWorkspaces(context.Context, mcpserver.CrossWorkspaceCopyRequest) (mcpserver.CrossWorkspaceCopyResult, error) {
+	return mcpserver.CrossWorkspaceCopyResult{}, nil
+}
+
 // TestToolContract pins what clients see for every tool: name, description,
 // annotations and input/output schemas, with every opt-in tool enabled.
 // Refactors must leave it unchanged; an intended change to a tool contract
@@ -56,7 +68,9 @@ func TestToolContract(t *testing.T) {
 		_ = mgr.Shutdown(ctx)
 	})
 	dl := fetch.New(fetch.Options{MaxBytes: 20 << 20})
-	switcher := &fakeWorkspaceSwitcher{ws: ws, targets: map[string]string{"default": root}, active: "default"}
+	switcher := &contractWorkspaceSwitcher{
+		fakeWorkspaceSwitcher: &fakeWorkspaceSwitcher{ws: ws, targets: map[string]string{"default": root}, active: "default"},
+	}
 
 	s := mcpserver.NewWithOptions(ws, "test", mcpserver.Options{Runner: run, Processes: mgr, Downloader: dl, Workspaces: switcher})
 	ctx := context.Background()

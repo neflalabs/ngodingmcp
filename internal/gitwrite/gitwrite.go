@@ -369,7 +369,11 @@ func (g *Git) requireRoot(ctx context.Context) error {
 		return err
 	}
 	top, err := filepath.EvalSymlinks(strings.TrimSpace(out))
-	if err != nil || filepath.Clean(top) != filepath.Clean(g.ws.Root()) {
+	rootResolved, rerr := filepath.EvalSymlinks(g.ws.Root())
+	if rerr != nil {
+		rootResolved = g.ws.Root()
+	}
+	if err != nil || filepath.Clean(top) != filepath.Clean(rootResolved) {
 		return ErrNotRoot
 	}
 	return nil
@@ -418,17 +422,17 @@ func (g *Git) run(ctx context.Context, o runOpts, args ...string) (string, strin
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if !o.noGuard {
-		if err := gitutil.CheckLocalConfig(ctx, g.ws.Root()); err != nil {
-			return "", "", err
-		}
-	}
 	timeout := g.timeout
 	if o.network {
 		timeout = g.remoteTimeout
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if !o.noGuard {
+		if err := gitutil.CheckLocalConfig(ctx, g.ws.Root()); err != nil {
+			return "", "", err
+		}
+	}
 
 	env := append(gitutil.SanitizeEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "GIT_EDITOR=true", "LC_ALL=C")
 	var netConfig []string
@@ -456,9 +460,7 @@ func (g *Git) run(ctx context.Context, o runOpts, args ...string) (string, strin
 	if o.stdin != "" {
 		cmd.Stdin = strings.NewReader(o.stdin)
 	}
-	if o.network {
-		detach(cmd)
-	}
+	detach(cmd)
 	if cmd.WaitDelay == 0 {
 		cmd.WaitDelay = 5 * time.Second
 	}

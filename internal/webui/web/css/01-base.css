@@ -291,7 +291,8 @@ input:focus, textarea:focus { border-color: var(--focus-border); }
   gap: 4px;
   margin-left: 6px;
 }
-.node:hover .node-actions { display: flex; }
+.node:hover .node-actions,
+.node:focus-within .node-actions { display: flex; }
 .node-actions button {
   padding: 1px 5px;
   font-size: 10px;

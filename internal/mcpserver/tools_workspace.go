@@ -101,15 +101,20 @@ func addWorkspaceTools(s *mcp.Server, switcher WorkspaceSwitcher) {
 
 type listWorkspacesArgs struct{}
 
+func requestContextWithSession(ctx context.Context, req *mcp.CallToolRequest) context.Context {
+	if sid := SessionIDFromRequest(req); sid != "" {
+		return WithSessionID(ctx, sid)
+	}
+	return ctx
+}
+
 func addListWorkspaces(s *mcp.Server, switcher WorkspaceSwitcher) {
 	addTextTool(s, &mcp.Tool{
 		Name:        "list_workspaces",
 		Description: "List saved workspaces (name, active status for this session, missing status) and any running background processes. Host paths are not exposed.",
 		Annotations: readOnly(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ listWorkspacesArgs) (*mcp.CallToolResult, any, error) {
-		if sid := SessionIDFromRequest(req); sid != "" {
-			ctx = WithSessionID(ctx, sid)
-		}
+		ctx = requestContextWithSession(ctx, req)
 		res, err := switcher.ListWorkspaces(ctx)
 		if err != nil {
 			return nil, nil, errors.New("cannot list saved workspaces")
@@ -155,6 +160,7 @@ func addSwitchWorkspace(s *mcp.Server, switcher WorkspaceSwitcher) {
 	addTextTool(s, &mcp.Tool{
 		Name:        switchWorkspaceToolName,
 		Description: "Switch this session's active workspace to another saved workspace by name. Background processes in the previous workspace continue running.",
+		Annotations: destructive(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in switchWorkspaceArgs) (*mcp.CallToolResult, any, error) {
 		name := strings.TrimSpace(in.Name)
 		if name == "" {
@@ -183,9 +189,7 @@ func addSessionInfo(s *mcp.Server, switcher WorkspaceSwitcher) {
 		Description: "Identify this MCP session: short session ID, token label (if any), and active workspace name. Host paths are not exposed.",
 		Annotations: readOnly(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
-		if sid := SessionIDFromRequest(req); sid != "" {
-			ctx = WithSessionID(ctx, sid)
-		}
+		ctx = requestContextWithSession(ctx, req)
 		res, err := switcher.SessionInfo(ctx)
 		if err != nil {
 			return nil, nil, errors.New("cannot identify current session")
@@ -218,14 +222,13 @@ func addRegisterWorkspace(s *mcp.Server, registrar WorkspaceRegistrar) {
 	addTextTool(s, &mcp.Tool{
 		Name:        registerWorkspaceToolName,
 		Description: "Register a subfolder inside a configured workspaceRoots parent directory as a saved workspace. Rejects absolute paths, .., and symlink escapes. Host paths are not exposed.",
+		Annotations: destructive(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in registerWorkspaceArgs) (*mcp.CallToolResult, any, error) {
 		relPath := strings.TrimSpace(in.Path)
 		if relPath == "" {
 			return nil, nil, errors.New("path must not be empty")
 		}
-		if sid := SessionIDFromRequest(req); sid != "" {
-			ctx = WithSessionID(ctx, sid)
-		}
+		ctx = requestContextWithSession(ctx, req)
 		res, err := registrar.RegisterWorkspace(ctx, strings.TrimSpace(in.Name), relPath)
 		if err != nil {
 			return nil, nil, err
@@ -247,6 +250,7 @@ func addCopyBetweenWorkspaces(s *mcp.Server, copier CrossWorkspaceCopier) {
 	addTextTool(s, &mcp.Tool{
 		Name:        copyBetweenWorkspacesToolName,
 		Description: "Copy or move a regular file (text or binary) between two named workspaces with sensitive-file guards enforced on both sides and change history recorded on the destination. Never exposes host paths or allows '..' traversal.",
+		Annotations: destructive(),
 	}, func(ctx context.Context, req *mcp.CallToolRequest, in copyBetweenWorkspacesArgs) (*mcp.CallToolResult, any, error) {
 		if strings.TrimSpace(in.FromWorkspace) == "" || strings.TrimSpace(in.ToWorkspace) == "" {
 			return nil, nil, errors.New("from_workspace and to_workspace must not be empty")
@@ -254,9 +258,7 @@ func addCopyBetweenWorkspaces(s *mcp.Server, copier CrossWorkspaceCopier) {
 		if strings.TrimSpace(in.FromPath) == "" || strings.TrimSpace(in.ToPath) == "" {
 			return nil, nil, errors.New("from_path and to_path must not be empty")
 		}
-		if sid := SessionIDFromRequest(req); sid != "" {
-			ctx = WithSessionID(ctx, sid)
-		}
+		ctx = requestContextWithSession(ctx, req)
 		res, err := copier.CopyBetweenWorkspaces(ctx, CrossWorkspaceCopyRequest{
 			FromWorkspace: strings.TrimSpace(in.FromWorkspace),
 			FromPath:      strings.TrimSpace(in.FromPath),

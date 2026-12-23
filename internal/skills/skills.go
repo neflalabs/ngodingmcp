@@ -2,6 +2,8 @@ package skills
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -33,6 +35,24 @@ func DefaultDir() (string, error) {
 		dir = filepath.Join(home, ".config")
 	}
 	return filepath.Join(dir, "ngodingmcp", "skills"), nil
+}
+
+const maxSkillFileBytes = 1 << 20
+
+func readSkillFileLimited(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxSkillFileBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxSkillFileBytes {
+		return nil, fmt.Errorf("skill file exceeds %d bytes", maxSkillFileBytes)
+	}
+	return data, nil
 }
 
 // ListFromDir scans root for subdirectories containing SKILL.md.
@@ -68,7 +88,7 @@ func ListFromDir(root string) ([]Skill, error) {
 			continue
 		}
 		skillPath := filepath.Join(skillDir, "SKILL.md")
-		data, err := os.ReadFile(skillPath)
+		data, err := readSkillFileLimited(skillPath)
 		if err != nil {
 			continue
 		}
@@ -132,7 +152,7 @@ func ReadFile(root, name, relPath string) (string, error) {
 	if err := ensureContained(skillDir, target); err != nil {
 		return "", err
 	}
-	data, err := os.ReadFile(target)
+	data, err := readSkillFileLimited(target)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return "", ErrNotFound
@@ -144,6 +164,9 @@ func ReadFile(root, name, relPath string) (string, error) {
 
 // WriteFile atomically writes SKILL.md (when relPath is empty) or a supporting file inside a skill directory.
 func WriteFile(root, name, relPath, content string) (string, error) {
+	if int64(len(content)) > maxSkillFileBytes {
+		return "", fmt.Errorf("skill file exceeds %d bytes", maxSkillFileBytes)
+	}
 	if strings.TrimSpace(root) == "" || !isSafeSegment(name) {
 		return "", ErrInvalidSkill
 	}
@@ -185,6 +208,9 @@ func WriteFile(root, name, relPath, content string) (string, error) {
 		return "", ErrInvalidSkill
 	}
 	target := filepath.Join(parentDir, filepath.Base(cleanedRel))
+	if info, err := os.Lstat(target); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return "", ErrInvalidSkill
+	}
 	tmp, err := os.CreateTemp(parentDir, ".skill-tmp-*")
 	if err != nil {
 		return "", err
@@ -319,12 +345,19 @@ func ensureContained(base, target string) error {
 }
 
 func isSafeSegment(s string) bool {
-	s = strings.TrimSpace(s)
-	if s == "" || s == "." || s == ".." {
+	if s == "" || s == "." || s == ".." || strings.TrimSpace(s) != s {
+		return false
+	}
+	if strings.HasPrefix(s, "-") || strings.HasPrefix(s, ".") || strings.HasSuffix(s, ".") {
 		return false
 	}
 	if strings.ContainsAny(s, `/\`) {
 		return false
+	}
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
 	}
 	return true
 }
@@ -346,6 +379,9 @@ func parseFrontmatter(content string) (name, description, body string) {
 		return "", "", content
 	}
 	for _, line := range strings.Split(frontmatter, "\n") {
+		if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
+			continue
+		}
 		line = strings.TrimSpace(line)
 		if k, v, ok := strings.Cut(line, ":"); ok {
 			key := strings.ToLower(strings.TrimSpace(k))

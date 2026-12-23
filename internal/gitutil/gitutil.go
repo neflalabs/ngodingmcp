@@ -4,7 +4,9 @@
 package gitutil
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -66,13 +68,15 @@ func (b *CappedBuffer) Truncated() bool {
 // system config are trusted; .git/config can be written by anything in the
 // workspace. Git lowercases section and variable names in --list output.
 var UntrustedLocalKeys = []*regexp.Regexp{
-	regexp.MustCompile(`^core\.(sshcommand|askpass|gitproxy|fsmonitor)$`),
+	regexp.MustCompile(`^core\.(sshcommand|askpass|gitproxy|fsmonitor|editor|pager|attributesfile|excludesfile|alternaterefscommand)$`),
 	regexp.MustCompile(`^credential\.(.+\.)?helper$`),
 	regexp.MustCompile(`^url\..+\.(insteadof|pushinsteadof)$`),
 	regexp.MustCompile(`^remote\..+\.(uploadpack|receivepack)$`),
 	regexp.MustCompile(`^filter\..+\.(clean|smudge|process)$`),
 	regexp.MustCompile(`^diff\.(external|.+\.(textconv|command))$`),
 	regexp.MustCompile(`^merge\..+\.driver$`),
+	regexp.MustCompile(`^gpg\.(.+\.)?program$`),
+	regexp.MustCompile(`^tar\..+\.command$`),
 	regexp.MustCompile(`^include\.`),
 	regexp.MustCompile(`^includeif\.`),
 	// Network steering: a repo can point fetch/push at a proxy that reads
@@ -107,14 +111,29 @@ func CheckLocalConfig(ctx context.Context, root string) error {
 	cmd.Dir = root
 	cmd.Env = append(SanitizeEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	cmd.WaitDelay = 5 * time.Second
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		// Not a repository yet (Init), no local values at all, or an
-		// unreadable config: in all three cases every guarded command
-		// re-validates the repository itself and git refuses to run on a
-		// config it cannot parse. The guard only adds a refusal; it is
-		// not the hard boundary.
-		return nil
+		// Exit code 1 means the local config has no entries (or does not exist).
+		// Any timeout/cancellation or unexpected execution failure fails closed.
+		var ee *exec.ExitError
+		if errors.As(err, &ee) && ee.ExitCode() == 1 {
+			return nil
+		}
+		errMsg := strings.TrimSpace(stderr.String())
+		lowErr := strings.ToLower(errMsg)
+		if errors.As(err, &ee) && ee.ExitCode() == 128 &&
+			(strings.Contains(lowErr, "git repository") || strings.Contains(lowErr, "no such file or directory")) {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return fmt.Errorf("check local git config: %w", ctx.Err())
+		}
+		if errMsg != "" {
+			return fmt.Errorf("check local git config: %w: %s", err, errMsg)
+		}
+		return fmt.Errorf("check local git config: %w", err)
 	}
 	var bad []string
 	for _, key := range strings.Split(string(out), "\n") {
@@ -154,6 +173,10 @@ var envDenylist = map[string]bool{
 	"GIT_SSH_COMMAND":                  true,
 	"GIT_SSH_VARIANT":                  true,
 	"GIT_ASKPASS":                      true,
+	"GIT_PROXY_COMMAND":                true,
+	"SSH_ASKPASS":                      true,
+	"LD_PRELOAD":                       true,
+	"DYLD_INSERT_LIBRARIES":            true,
 	"GIT_CONFIG_PARAMETERS":            true,
 	"GIT_CONFIG_GLOBAL":                true,
 	"GIT_CONFIG_SYSTEM":                true,
@@ -168,10 +191,11 @@ func SanitizeEnv(env []string) []string {
 	out := make([]string, 0, len(env))
 	for _, kv := range env {
 		key, _, _ := strings.Cut(kv, "=")
-		if envDenylist[key] {
+		upper := strings.ToUpper(key)
+		if envDenylist[upper] {
 			continue
 		}
-		if strings.HasPrefix(key, "GIT_CONFIG_KEY_") || strings.HasPrefix(key, "GIT_CONFIG_VALUE_") {
+		if strings.HasPrefix(upper, "GIT_CONFIG_KEY_") || strings.HasPrefix(upper, "GIT_CONFIG_VALUE_") {
 			continue
 		}
 		out = append(out, kv)

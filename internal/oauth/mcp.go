@@ -75,6 +75,9 @@ func (s *Server) acceptMCP(r *http.Request) (mcpOutcome, string, *auth.Principal
 		return mcpUnauthenticated, "", nil
 	}
 	if len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
+		if s.auth != nil && !s.auth.AllowsOAuth() {
+			return mcpRejectedInvalid, "", nil
+		}
 		token := strings.TrimSpace(h[7:])
 		if token == "" {
 			return mcpRejectedInvalid, "", nil

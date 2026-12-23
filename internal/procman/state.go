@@ -2,6 +2,7 @@ package procman
 
 import (
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -62,28 +63,34 @@ func (m *Manager) saveState() {
 
 	data, err := json.MarshalIndent(items, "", "  ")
 	if err != nil {
+		slog.Default().Warn("procman saveState marshal failed", "path", m.statePath, "err", err)
 		return
 	}
 	dir := filepath.Dir(m.statePath)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
+		slog.Default().Warn("procman saveState mkdir failed", "dir", dir, "err", err)
 		return
 	}
 	tmp, err := os.CreateTemp(dir, ".processes-*.tmp")
 	if err != nil {
+		slog.Default().Warn("procman saveState create temp failed", "dir", dir, "err", err)
 		return
 	}
 	tmpName := tmp.Name()
 	if _, err := tmp.Write(data); err != nil {
+		slog.Default().Warn("procman saveState write failed", "path", m.statePath, "err", err)
 		_ = tmp.Close()
 		_ = os.Remove(tmpName)
 		return
 	}
 	if err := tmp.Close(); err != nil {
+		slog.Default().Warn("procman saveState close failed", "path", m.statePath, "err", err)
 		_ = os.Remove(tmpName)
 		return
 	}
 	_ = os.Chmod(tmpName, 0o600)
 	if err := os.Rename(tmpName, m.statePath); err != nil {
+		slog.Default().Warn("procman saveState rename failed", "path", m.statePath, "err", err)
 		_ = os.Remove(tmpName)
 	}
 }
@@ -104,16 +111,18 @@ func (m *Manager) loadState() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, it := range items {
-		if it.Name == "" || it.PID <= 0 {
+		if it.Name == "" || !nameRE.MatchString(it.Name) || it.PID <= 1 {
 			continue
 		}
 		if _, exists := m.procs[it.Name]; exists {
 			continue
 		}
-		alive := it.Running && pidAlive(it.PID)
-		if alive && it.StartTicks > 0 {
-			if cur, ok := pidStartTicks(it.PID); ok && cur != it.StartTicks {
-				// PID was recycled by the OS for a different process.
+		alive := it.Running && it.PID != os.Getpid() && pidAlive(it.PID)
+		if alive {
+			// Refuse unverified PID adoption when start ticks were not recorded
+			// or cannot be read on this platform (guards against PID recycling).
+			cur, ok := pidStartTicks(it.PID)
+			if it.StartTicks <= 0 || !ok || cur != it.StartTicks {
 				alive = false
 			}
 		}

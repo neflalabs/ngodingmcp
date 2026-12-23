@@ -100,9 +100,15 @@ func (w *Workspace) ReadSymbol(rel, name string) (ReadResult, Symbol, error) {
 			endLine = total
 		}
 		start := lineStartOffset(content, startLine)
+		if start < 0 || start > len(content) {
+			start = 0
+		}
 		end := lineStartOffset(content, endLine+1)
-		if end == -1 {
+		if end == -1 || end > len(content) {
 			end = len(content)
+		}
+		if end < start {
+			end = start
 		}
 		return ReadResult{
 			Path:       relPath,
@@ -148,6 +154,9 @@ func goOutline(name, src string) ([]Symbol, error) {
 	for _, decl := range f.Decls {
 		switch d := decl.(type) {
 		case *ast.FuncDecl:
+			if d.Name == nil {
+				continue
+			}
 			if d.Recv != nil && len(d.Recv.List) > 0 {
 				add(d, receiverTypeName(d.Recv.List[0].Type)+"."+d.Name.Name, "method")
 			} else {
@@ -157,7 +166,7 @@ func goOutline(name, src string) ([]Symbol, error) {
 			switch d.Tok {
 			case token.TYPE:
 				for _, spec := range d.Specs {
-					if ts, ok := spec.(*ast.TypeSpec); ok {
+					if ts, ok := spec.(*ast.TypeSpec); ok && ts.Name != nil {
 						add(ts, ts.Name.Name, "type")
 					}
 				}

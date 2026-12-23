@@ -115,6 +115,11 @@ func saveState(path string, st *persistedState) error {
 		cleanup()
 		return errors.New("write oauth state: " + err.Error())
 	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return errors.New("write oauth state: " + err.Error())
+	}
 	if err := tmp.Close(); err != nil {
 		cleanup()
 		return errors.New("write oauth state: " + err.Error())

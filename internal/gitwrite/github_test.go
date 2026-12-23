@@ -43,7 +43,7 @@ func TestCreateGitHubRepo(t *testing.T) {
 		t.Fatalf("origin = %q", got)
 	}
 	b, _ := os.ReadFile(log)
-	if want := "repo\ncreate\ndemo\n--private\n--description\nDemo repo\nPROMPT=1\n"; string(b) != want {
+	if want := "repo\ncreate\ndemo\n--private\n--description=Demo repo\nPROMPT=1\n"; string(b) != want {
 		t.Fatalf("gh args = %q, want %q", b, want)
 	}
 

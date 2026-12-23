@@ -14,11 +14,9 @@ type Module string
 const (
 	// ModuleInspect: workspace_stats, count_tokens.
 	ModuleInspect Module = "inspect"
-	// ModuleGitWrite: git_init, git_add, git_unstage, git_commit,
-	// git_create_branch, git_switch_branch.
+	// ModuleGitWrite: git_write (init, add, unstage, commit, create_branch, switch_branch).
 	ModuleGitWrite Module = "git_write"
-	// ModuleGitRemote: git_remote, git_fetch, git_pull, git_push, git_merge
-	// and the GitHub tools (git_github_*).
+	// ModuleGitRemote: git_remote and github.
 	ModuleGitRemote Module = "git_remote"
 )
 

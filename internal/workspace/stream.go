@@ -51,6 +51,9 @@ func (w *Workspace) CheckWritable(rel string, overwrite bool) (string, error) {
 	if full == w.Root() {
 		return "", ErrIsDir
 	}
+	if w.scriptWriteBlocked(full) {
+		return "", ErrScriptLocked
+	}
 	info, err := os.Stat(full)
 	switch {
 	case err == nil && info.IsDir():
@@ -118,6 +121,9 @@ func (w *Workspace) WriteStream(rel string, r io.Reader, opts StreamOptions) (St
 			return StreamResult{}, err
 		}
 	}
+	if w.scriptWriteBlocked(full) || w.scriptWriteBlocked(target) {
+		return StreamResult{}, ErrScriptLocked
+	}
 	existed := false
 	chmod := os.FileMode(0o644)
 	if st, statErr := os.Stat(target); statErr == nil {
@@ -136,6 +142,9 @@ func (w *Workspace) WriteStream(rel string, r io.Reader, opts StreamOptions) (St
 	// check and putting the file in place; with overwrite on, rename
 	// replaces atomically.
 	if !opts.Overwrite {
+		if _, err := w.CheckWritable(relp, false); err != nil {
+			return StreamResult{}, err
+		}
 		if err := os.Link(tmpName, full); err != nil {
 			if errors.Is(err, os.ErrExist) {
 				return StreamResult{}, ErrExists

@@ -173,7 +173,7 @@ func gitMessageResult(msg string, err error) (*mcp.CallToolResult, any, error) {
 func addGitWriteTools(s *mcp.Server, g *gitwrite.Git) {
 	addUntypedTool(s, &mcp.Tool{
 		Name:        "git_write",
-		Description: "Local git write operations (non-destructive). action: init, add, unstage, commit, create_branch or switch_branch. Sensitive files are skipped/refused.",
+		Description: "Local git write operations. action: init, add, unstage, commit, create_branch or switch_branch. Sensitive files are skipped/refused.",
 		Annotations: destructive(),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in gitWriteArgs) (*mcp.CallToolResult, any, error) {
 		unlock := lockWrite(ctx)

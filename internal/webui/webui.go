@@ -173,11 +173,11 @@ func (u *UI) API() http.Handler {
 func apiScope(r *http.Request) auth.Scope {
 	p := r.URL.Path
 	switch {
-	case strings.HasPrefix(p, "/settings"), p == "/restart":
+	case strings.HasPrefix(p, "/settings"), p == "/restart", p == "/workspaces/browse":
 		return auth.ScopeAdmin
 	case r.Method == http.MethodGet || r.Method == http.MethodHead:
 		return auth.ScopeRead
-	case strings.HasPrefix(p, "/processes"):
+	case strings.HasPrefix(p, "/processes"), strings.HasPrefix(p, "/yolo"):
 		return auth.ScopeAdmin
 	default:
 		return auth.ScopeWrite
@@ -303,6 +303,11 @@ func decodeJSON(r *http.Request, v any) error {
 func decodeOptionalJSON(r *http.Request, v any) error {
 	defer r.Body.Close()
 	if !jsonContentType(r) && r.ContentLength != 0 {
+		var buf [1]byte
+		n, err := r.Body.Read(buf[:])
+		if n == 0 && (err == nil || errors.Is(err, io.EOF)) {
+			return nil
+		}
 		return errWrongContentType
 	}
 	dec := json.NewDecoder(io.LimitReader(r.Body, 16<<20))

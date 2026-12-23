@@ -118,8 +118,12 @@ func New(opts Options) *Client {
 	if opts.MaxRedirects <= 0 {
 		opts.MaxRedirects = DefaultMaxRedirects
 	}
-	for i, h := range opts.AllowHosts {
-		opts.AllowHosts[i] = strings.ToLower(strings.TrimSpace(h))
+	if len(opts.AllowHosts) > 0 {
+		allow := make([]string, len(opts.AllowHosts))
+		for i, h := range opts.AllowHosts {
+			allow[i] = strings.ToLower(strings.TrimSpace(h))
+		}
+		opts.AllowHosts = allow
 	}
 	c := &Client{opts: opts}
 
@@ -247,7 +251,7 @@ func (c *Client) checkURL(u *url.URL) error {
 func hostAllowed(host string, allow []string) bool {
 	for _, a := range allow {
 		if suffix, ok := strings.CutPrefix(a, "*."); ok {
-			if strings.HasSuffix(host, "."+suffix) {
+			if suffix != "" && strings.HasSuffix(host, "."+suffix) {
 				return true
 			}
 			continue

@@ -88,11 +88,13 @@ func (w *Workspace) Switch(ctx context.Context, s Settings, during func() error)
 	if s.Root == "" || !filepath.IsAbs(s.Root) {
 		return errors.New("switch: root must be an absolute path")
 	}
+	ticker := time.NewTicker(25 * time.Millisecond)
+	defer ticker.Stop()
 	for !w.gate.TryLock() {
 		select {
 		case <-ctx.Done():
 			return ErrBusy
-		case <-time.After(25 * time.Millisecond):
+		case <-ticker.C:
 		}
 	}
 	defer w.gate.Unlock()
@@ -106,7 +108,11 @@ func (w *Workspace) Switch(ctx context.Context, s Settings, during func() error)
 	if w.history.Load() != nil {
 		var buf *changehistory.Buffer
 		if histPath, err := changehistory.DefaultHistoryPath(s.Root); err == nil {
-			buf, _ = changehistory.New(changehistory.Options{Path: histPath})
+			opts := changehistory.Options{Path: histPath}
+			if snapDir, err := changehistory.DefaultSnapshotDir(s.Root); err == nil {
+				opts.SnapshotDir = snapDir
+			}
+			buf, _ = changehistory.New(opts)
 		}
 		if buf == nil {
 			buf, _ = changehistory.New(changehistory.Options{})

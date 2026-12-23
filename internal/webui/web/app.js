@@ -7,6 +7,7 @@ import {
   lineNumbers,
   state,
   api,
+  copyToClipboard,
   setStatus,
   isMobileViewport,
   setSidebarCollapsed,
@@ -156,6 +157,7 @@ function handleWorkspaceEvent(ev) {
     state.expandedDirs.clear();
     clearTabs();
     resetChanges();
+    if (procLogs.name) closeProcLogs();
     loadWorkspaces()
       .then(() => {
         if ($("workspacesModal").open) renderWorkspaces();
@@ -278,8 +280,22 @@ function connectWorkspaceEvents() {
     }
   };
 
+  let lastAuthProbe = 0;
   es.onerror = () => {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      state.sseState = "offline";
+      return;
+    }
     state.sseState = "reconnecting";
+    const now = Date.now();
+    if (now - lastAuthProbe > 10000) {
+      lastAuthProbe = now;
+      fetch("/api/info", { credentials: "same-origin" })
+        .then((res) => {
+          if (res.status === 401) window.location.assign("/login");
+        })
+        .catch(() => {});
+    }
   };
 }
 
@@ -357,7 +373,7 @@ function renderClientTokens() {
     btnCopy.textContent = "copy";
     btnCopy.addEventListener("click", async () => {
       try {
-        await navigator.clipboard.writeText(ct.token);
+        await copyToClipboard(ct.token);
         btnCopy.textContent = "copied";
         setTimeout(() => { btnCopy.textContent = "copy"; }, 1200);
       } catch {
@@ -589,6 +605,11 @@ async function openSettingsModal() {
 }
 
 async function saveSettings() {
+  const pendingTok = $("settingsNewClientToken") ? $("settingsNewClientToken").value.trim() : "";
+  if (pendingTok) {
+    setStatus('new client token is filled — click "Add token" before saving (or clear the field)', true);
+    return;
+  }
   const publicUrl = $("settingsPublicURL").value.trim();
   const trustedProxies = $("settingsTrustedProxies").value
     .split(",")

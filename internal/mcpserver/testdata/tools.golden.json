@@ -34,6 +34,51 @@
   },
   {
     "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Copy or move a regular file (text or binary) between two named workspaces with sensitive-file guards enforced on both sides and change history recorded on the destination. Never exposes host paths or allows '..' traversal.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "from_path": {
+          "description": "source file path relative to from_workspace root",
+          "type": "string"
+        },
+        "from_workspace": {
+          "description": "source workspace name from list_workspaces",
+          "type": "string"
+        },
+        "move": {
+          "description": "remove source file after successful atomic write to destination (default false)",
+          "type": "boolean"
+        },
+        "overwrite": {
+          "description": "overwrite destination if it already exists (default false)",
+          "type": "boolean"
+        },
+        "to_path": {
+          "description": "destination file path relative to to_workspace root",
+          "type": "string"
+        },
+        "to_workspace": {
+          "description": "destination workspace name from list_workspaces",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from_workspace",
+        "from_path",
+        "to_workspace",
+        "to_path"
+      ],
+      "type": "object"
+    },
+    "name": "copy_between_workspaces"
+  },
+  {
+    "annotations": {
       "idempotentHint": false,
       "readOnlyHint": true
     },
@@ -405,7 +450,7 @@
       "idempotentHint": false,
       "readOnlyHint": false
     },
-    "description": "Local git write operations (non-destructive). action: init, add, unstage, commit, create_branch or switch_branch. Sensitive files are skipped/refused.",
+    "description": "Local git write operations. action: init, add, unstage, commit, create_branch or switch_branch. Sensitive files are skipped/refused.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -973,6 +1018,32 @@
       "idempotentHint": false,
       "readOnlyHint": false
     },
+    "description": "Register a subfolder inside a configured workspaceRoots parent directory as a saved workspace. Rejects absolute paths, .., and symlink escapes. Host paths are not exposed.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "optional unique workspace name; defaults to the folder name",
+          "type": "string"
+        },
+        "path": {
+          "description": "relative subfolder path inside one of the configured workspaceRoots (no absolute paths or ..)",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "register_workspace"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
     "description": "Replace an inclusive range of 1-based lines with new content.",
     "inputSchema": {
       "additionalProperties": false,
@@ -1231,6 +1302,11 @@
     "name": "skill"
   },
   {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
     "description": "Switch this session's active workspace to another saved workspace by name. Background processes in the previous workspace continue running.",
     "inputSchema": {
       "additionalProperties": false,
@@ -1266,8 +1342,11 @@
           "type": "string"
         },
         "cwd_only": {
-          "description": "only processes with cwd inside active workspace (find)",
-          "type": "boolean"
+          "description": "only processes with cwd inside active workspace, default true (find)",
+          "type": [
+            "null",
+            "boolean"
+          ]
         },
         "force": {
           "description": "send SIGKILL immediately (kill_pid)",

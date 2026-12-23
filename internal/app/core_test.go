@@ -1,6 +1,10 @@
 package app
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestNewCoreBuildsRuntimeWithoutFrontEnd(t *testing.T) {
 	core, err := NewCore(Config{Root: t.TempDir(), Version: "test"})
@@ -42,5 +46,39 @@ func TestNewCoreEnablesOptInHelpers(t *testing.T) {
 	}
 	if core.Restarter == nil {
 		t.Fatal("restarter missing")
+	}
+}
+
+func TestNewCoreWiresSkillsDirIntoRunner(t *testing.T) {
+	cfgHome := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfgHome)
+
+	scriptsDir := filepath.Join(cfgHome, "ngodingmcp", "skills", "taskdev", "scripts")
+	if err := os.MkdirAll(scriptsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfgHome, "ngodingmcp", "skills", "taskdev", "SKILL.md"), []byte("---\nname: taskdev\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(scriptsDir, "taskdev_cli.py")
+	if err := os.WriteFile(script, []byte("print('ok')\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	core, err := NewCore(Config{
+		Root:     t.TempDir(),
+		Version:  "test",
+		AllowRun: true,
+	})
+	if err != nil {
+		t.Fatalf("NewCore: %v", err)
+	}
+	if err := core.Runner.Check([]string{"python3", script, "validate", "--root", "TaskDev"}); err != nil {
+		t.Fatalf("expected trusted skill script allowed, got %v", err)
+	}
+	// Switching workspace root must preserve SkillsDir trust.
+	core.Runner.SetRoot(t.TempDir())
+	if err := core.Runner.Check([]string{"python3", script, "next", "--json"}); err != nil {
+		t.Fatalf("expected trusted skill script allowed after SetRoot, got %v", err)
 	}
 }

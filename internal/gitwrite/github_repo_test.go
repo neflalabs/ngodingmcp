@@ -63,7 +63,7 @@ esac
 		t.Fatal(err)
 	}
 	got := string(calls)
-	for _, want := range []string{"repo edit", "--description", "Updated MCP server", "--homepage", "https://neflalabs.dev", "--add-topic", "mcp", "--remove-topic", "old-topic"} {
+	for _, want := range []string{"repo edit", "--description=Updated MCP server", "--homepage=https://neflalabs.dev", "--add-topic=mcp", "--remove-topic=old-topic"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("gh log missing %q:\n%s", want, got)
 		}

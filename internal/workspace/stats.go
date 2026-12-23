@@ -283,9 +283,12 @@ func (w *Workspace) countFile(full, relp string) (TokenCount, error) {
 	}
 	sz := info.Size()
 	var lines int
-	if sz <= w.MaxRead() {
-		if data, err := os.ReadFile(full); err == nil && !looksBinary(data) {
+	if data, _, put, ok := w.readForBulkPooled(full); ok {
+		if !looksBinary(data) {
 			lines = countLinesBytes(data)
+		}
+		if put != nil {
+			put()
 		}
 	}
 	return TokenCount{

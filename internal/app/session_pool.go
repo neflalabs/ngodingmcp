@@ -156,6 +156,11 @@ func (r *sessionRegistry) writeSnapshot(path string, out map[string]persistedSes
 		_ = os.Remove(tmpPath)
 		return err
 	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
 	if err := tmp.Close(); err != nil {
 		_ = os.Remove(tmpPath)
 		return err
@@ -311,10 +316,11 @@ func (r *sessionRegistry) delete(id string) {
 }
 
 func (r *sessionRegistry) hasRoot(root string) bool {
+	target := canonicalRoot(root)
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	for _, st := range r.sessions {
-		if st.root == root {
+		if st.root == root || canonicalRoot(st.root) == target {
 			return true
 		}
 	}
@@ -469,30 +475,45 @@ func (p *workspacePool) get(root string) (*poolEntry, bool) {
 
 func (p *workspacePool) getOrCreate(settings workspace.Settings) (*poolEntry, error) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if e, ok := p.entries[settings.Root]; ok {
 		e.lastUsed = p.now()
+		p.mu.Unlock()
 		return e, nil
 	}
-	if p.factory == nil {
+	factory := p.factory
+	p.mu.Unlock()
+
+	if factory == nil {
 		return nil, workspace.ErrBusy
 	}
-	e, err := p.factory(settings)
+	created, err := factory(settings)
 	if err != nil {
 		return nil, err
 	}
-	e.lastUsed = p.now()
-	p.entries[settings.Root] = e
-	return e, nil
+
+	p.mu.Lock()
+	if existing, ok := p.entries[settings.Root]; ok {
+		existing.lastUsed = p.now()
+		p.mu.Unlock()
+		return existing, nil
+	}
+	created.lastUsed = p.now()
+	p.entries[settings.Root] = created
+	p.mu.Unlock()
+	return created, nil
 }
 
 func (p *workspacePool) sweepIdle(ttl time.Duration, hasSession func(root string) bool, defaultRoot string) int {
 	cutoff := p.now().Add(-ttl)
+	defaultCanon := ""
+	if defaultRoot != "" {
+		defaultCanon = canonicalRoot(defaultRoot)
+	}
 	evicted := 0
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for root, e := range p.entries {
-		if root == defaultRoot {
+		if root == defaultRoot || (defaultCanon != "" && canonicalRoot(root) == defaultCanon) {
 			continue
 		}
 		if hasSession != nil && hasSession(root) {

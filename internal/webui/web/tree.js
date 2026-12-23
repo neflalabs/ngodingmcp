@@ -31,8 +31,13 @@ export async function renderDir(parent, dir, token = treeLoadToken) {
   if (token !== treeLoadToken) return;
   for (const entry of data.entries) {
     const li = document.createElement("li");
+    li.setAttribute("role", "treeitem");
+    if (entry.isDir) {
+      li.setAttribute("aria-expanded", state.expandedDirs.has(entry.path) ? "true" : "false");
+    }
     const row = document.createElement("div");
     row.className = "node " + (entry.isDir ? "dir" : "file");
+    row.tabIndex = 0;
     row.title = entry.path;
 
     if (entry.isDir) {
@@ -188,8 +193,8 @@ export function pruneExpandedDirs(targetPath, isDir) {
   }
 }
 
-export async function renamePath(oldPath, isDir) {
-  const to = await uiPrompt(`Rename ${isDir ? "folder" : "file"}:`, oldPath, { title: "Rename" });
+async function relocatePath(oldPath, isDir, { label, title, placeholder, verb }) {
+  const to = await uiPrompt(label, oldPath, placeholder ? { title, placeholder } : { title });
   if (!to || to === oldPath) return;
   try {
     const data = await api("/rename", {
@@ -200,31 +205,27 @@ export async function renamePath(oldPath, isDir) {
     ctx.remapTabPaths(oldPath, data.path);
     await loadTree();
     setActiveNode(state.currentPath);
-    setStatus(`Renamed to ${data.path}`);
+    setStatus(`${verb} to ${data.path}`);
   } catch (err) {
     setStatus(err.message, true);
   }
 }
 
-export async function movePath(oldPath, isDir) {
-  const to = await uiPrompt(`Move ${isDir ? "folder" : "file"} to (relative path):`, oldPath, {
+export function renamePath(oldPath, isDir) {
+  return relocatePath(oldPath, isDir, {
+    label: `Rename ${isDir ? "folder" : "file"}:`,
+    title: "Rename",
+    verb: "Renamed",
+  });
+}
+
+export function movePath(oldPath, isDir) {
+  return relocatePath(oldPath, isDir, {
+    label: `Move ${isDir ? "folder" : "file"} to (relative path):`,
     title: "Move",
     placeholder: "target/folder/name",
+    verb: "Moved",
   });
-  if (!to || to === oldPath) return;
-  try {
-    const data = await api("/rename", {
-      method: "POST",
-      body: { from: oldPath, to },
-    });
-    if (isDir) remapExpandedDirs(oldPath, data.path);
-    ctx.remapTabPaths(oldPath, data.path);
-    await loadTree();
-    setActiveNode(state.currentPath);
-    setStatus(`Moved to ${data.path}`);
-  } catch (err) {
-    setStatus(err.message, true);
-  }
 }
 
 function defaultCopyPath(srcPath, isDir) {

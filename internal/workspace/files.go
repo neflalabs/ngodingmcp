@@ -222,9 +222,14 @@ func (w *Workspace) Stat(rel string) (Info, error) {
 		Size:    info.Size(),
 		ModTime: info.ModTime(),
 	}
-	if !info.IsDir() && info.Size() <= w.MaxRead() {
-		if data, err := os.ReadFile(full); err == nil && !looksBinary(data) {
-			out.Lines = countLinesBytes(data)
+	if !info.IsDir() {
+		if data, _, put, ok := w.readForBulkPooled(full); ok {
+			if !looksBinary(data) {
+				out.Lines = countLinesBytes(data)
+			}
+			if put != nil {
+				put()
+			}
 		}
 	}
 	return out, nil
@@ -283,12 +288,18 @@ func (w *Workspace) renameFromLocked(source, from, to string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := os.Lstat(src); err != nil {
+	srcInfo, err := os.Lstat(src)
+	if err != nil {
 		return "", err
 	}
 	fromRel := w.relPath(src)
 	if w.scriptWriteBlocked(src) || w.scriptWriteBlocked(dst) {
 		return "", ErrScriptLocked
+	}
+	if srcInfo.IsDir() {
+		if err := w.checkNoLockedScriptInside(src); err != nil {
+			return "", err
+		}
 	}
 	if _, err := os.Lstat(dst); err == nil {
 		return "", ErrRenameExists
@@ -337,6 +348,9 @@ func (w *Workspace) CopyFrom(source, from, to string) (string, error) {
 	dst, err := w.resolve(to)
 	if err != nil {
 		return "", err
+	}
+	if w.scriptWriteBlocked(dst) {
+		return "", ErrScriptLocked
 	}
 	srcInfo, err := os.Lstat(src)
 	if err != nil {
@@ -398,6 +412,9 @@ func (w *Workspace) copyDirLocked(src, dst string, rootPerm fs.FileMode) error {
 			return err
 		}
 		target := filepath.Join(dst, rel)
+		if w.scriptWriteBlocked(target) {
+			return ErrScriptLocked
+		}
 		info, err := os.Lstat(p)
 		if err != nil {
 			return err

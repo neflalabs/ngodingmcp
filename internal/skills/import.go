@@ -144,7 +144,7 @@ func ImportFromGitHub(ctx context.Context, root string, opts ImportOptions) ([]I
 				return errors.New("too many redirects")
 			}
 			h := strings.ToLower(req.URL.Hostname())
-			if !strings.EqualFold(req.URL.Scheme, "https") || (h != "github.com" && h != "codeload.github.com") {
+			if !strings.EqualFold(req.URL.Scheme, "https") || req.URL.Port() != "" || req.URL.User != nil || (h != "github.com" && h != "codeload.github.com") {
 				return errors.New("disallowed redirect host")
 			}
 			return nil
@@ -329,7 +329,12 @@ func ExtractSkillsFromZip(root string, archive []byte, repoName, subpath, nameOv
 	if err != nil {
 		return nil, err
 	}
-	defer os.RemoveAll(stageDir)
+	keepStage := false
+	defer func() {
+		if !keepStage {
+			_ = os.RemoveAll(stageDir)
+		}
+	}()
 
 	var totalBytes int64
 	totalFiles := 0
@@ -390,16 +395,25 @@ func ExtractSkillsFromZip(root string, archive []byte, repoName, subpath, nameOv
 		hadOld bool
 	}
 	var actions []swapAction
-	rollback := func() {
+	rollback := func(baseErr error) error {
+		var errs []error
 		for i := len(actions) - 1; i >= 0; i-- {
 			a := actions[i]
 			if err := os.RemoveAll(a.target); err != nil {
+				errs = append(errs, fmt.Errorf("remove %s: %w", a.target, err))
 				continue
 			}
 			if a.hadOld {
-				_ = os.Rename(a.backup, a.target)
+				if err := os.Rename(a.backup, a.target); err != nil {
+					errs = append(errs, fmt.Errorf("restore %s: %w", a.target, err))
+				}
 			}
 		}
+		if len(errs) > 0 {
+			keepStage = true
+			return fmt.Errorf("%w (rollback incomplete; backup kept at %s: %w)", baseErr, stageDir, errors.Join(errs...))
+		}
+		return baseErr
 	}
 
 	for i, sk := range planned {
@@ -408,27 +422,26 @@ func ExtractSkillsFromZip(root string, archive []byte, repoName, subpath, nameOv
 		hadOld := false
 		if info, err := os.Lstat(target); err == nil {
 			if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-				rollback()
-				return nil, ErrInvalidSkill
+				return nil, rollback(ErrInvalidSkill)
 			}
 			hadOld = true
 		} else if !errors.Is(err, os.ErrNotExist) {
-			rollback()
-			return nil, err
+			return nil, rollback(err)
 		}
 		backup := filepath.Join(stageDir, fmt.Sprintf("backup-%d", i))
 		if hadOld {
 			if err := os.Rename(target, backup); err != nil {
-				rollback()
-				return nil, err
+				return nil, rollback(err)
 			}
 		}
 		if err := os.Rename(staged, target); err != nil {
 			if hadOld {
-				_ = os.Rename(backup, target)
+				if rerr := os.Rename(backup, target); rerr != nil {
+					keepStage = true
+					return nil, rollback(fmt.Errorf("%w (restore %s failed; backup kept at %s: %v)", err, target, stageDir, rerr))
+				}
 			}
-			rollback()
-			return nil, err
+			return nil, rollback(err)
 		}
 		actions = append(actions, swapAction{target: target, backup: backup, hadOld: hadOld})
 	}

@@ -236,6 +236,10 @@ func parseRange(s string) (start, count int, err error) {
 // matching (no fuzz). It returns the updated content or an error naming the
 // failing hunk.
 func ApplyFilePatch(content string, pf PatchFile) (string, error) {
+	hasCRLF := strings.Contains(content, "\r\n")
+	if hasCRLF {
+		content = strings.ReplaceAll(content, "\r\n", "\n")
+	}
 	hasTrailingNL := strings.HasSuffix(content, "\n")
 	var src []string
 	if content != "" {
@@ -300,6 +304,9 @@ func ApplyFilePatch(content string, pf PatchFile) (string, error) {
 	if finalTrailingNL {
 		res += "\n"
 	}
+	if hasCRLF {
+		res = strings.ReplaceAll(res, "\n", "\r\n")
+	}
 	return res, nil
 }
 
@@ -354,6 +361,8 @@ func (w *Workspace) ApplyPatch(patch string, dryRun bool, expectedHashes map[str
 		} else {
 			if _, statErr := os.Lstat(full); statErr == nil {
 				return nil, fmt.Errorf("new file %s already exists", rel)
+			} else if !errors.Is(statErr, os.ErrNotExist) {
+				return nil, fmt.Errorf("stat new file %s: %w", rel, statErr)
 			}
 		}
 

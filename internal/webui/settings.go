@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"ngodingmcp/internal/audit"
+	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/config"
 	"ngodingmcp/internal/mcpserver"
 	"ngodingmcp/internal/oauth"
@@ -125,6 +127,23 @@ func (u *UI) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 // request (eye toggle) so GET /api/settings can keep returning the masked
 // placeholder by default.
 func (u *UI) handleRevealSettingsToken(w http.ResponseWriter, r *http.Request) {
+	if u.audit != nil {
+		entry := audit.Entry{
+			PrincipalID: clientIP(r),
+			AuthMethod:  "webui_session",
+			Tool:        "settings_reveal_token",
+			Result:      "ok",
+		}
+		if p, ok := auth.PrincipalFrom(r.Context()); ok {
+			if p.ID != "" {
+				entry.PrincipalID = p.ID
+			}
+			if p.Method != "" {
+				entry.AuthMethod = p.Method
+			}
+		}
+		_ = u.audit.Record(entry)
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]string{"token": config.Load().Token})
 }
@@ -179,15 +198,6 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			// Keep the existing token on disk when the UI sends back the mask.
 			in.Token = nil
 		} else {
-			// The Web UI sends every field, including an unchanged token from an
-			// older config. Grandfather that value so unrelated settings can be
-			// saved; only a newly entered token must meet the length rule.
-			if v != config.Load().Token {
-				if err := validateToken(v); err != nil {
-					writeErr(w, err)
-					return
-				}
-			}
 			in.Token = &v
 		}
 	}
@@ -300,7 +310,14 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	var saved config.Config
 	var liveSensitive *bool
 	var liveLockScripts *bool
+	var valErr error
 	err := config.Update(func(c *config.Config) {
+		if in.Token != nil && *in.Token != c.Token {
+			if verr := validateToken(*in.Token); verr != nil {
+				valErr = verr
+				return
+			}
+		}
 		if in.PublicURL != nil {
 			c.PublicURL = *in.PublicURL
 		}
@@ -350,8 +367,15 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		saved = *c
 	})
+	if valErr != nil {
+		writeErr(w, valErr)
+		return
+	}
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		if u.logger != nil {
+			u.logger.Error("save settings failed", "err", err)
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save settings"})
 		return
 	}
 	// The sensitive-file guard is read on every file operation, so it can be

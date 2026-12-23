@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"ngodingmcp/internal/audit"
+	"ngodingmcp/internal/auth"
 )
 
 type yoloStatusResponse struct {
@@ -63,13 +64,22 @@ func (u *UI) recordYoloAudit(event string, r *http.Request, result, errMsg strin
 	if u.audit == nil {
 		return
 	}
-	var ip string
+	var principalID, authMethod string
+	authMethod = "webui_reauth"
 	if r != nil {
-		ip = clientIP(r)
+		principalID = clientIP(r)
+		if p, ok := auth.PrincipalFrom(r.Context()); ok {
+			if p.ID != "" {
+				principalID = p.ID + "@" + principalID
+			}
+			if p.Method != "" {
+				authMethod = p.Method + "+webui_reauth"
+			}
+		}
 	}
 	_ = u.audit.Record(audit.Entry{
-		PrincipalID: ip,
-		AuthMethod:  "webui_reauth",
+		PrincipalID: principalID,
+		AuthMethod:  authMethod,
 		Tool:        event,
 		Yolo:        event == "yolo_enabled",
 		Result:      result,

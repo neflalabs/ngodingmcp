@@ -186,6 +186,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		case "ctrl+r":
+			if m.configErr != nil {
+				m.errMsg = "cannot restart: invalid environment: " + m.configErr.Error()
+				return m, nil
+			}
 			m.stop()
 			m.start()
 			return m, nil
@@ -351,5 +355,9 @@ func openURL(u string) error {
 	default:
 		cmd = exec.Command("xdg-open", u)
 	}
-	return cmd.Start()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
 }

@@ -69,21 +69,16 @@ var (
 		"pnpm remove",
 		"pnpm update",
 		"pnpm up",
-		"pnpm exec",
-		"pnpm dlx",
 		"pnpm run test:*",
 		"pnpm run build:*",
 		"pnpm run lint:*",
 		"pnpm run typecheck:*",
 		"npm uninstall",
 		"npm update",
-		"npm exec",
-		"npx",
 		"npm run test:*",
 		"bun add",
 		"bun remove",
 		"bun update",
-		"bunx",
 		"bun run test:*",
 		"make build",
 		"make test",
@@ -133,6 +128,11 @@ var (
 	}
 
 	opsPrefixes = []string{
+		"pnpm exec",
+		"pnpm dlx",
+		"npm exec",
+		"npx",
+		"bunx",
 		"docker compose up",
 		"docker compose down",
 		"docker compose start",
@@ -385,6 +385,9 @@ var nodeBlockedBuildFlags = []string{
 	"-p", "--print",
 	"-r", "--require",
 	"--import",
+	"--loader",
+	"--experimental-loader",
+	"--env-file",
 }
 
 // checkTierFlags enforces tier-specific flag guards that cannot be expressed
@@ -423,15 +426,22 @@ func checkTierFlags(t Tier, argv []string) error {
 				}
 			}
 		}
-		if cmd == "npm" && len(argv) > 2 && argv[1] == "audit" && argv[2] == "fix" {
-			return fmt.Errorf("%w: blocked: %q mutates dependencies and requires tier %q (active: %q)", ErrNotAllowed, FormatArgv(argv), TierBuild, t)
+		if cmd == "npm" && len(argv) > 2 && argv[1] == "audit" {
+			for _, tok := range argv[2:] {
+				if tok == "fix" {
+					return fmt.Errorf("%w: blocked: %q mutates dependencies and requires tier %q (active: %q)", ErrNotAllowed, FormatArgv(argv), TierBuild, t)
+				}
+			}
 		}
 	}
 	if (t == TierRead || t == TierBuild) && cmd == "git" && len(argv) > 1 && argv[1] == "branch" {
 		for _, tok := range argv[2:] {
 			if tok == "-D" || tok == "--delete" || tok == "-d" ||
 				tok == "-M" || tok == "-C" || tok == "-f" || tok == "--force" ||
-				(strings.HasPrefix(tok, "-") && !strings.HasPrefix(tok, "--") && strings.ContainsAny(tok[1:], "DdMCf")) {
+				tok == "-m" || tok == "--move" || tok == "-c" || tok == "--copy" ||
+				tok == "-u" || tok == "--set-upstream-to" || strings.HasPrefix(tok, "--set-upstream-to=") ||
+				tok == "--unset-upstream" ||
+				(strings.HasPrefix(tok, "-") && !strings.HasPrefix(tok, "--") && strings.ContainsAny(tok[1:], "DdMCfmcu")) {
 				return fmt.Errorf("%w: blocked: %q requires tier %q (active: %q)", ErrNotAllowed, FormatArgv(argv), TierOps, t)
 			}
 		}

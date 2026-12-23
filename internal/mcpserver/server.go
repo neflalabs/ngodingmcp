@@ -126,7 +126,7 @@ func RegisterTools(s *mcp.Server, ws Workspace, opts Options) {
 		addInspectTools(s, ws) // workspace_stats, count_tokens
 	}
 	addGitTools(s, ws, on) // git_status, git_diff, git_log + modules git_write and git_remote
-	addSkillTools(s)       // list_skills, read_skill
+	addSkillTools(s)       // skill (list, read, write, delete, import)
 
 	// Opt-in tools: registered only when the matching option is set.
 	if opts.Runner != nil {
@@ -169,7 +169,7 @@ func NewWithOptions(ws Workspace, version string, opts Options) *mcp.Server {
 	// Middleware: scrub host absolute paths from every failed tool result,
 	// hold the workspace for the whole call (a Web UI switch waits for it),
 	// then (optionally) log one activity line per call.
-	s.AddReceivingMiddleware(ScopeMiddleware())
+	s.AddReceivingMiddleware(scopeMiddleware(false))
 	s.AddReceivingMiddleware(safeErrorMiddleware(ws))
 	s.AddReceivingMiddleware(holdWorkspaceMiddleware(ws))
 	_, _, _, namespace, _ := ResolveDefaults(opts)

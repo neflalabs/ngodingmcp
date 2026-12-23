@@ -200,7 +200,7 @@ func (w *Workspace) getIndex() (*indexSnapshot, error) {
 		}
 	}
 
-	if len(toLoad) == 0 && len(overflow) == 0 && w.idx.snap != nil && len(rawFiles) == len(old) && len(w.idx.snap.files) == len(old) {
+	if len(toLoad) == 0 && len(overflow) == 0 && w.idx.snap != nil && len(files) == len(old) && len(w.idx.snap.files) == len(old) {
 		return w.idx.snap, nil
 	}
 	w.idx.cache = next

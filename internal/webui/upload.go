@@ -20,6 +20,9 @@ import (
 const (
 	// DefaultUploadMaxBytes caps each uploaded file (20 MiB).
 	DefaultUploadMaxBytes int64 = 20 << 20
+	// maxConcurrentUploads caps parallel upload streams.
+	maxConcurrentUploads = 4
+	uploadDeadline       = 10 * time.Minute
 	// maxUploadFiles caps the number of files in one request.
 	maxUploadFiles = 20
 	// uploadOverhead allows for multipart headers and boundaries.
@@ -62,10 +65,26 @@ type uploadResult struct {
 // answers 409. Every file is attempted; the response lists each outcome and
 // the HTTP status is 200 only when all files succeeded, else the status of
 // the first failure.
+var uploadSem = make(chan struct{}, maxConcurrentUploads)
+
 func (u *UI) handleUpload(w http.ResponseWriter, r *http.Request) {
+	select {
+	case uploadSem <- struct{}{}:
+		defer func() { <-uploadSem }()
+	default:
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many concurrent uploads; try again shortly"})
+		return
+	}
+	rc := http.NewResponseController(w)
+	_ = rc.SetReadDeadline(time.Now().Add(uploadDeadline))
+	_ = rc.SetWriteDeadline(time.Now().Add(uploadDeadline))
 	limit := u.uploadLimit()
 	dir := strings.TrimSpace(r.URL.Query().Get("dir"))
-	overwrite, _ := parseBool(r.URL.Query().Get("overwrite"))
+	overwrite, err := parseBool(r.URL.Query().Get("overwrite"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "overwrite must be a boolean"})
+		return
+	}
 
 	if strings.HasPrefix(dir, "/") || strings.HasPrefix(dir, "\\") || strings.Contains(dir, ":") {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "dir must be a path relative to the workspace root"})

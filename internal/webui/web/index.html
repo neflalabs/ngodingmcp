@@ -51,8 +51,8 @@
       <button id="btnSearchReplaceModal" title="Global Search & Replace"><svg class="icon" aria-hidden="true"><use href="#i-zap"/></svg><span class="btn-label">Replace</span></button>
     </div>
     <div class="search">
-      <input id="searchInput" placeholder="Search contents…" autocomplete="off">
-      <input id="globInput" placeholder="glob filter (e.g. *.go)" autocomplete="off">
+      <input id="searchInput" placeholder="Search contents…" autocomplete="off" aria-label="Search file contents">
+      <input id="globInput" placeholder="glob filter (e.g. *.go)" autocomplete="off" aria-label="Glob filter">
     </div>
     <div id="searchResults" class="search-results hidden"></div>
     <ul id="tree" class="tree"></ul>
@@ -185,13 +185,13 @@
     </div>
     <div class="logs-toolbar">
       <div class="logs-chips" role="tablist" aria-label="Log filter">
-        <button type="button" class="logs-chip is-active" data-log-filter="all">All</button>
-        <button type="button" class="logs-chip" data-log-filter="mcp">MCP</button>
-        <button type="button" class="logs-chip" data-log-filter="oauth">Auth</button>
-        <button type="button" class="logs-chip" data-log-filter="errors">Errors</button>
+        <button type="button" class="logs-chip is-active" role="tab" aria-selected="true" data-log-filter="all">All</button>
+        <button type="button" class="logs-chip" role="tab" aria-selected="false" data-log-filter="mcp">MCP</button>
+        <button type="button" class="logs-chip" role="tab" aria-selected="false" data-log-filter="oauth">Auth</button>
+        <button type="button" class="logs-chip" role="tab" aria-selected="false" data-log-filter="errors">Errors</button>
       </div>
       <div class="logs-controls">
-        <input id="logsSearch" class="logs-search" type="search" placeholder="Filter tool, path, IP…" autocomplete="off" spellcheck="false">
+        <input id="logsSearch" class="logs-search" type="search" placeholder="Filter tool, path, IP…" autocomplete="off" spellcheck="false" aria-label="Filter logs">
         <label class="proc-follow"><input type="checkbox" id="logsFollow" checked> Follow</label>
         <button type="button" id="btnLogsPause" class="ghost" title="Pause live updates">Pause</button>
         <button type="button" id="btnLogsClear" class="ghost" title="Clear current view">Clear</button>
@@ -212,10 +212,10 @@
     </div>
     <div class="changes-toolbar" id="changesToolbar">
       <div class="logs-chips" role="tablist" aria-label="Change filter">
-        <button type="button" class="changes-chip is-active" data-change-filter="all">All</button>
-        <button type="button" class="changes-chip" data-change-filter="edit">Edit</button>
-        <button type="button" class="changes-chip" data-change-filter="create">Create</button>
-        <button type="button" class="changes-chip" data-change-filter="delete">Delete</button>
+        <button type="button" class="changes-chip is-active" role="tab" aria-selected="true" data-change-filter="all">All</button>
+        <button type="button" class="changes-chip" role="tab" aria-selected="false" data-change-filter="edit">Edit</button>
+        <button type="button" class="changes-chip" role="tab" aria-selected="false" data-change-filter="create">Create</button>
+        <button type="button" class="changes-chip" role="tab" aria-selected="false" data-change-filter="delete">Delete</button>
       </div>
       <div class="changes-controls">
         <div class="changes-search-wrap">

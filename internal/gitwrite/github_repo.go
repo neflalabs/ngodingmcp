@@ -89,7 +89,7 @@ func (g *Git) EditGitHubRepo(ctx context.Context, o GitHubRepoEditOptions) (GitH
 		if len(desc) > 350 || strings.ContainsAny(desc, "\r\n\x00") {
 			return GitHubRepoInfo{}, errors.New("description must be one line of at most 350 characters")
 		}
-		args = append(args, "--description", desc)
+		args = append(args, "--description="+desc)
 		changed = true
 	}
 	if o.Homepage != nil {
@@ -103,7 +103,7 @@ func (g *Git) EditGitHubRepo(ctx context.Context, o GitHubRepoEditOptions) (GitH
 				return GitHubRepoInfo{}, fmt.Errorf("invalid homepage URL %q (must start with http:// or https://)", hp)
 			}
 		}
-		args = append(args, "--homepage", hp)
+		args = append(args, "--homepage="+hp)
 		changed = true
 	}
 	for _, t := range o.AddTopics {
@@ -111,7 +111,7 @@ func (g *Git) EditGitHubRepo(ctx context.Context, o GitHubRepoEditOptions) (GitH
 		if !ghTopicName.MatchString(topic) {
 			return GitHubRepoInfo{}, fmt.Errorf("invalid topic %q (use lowercase letters, digits, or '-', max 50 chars)", t)
 		}
-		args = append(args, "--add-topic", topic)
+		args = append(args, "--add-topic="+topic)
 		changed = true
 	}
 	for _, t := range o.RemoveTopics {
@@ -119,7 +119,7 @@ func (g *Git) EditGitHubRepo(ctx context.Context, o GitHubRepoEditOptions) (GitH
 		if !ghTopicName.MatchString(topic) {
 			return GitHubRepoInfo{}, fmt.Errorf("invalid topic %q (use lowercase letters, digits, or '-', max 50 chars)", t)
 		}
-		args = append(args, "--remove-topic", topic)
+		args = append(args, "--remove-topic="+topic)
 		changed = true
 	}
 	if !changed {

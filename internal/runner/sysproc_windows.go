@@ -3,6 +3,7 @@
 package runner
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"strconv"
@@ -30,7 +31,11 @@ func TerminateProcessGroup(pid int) error {
 	if pid <= 0 {
 		return nil
 	}
-	if err := exec.Command("taskkill", "/T", "/PID", strconv.Itoa(pid)).Run(); err == nil {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "taskkill", "/T", "/PID", strconv.Itoa(pid))
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	if err := cmd.Run(); err == nil {
 		return nil
 	}
 	p, err := os.FindProcess(pid)
@@ -46,7 +51,11 @@ func KillProcessGroup(pid int) error {
 	if pid <= 0 {
 		return nil
 	}
-	if err := exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(pid)).Run(); err == nil {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "taskkill", "/T", "/F", "/PID", strconv.Itoa(pid))
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	if err := cmd.Run(); err == nil {
 		return nil
 	}
 	p, err := os.FindProcess(pid)

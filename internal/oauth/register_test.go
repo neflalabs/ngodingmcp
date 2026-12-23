@@ -12,6 +12,9 @@ import (
 // registerClientRaw registers a client by name and returns its client_id.
 func registerClientRaw(t *testing.T, s *Server, name string) string {
 	t.Helper()
+	s.mu.Lock()
+	s.regWindow = nil
+	s.mu.Unlock()
 	body := `{"client_name":"` + name + `","redirect_uris":["https://app.example/callback"]}`
 	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/oauth/register", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -71,6 +74,9 @@ func TestRegisterRejectsWhenAllClientsUsed(t *testing.T) {
 		c.LastUsedAt = 1700000000
 		s.clients[k] = c
 	}
+	s.mu.Lock()
+	s.regWindow = nil
+	s.mu.Unlock()
 	body := `{"client_name":"new-client","redirect_uris":["https://app.example/callback"]}`
 	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/oauth/register", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -78,5 +84,28 @@ func TestRegisterRejectsWhenAllClientsUsed(t *testing.T) {
 	s.handleRegister(rec, req)
 	if rec.Result().StatusCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400 when every client is in use", rec.Result().StatusCode)
+	}
+}
+
+func TestRegisterRateLimit(t *testing.T) {
+	s := newTestServer(t)
+	body := `{"client_name":"burst","redirect_uris":["https://app.example/callback"]}`
+	for i := 0; i < regRateLimit; i++ {
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/oauth/register", strings.NewReader(body))
+		req.RemoteAddr = "198.51.100.10:12345"
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		s.handleRegister(rec, req)
+		if rec.Result().StatusCode != http.StatusCreated {
+			t.Fatalf("req %d: status = %d, want 201", i, rec.Result().StatusCode)
+		}
+	}
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/oauth/register", strings.NewReader(body))
+	req.RemoteAddr = "198.51.100.10:12345"
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	s.handleRegister(rec, req)
+	if rec.Result().StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("burst req: status = %d, want 429", rec.Result().StatusCode)
 	}
 }

@@ -49,6 +49,10 @@ func runKeyCreate(args []string, out, errOut io.Writer) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	if ttl < 0 {
+		fmt.Fprintln(errOut, "error: --ttl must not be negative")
+		return 2
+	}
 	p, err := resolveKeysPath(keysFile)
 	if err != nil {
 		fmt.Fprintf(errOut, "error: %v\n", err)
@@ -59,9 +63,22 @@ func runKeyCreate(args []string, out, errOut io.Writer) int {
 		fmt.Fprintf(errOut, "error: %v\n", err)
 		return 1
 	}
+	rawScopes := strings.FieldsFunc(scopesStr, func(r rune) bool {
+		return r == ',' || r == ' ' || r == '\t'
+	})
 	scopes := auth.ParseScopes(scopesStr)
 	if len(scopes) == 0 {
 		fmt.Fprintln(errOut, "error: at least one valid scope is required")
+		return 2
+	}
+	var unknown []string
+	for _, f := range rawScopes {
+		if len(auth.ParseScopes(f)) == 0 {
+			unknown = append(unknown, f)
+		}
+	}
+	if len(unknown) > 0 {
+		fmt.Fprintf(errOut, "error: unknown scope(s): %s\n", strings.Join(unknown, ", "))
 		return 2
 	}
 	secret, rec, err := ks.Create(name, scopes, ttl)

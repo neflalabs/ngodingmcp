@@ -82,6 +82,7 @@ func TestBundledAssetsGzipAndETag(t *testing.T) {
 
 			// Revalidation with If-None-Match -> 304 Not Modified
 			req304 := httptest.NewRequest(http.MethodGet, tc.path, nil)
+			req304.Header.Set("Accept-Encoding", "gzip")
 			req304.Header.Set("If-None-Match", etag)
 			rec304 := httptest.NewRecorder()
 			h.ServeHTTP(rec304, req304)

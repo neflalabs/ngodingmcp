@@ -419,7 +419,13 @@ func (g *Git) prepareNetwork(ctx context.Context, remote string) error {
 	// A remote can be written straight into .git/config (for example by a
 	// clone). Recheck the stored URLs, not just the ones git_remote accepted.
 	for _, key := range []string{"remote." + remote + ".url", "remote." + remote + ".pushurl"} {
-		raw, _, _ := g.run(ctx, runOpts{noGuard: true}, "config", "--get-all", key)
+		raw, stderr, err := g.run(ctx, runOpts{noGuard: true, exactOutput: true}, "config", "--get-all", key)
+		if err != nil {
+			if strings.TrimSpace(raw) == "" && strings.TrimSpace(stderr) == "" {
+				continue // key not set (git config --get-all exits 1 with no output)
+			}
+			return fmt.Errorf("inspect %s: %w", key, err)
+		}
 		for _, line := range strings.Split(raw, "\n") {
 			u := strings.TrimSpace(line)
 			if u == "" {

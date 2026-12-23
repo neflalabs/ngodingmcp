@@ -59,6 +59,7 @@ type workspaceManager struct {
 	sessions     *sessionRegistry
 	pool         *workspacePool
 	historyCache *changeHistoryCache
+	buildRunner  func(root string) (*runner.Runner, error)
 	// labelForSession maps a per-client session ID ("tok-<hex>") to its
 	// configured token label for the UI and session_info tool. Nil is safe.
 	labelForSession func(string) string
@@ -676,6 +677,16 @@ func (m *workspaceManager) Save(original string, in webui.WorkspaceInput) (webui
 			if err := e.ws.Switch(ctx, settings, nil); err == nil {
 				attachChangeHistory(m.historyCache, e.ws, m.logger)
 			}
+			if m.buildRunner != nil {
+				if r, rerr := m.buildRunner(e.ws.Root()); rerr == nil && r != nil {
+					e.runner = r
+					if e.procs != nil {
+						e.procs.SetRunner(r)
+					}
+				} else if rerr != nil && m.logger != nil {
+					m.logger.Warn("rebuild pooled runner after workspace save", "root", e.ws.Root(), "err", rerr)
+				}
+			}
 		}
 	}
 	return m.listLocked(savedCfg), nil
@@ -1086,24 +1097,12 @@ func (m *workspaceManager) CopyBetweenWorkspaces(_ context.Context, req mcpserve
 		}
 	}
 
-	srcClean, err := srcWS.CleanPath(req.FromPath)
-	if err != nil {
-		return mcpserver.CrossWorkspaceCopyResult{}, srcWS.SafeError(err)
-	}
-	srcAbs := filepath.Join(srcWS.Root(), filepath.FromSlash(srcClean))
-	f, err := os.Open(srcAbs)
+	f, _, err := srcWS.OpenRead(req.FromPath)
 	if err != nil {
 		return mcpserver.CrossWorkspaceCopyResult{}, srcWS.SafeError(err)
 	}
 	defer f.Close()
-
-	info, err := f.Stat()
-	if err != nil {
-		return mcpserver.CrossWorkspaceCopyResult{}, srcWS.SafeError(err)
-	}
-	if !info.Mode().IsRegular() {
-		return mcpserver.CrossWorkspaceCopyResult{}, errors.New("source path must be a regular file")
-	}
+	srcAbs := f.Name()
 
 	streamRes, err := dstWS.WriteStream(req.ToPath, f, workspace.StreamOptions{
 		Overwrite: req.Overwrite,

@@ -25,7 +25,7 @@
 - File khusus (FIFO, device, socket) ditolak sebelum `open`, termasuk lewat symlink.
 - `move_path` menolak menimpa tujuan yang sudah ada (file, direktori, atau symlink).
 - **Tanpa bocor path host**: pesan error tool menyaring path absolut host dan menggantinya dengan path relatif terhadap root.
-- Skills: `skill` `write` memeriksa komponen parent terhadap symlink; `import` memvalidasi arsip zip dan melakukan swap transaksional dengan rollback.
+- Skills: mutasi `skill` (`write`/`delete`/`import`) wajib `workspace:admin` karena skill bisa berisi script yang otomatis diizinkan runner; `write` memeriksa komponen parent terhadap symlink; `import` memvalidasi arsip zip dan melakukan swap transaksional dengan rollback.
 
 ## File sensitif (diblokir default)
 
@@ -51,7 +51,7 @@ Entri yang diblokir tidak bisa dibaca/ditulis/diedit, disembunyikan dari list/se
 
 ## Eksekusi & download (opt-in)
 
-- `run_command`, `process`, dan `sysproc` mengikuti policy 2-layer (`read` / `build` / `ops` + `customDeny` → `customAllow`). Mode YOLO sementara berbatas waktu, wajib re-auth, dan tetap menjaga fatal denylist. Lihat [run-and-processes.id.md](run-and-processes.id.md).
+- `run_command`, `process`, dan `sysproc` mengikuti policy 2-layer (`read` / `build` / `ops` + `customDeny` → `customAllow`). Pada tier `build`/`ops`, script Python di `<skillsDir>/<skill>/scripts/*.py` (anak langsung, skill wajib punya `SKILL.md`, hasil resolve symlink) otomatis diizinkan hanya lewat nama interpreter literal `python3`/`python` (bukan path seperti `./python3`); argumen sisanya tetap terkunci di workspace root dan `customDeny` tetap menang. Mode YOLO sementara berbatas waktu, wajib re-auth, dan tetap menjaga fatal denylist. Lihat [run-and-processes.id.md](run-and-processes.id.md).
 - Saat `run_command` menjalankan `git`, runner juga menyuntikkan `-c core.hooksPath=/dev/null`, `-c core.fsmonitor=false`, `-c core.pager=cat`, serta `--no-ext-diff --no-textconv` untuk `diff`/`show`/`log`. `make taskdev-validate` berada di tier `build` karena `Makefile` dapat diedit di dalam workspace.
 - **Batas *threat model* (`build` / `ops`):** allowlist membatasi *surface* command sistem, bukan kode yang berada di dalam workspace. Command seperti `npm run *`, `pnpm run *`, `bun run *`, `make`, `go test`, dan `go generate` mengeksekusi script atau source di dalam repo; gunakan isolasi container/VM untuk repo yang sepenuhnya *untrusted*.
 - `download_file` hanya menerima host `https://` publik; IP loopback, privat, CGNAT, dan link-local/metadata cloud ditolak saat dial.

@@ -22,7 +22,16 @@ export function isImagePath(path) {
   return !!path && IMAGE_EXT_RE.test(path);
 }
 
+const debouncedRefreshHighlight = debounce(() => {
+  const codeEl = $("editorHighlightCode");
+  if (codeEl) updateHighlight(editor, codeEl, state.currentPath);
+}, 120);
+
 function refreshHighlight() {
+  if (editor.value.length > 20 * 1024) {
+    debouncedRefreshHighlight();
+    return;
+  }
   const codeEl = $("editorHighlightCode");
   if (codeEl) updateHighlight(editor, codeEl, state.currentPath);
 }
@@ -183,6 +192,7 @@ export async function openFile(path, lineNum = null, options = {}) {
       setSidebarCollapsed(true, false);
     }
   } catch (err) {
+    if (seq !== openFileSeq) return;
     setStatus(err.message, true);
   }
 }
@@ -192,12 +202,14 @@ export async function saveFile() {
   const savingPath = state.currentPath;
   const savingContent = editor.value;
   state.lastSelfWritePath = savingPath;
-  state.lastSelfWriteAt = Date.now();
   try {
     const data = await api("/file", {
       method: "PUT",
       body: { path: savingPath, content: savingContent },
     });
+    if (state.lastSelfWritePath === savingPath) {
+      state.lastSelfWriteAt = Date.now();
+    }
     const tab = ctx.getTab(savingPath);
     const savedStillClean = state.currentPath !== savingPath || editor.value === savingContent;
     if (tab) {
@@ -216,6 +228,9 @@ export async function saveFile() {
     ctx.renderTabs();
     setStatus(`saved ${data.bytes} bytes at ${new Date().toLocaleTimeString()}`);
   } catch (err) {
+    if (state.lastSelfWritePath === savingPath) {
+      state.lastSelfWritePath = "";
+    }
     setStatus(err.message, true);
   }
 }

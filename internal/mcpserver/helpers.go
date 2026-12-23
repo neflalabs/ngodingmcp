@@ -36,6 +36,17 @@ func additive() *mcp.ToolAnnotations {
 	return &mcp.ToolAnnotations{DestructiveHint: boolPtr(false)}
 }
 
+// clampInt returns def when v <= 0, max when max > 0 && v > max, else v.
+func clampInt(v, def, max int) int {
+	if v <= 0 {
+		return def
+	}
+	if max > 0 && v > max {
+		return max
+	}
+	return v
+}
+
 // seconds converts a whole-second tool argument to a duration. Zero or a
 // negative value is passed through so the callee applies its own default.
 func seconds(n int) time.Duration {

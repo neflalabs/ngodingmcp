@@ -153,7 +153,7 @@ func getStaticMeta() staticAssetMeta {
 			assets["sw.js"] = cachedAsset{
 				body:        swBody,
 				etag:        `"` + hex.EncodeToString(sum[:8]) + `"`,
-				contentType: "application/javascript; charset=utf-8",
+				contentType: "text/javascript; charset=utf-8",
 			}
 		}
 		staticMeta = staticAssetMeta{
@@ -183,18 +183,27 @@ func (u *UI) Static() http.Handler {
 	return http.StripPrefix("/static/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 		if asset, ok := meta.assets[name]; ok {
-			w.Header().Set("ETag", asset.etag)
 			w.Header().Set("Content-Type", asset.contentType)
 			w.Header().Set("Cache-Control", "no-cache")
 			if len(asset.gzipBody) > 0 {
 				w.Header().Add("Vary", "Accept-Encoding")
 				if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") && r.Header.Get("Range") == "" {
+					w.Header().Set("ETag", "W/"+strings.TrimSuffix(asset.etag, `"`)+`-gz"`)
 					w.Header().Set("Content-Encoding", "gzip")
 					http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(asset.gzipBody))
 					return
 				}
 			}
+			w.Header().Set("ETag", asset.etag)
 			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(asset.body))
+			return
+		}
+		if name == "" || strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		if info, err := fs.Stat(meta.sub, name); err == nil && info.IsDir() {
+			http.NotFound(w, r)
 			return
 		}
 		if tag, ok := meta.etags[name]; ok {

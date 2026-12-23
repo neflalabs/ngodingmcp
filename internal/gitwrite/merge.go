@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"ngodingmcp/internal/workspace"
 )
 
 // MergeOptions selects what git_merge merges into the current branch.
@@ -29,15 +31,20 @@ type MergeResult struct {
 	Summary     string `json:"summary,omitempty"`
 }
 
-// MergeConflictError is returned when a merge stopped on conflicts. The
-// merge has already been aborted, so the branch is unchanged.
+// MergeConflictError is returned when a merge stopped on conflicts. Aborted
+// reports whether the automatic `git merge --abort` succeeded.
 type MergeConflictError struct {
-	Branch string
-	Ref    string
-	Files  []string
+	Branch  string
+	Ref     string
+	Files   []string
+	Aborted bool
 }
 
 func (e *MergeConflictError) Error() string {
+	if !e.Aborted {
+		return fmt.Sprintf("merging %s into %s hit conflicts in: %s, and automatic `git merge --abort` failed. The repository may be in a conflicted state; resolve or abort manually",
+			e.Ref, e.Branch, strings.Join(e.Files, ", "))
+	}
 	return fmt.Sprintf("merging %s into %s hit conflicts in: %s. The merge was aborted automatically and %s is unchanged. Resolve by editing the branches so they no longer conflict, or ask the user to merge by hand",
 		e.Ref, e.Branch, strings.Join(e.Files, ", "), e.Branch)
 }
@@ -95,6 +102,13 @@ func (g *Git) Merge(ctx context.Context, o MergeOptions) (MergeResult, error) {
 	if o.FFOnly && ahead > 0 {
 		return res, fmt.Errorf("cannot fast-forward: %s has %d commit(s) that %s does not have; run without ff_only to create a merge commit", cur, ahead, ref)
 	}
+	if diffOut, err := g.gitExact(ctx, "diff", "-z", "--name-only", "HEAD.."+ref); err == nil {
+		for _, f := range strings.Split(diffOut, "\x00") {
+			if f = strings.TrimSpace(f); f != "" && workspace.IsSensitive(f) {
+				return res, fmt.Errorf("merge refused: %s touches sensitive file %q", ref, f)
+			}
+		}
+	}
 	res.From = g.short(ctx, "HEAD")
 	args := []string{"merge", "--no-edit"}
 	if o.FFOnly {
@@ -108,7 +122,7 @@ func (g *Git) Merge(ctx context.Context, o MergeOptions) (MergeResult, error) {
 		files := g.conflictFiles(ctx)
 		aborted := g.abortMerge(ctx)
 		if len(files) > 0 {
-			return res, &MergeConflictError{Branch: cur, Ref: ref, Files: files}
+			return res, &MergeConflictError{Branch: cur, Ref: ref, Files: files, Aborted: aborted}
 		}
 		if aborted {
 			return res, fmt.Errorf("%w (the merge was aborted; %s is unchanged)", err, cur)

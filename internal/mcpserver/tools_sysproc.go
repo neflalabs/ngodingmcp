@@ -39,7 +39,7 @@ type sysprocArgs struct {
 	Action         string `json:"action" jsonschema:"port_check, find or kill_pid"`
 	Ports          []int  `json:"ports,omitempty" jsonschema:"optional TCP port filter, e.g. [3000, 5173] (port_check)"`
 	Query          string `json:"query,omitempty" jsonschema:"case-insensitive match on name or cmdline (find)"`
-	CwdOnly        bool   `json:"cwd_only,omitempty" jsonschema:"only processes with cwd inside active workspace (find)"`
+	CwdOnly        *bool  `json:"cwd_only,omitempty" jsonschema:"only processes with cwd inside active workspace, default true (find)"`
 	MaxResults     int    `json:"max_results,omitempty" jsonschema:"max processes, default 30, max 100 (find)"`
 	PID            int    `json:"pid,omitempty" jsonschema:"PID to terminate, cwd must be in workspace (kill_pid)"`
 	Force          bool   `json:"force,omitempty" jsonschema:"send SIGKILL immediately (kill_pid)"`
@@ -80,7 +80,7 @@ func addSysProcTool(s *mcp.Server, mgr *procman.Manager, allowKill bool) {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in sysprocArgs) (*mcp.CallToolResult, any, error) {
 		switch strings.ToLower(strings.TrimSpace(in.Action)) {
 		case "port_check":
-			listeners := scanListeningPorts(in.Ports)
+			listeners := scanListeningPorts(ctx, in.Ports)
 			var b strings.Builder
 			if len(listeners) == 0 {
 				b.WriteString("no matching listening TCP ports\n")
@@ -101,14 +101,9 @@ func addSysProcTool(s *mcp.Server, mgr *procman.Manager, allowKill bool) {
 			return textResult(b.String()), portCheckOut{Listeners: listeners}, nil
 		case "find":
 			root := resolveProcesses(ctx, mgr).Root()
-			limit := in.MaxResults
-			if limit <= 0 {
-				limit = 30
-			}
-			if limit > 100 {
-				limit = 100
-			}
-			procs := findOSProcesses(in.Query, in.CwdOnly, root, limit)
+			limit := clampInt(in.MaxResults, 30, 100)
+			cwdOnly := in.CwdOnly == nil || *in.CwdOnly
+			procs := findOSProcesses(ctx, in.Query, cwdOnly, root, limit)
 			var b strings.Builder
 			if len(procs) == 0 {
 				b.WriteString("no matching processes\n")
@@ -125,12 +120,13 @@ func addSysProcTool(s *mcp.Server, mgr *procman.Manager, allowKill bool) {
 			}
 			return textResult(b.String()), processFindOut{Processes: procs}, nil
 		case "kill_pid":
-			if !allowKill {
+			activeMgr := resolveProcesses(ctx, mgr)
+			if !processControlAllowed(activeMgr) {
 				return nil, nil, fmt.Errorf("sysproc action=kill_pid requires tier ops")
 			}
-			return runProcessKillPID(ctx, mgr, in.PID, in.Force, in.TimeoutSeconds)
+			return runProcessKillPID(ctx, activeMgr, in.PID, in.Force, in.TimeoutSeconds)
 		default:
-			if allowKill {
+			if processControlAllowed(resolveProcesses(ctx, mgr)) {
 				return nil, nil, fmt.Errorf("unknown action %q; use port_check, find or kill_pid", in.Action)
 			}
 			return nil, nil, fmt.Errorf("unknown action %q; use port_check or find", in.Action)
@@ -138,14 +134,14 @@ func addSysProcTool(s *mcp.Server, mgr *procman.Manager, allowKill bool) {
 	})
 }
 
-func scanListeningPorts(filter []int) []ListeningPort {
+func scanListeningPorts(ctx context.Context, filter []int) []ListeningPort {
 	want := make(map[int]bool, len(filter))
 	for _, p := range filter {
 		if p > 0 && p <= 65535 {
 			want[p] = true
 		}
 	}
-	inodes := mapSocketInodes()
+	inodes := mapSocketInodes(ctx)
 	seen := make(map[string]bool)
 	var out []ListeningPort
 
@@ -188,7 +184,7 @@ func scanListeningPorts(filter []int) []ListeningPort {
 			if pid, ok := inodes[inode]; ok {
 				lp.PID = pid
 				lp.Process = readProcComm(pid)
-				lp.Cmdline = readProcCmdline(pid)
+				lp.Cmdline = sanitizeProcCmdline(readProcCmdline(pid))
 			}
 			out = append(out, lp)
 		}
@@ -229,16 +225,19 @@ func parseProcNetAddr(raw string, ipv6 bool) (string, int, bool) {
 		}
 		return ip.String(), int(portVal), true
 	}
-	return ipHex, int(portVal), true
+	return "", 0, false
 }
 
-func mapSocketInodes() map[string]int {
+func mapSocketInodes(ctx context.Context) map[string]int {
 	res := make(map[string]int)
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
 		return res
 	}
 	for _, e := range entries {
+		if ctx != nil && ctx.Err() != nil {
+			break
+		}
 		if !e.IsDir() {
 			continue
 		}
@@ -265,7 +264,21 @@ func mapSocketInodes() map[string]int {
 	return res
 }
 
-func findOSProcesses(query string, cwdOnly bool, wsRoot string, limit int) []OSProcess {
+// isPathWithinWorkspace reports whether target is equal to or nested inside root.
+func isPathWithinWorkspace(root, target string) (string, bool) {
+	cleanRoot := filepath.Clean(root)
+	cleanTarget := filepath.Clean(target)
+	if cleanRoot == "" || (cleanTarget != cleanRoot && !strings.HasPrefix(cleanTarget, cleanRoot+string(filepath.Separator))) {
+		return "", false
+	}
+	rel, err := filepath.Rel(cleanRoot, cleanTarget)
+	if err != nil {
+		return "", false
+	}
+	return rel, true
+}
+
+func findOSProcesses(ctx context.Context, query string, cwdOnly bool, wsRoot string, limit int) []OSProcess {
 	q := strings.ToLower(strings.TrimSpace(query))
 	var resolvedRoot string
 	if cwdOnly && wsRoot != "" {
@@ -282,6 +295,9 @@ func findOSProcesses(query string, cwdOnly bool, wsRoot string, limit int) []OSP
 	}
 	var out []OSProcess
 	for _, e := range entries {
+		if ctx != nil && ctx.Err() != nil {
+			break
+		}
 		if len(out) >= limit {
 			break
 		}
@@ -293,22 +309,22 @@ func findOSProcesses(query string, cwdOnly bool, wsRoot string, limit int) []OSP
 			continue
 		}
 		name := readProcComm(pid)
-		cmdline := readProcCmdline(pid)
-		if name == "" && cmdline == "" {
+		rawCmdline := readProcCmdline(pid)
+		if name == "" && rawCmdline == "" {
 			continue
 		}
+		cmdline := sanitizeProcCmdline(rawCmdline)
 		var cwd string
 		if cwdOnly && resolvedRoot != "" {
 			link, err := os.Readlink(filepath.Join("/proc", e.Name(), "cwd"))
 			if err != nil {
 				continue
 			}
-			cleanRoot := filepath.Clean(resolvedRoot)
-			cleanLink := filepath.Clean(link)
-			if cleanLink != cleanRoot && !strings.HasPrefix(cleanLink, cleanRoot+string(filepath.Separator)) {
+			rel, ok := isPathWithinWorkspace(resolvedRoot, link)
+			if !ok {
 				continue
 			}
-			cwd = link
+			cwd = rel
 		}
 		if q != "" && !strings.Contains(strings.ToLower(name), q) && !strings.Contains(strings.ToLower(cmdline), q) {
 			continue
@@ -344,4 +360,45 @@ func readProcCmdline(pid int) string {
 		}
 	}
 	return strings.Join(strs, " ")
+}
+
+func sanitizeProcCmdline(cmdline string) string {
+	if cmdline == "" {
+		return ""
+	}
+	fields := strings.Fields(cmdline)
+	if len(fields) == 0 {
+		return ""
+	}
+	redactNext := false
+	for i := 1; i < len(fields); i++ {
+		tok := fields[i]
+		if redactNext {
+			fields[i] = "[REDACTED]"
+			redactNext = false
+			continue
+		}
+		lower := strings.ToLower(tok)
+		if k, _, hasEq := strings.Cut(lower, "="); hasEq {
+			if isSensitiveCmdToken(k) {
+				origKey, _, _ := strings.Cut(tok, "=")
+				fields[i] = origKey + "=[REDACTED]"
+			}
+			continue
+		}
+		if strings.HasPrefix(lower, "-") && isSensitiveCmdToken(lower) {
+			redactNext = true
+		}
+	}
+	return strings.Join(fields, " ")
+}
+
+func isSensitiveCmdToken(s string) bool {
+	s = strings.TrimLeft(s, "-")
+	for _, kw := range []string{"token", "secret", "password", "passwd", "api-key", "apikey", "api_key", "auth", "credential", "bearer", "private-key", "private_key"} {
+		if strings.Contains(s, kw) {
+			return true
+		}
+	}
+	return false
 }

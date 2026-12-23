@@ -57,7 +57,7 @@ export function resolveRelativePath(basePath, rawHref) {
  */
 export function sanitizeUrl(raw) {
   const url = String(raw || "").replace(/[\u0000-\u001f\u007f]+/g, "").trim();
-  if (!url || url.startsWith("//")) return "";
+  if (!url || /^[\\/]{2}/.test(url)) return "";
   if (url.startsWith("#") || url.startsWith("/") || url.startsWith("./") || url.startsWith("../")) {
     return url;
   }
@@ -164,7 +164,12 @@ function isBlockStart(lines, i) {
 /**
  * Renders Markdown source text into safe HTML for display in #mdPreview.
  */
-export function renderMarkdown(source) {
+const MAX_MARKDOWN_DEPTH = 16;
+
+export function renderMarkdown(source, _depth = 0) {
+  if (_depth > MAX_MARKDOWN_DEPTH) {
+    return `<pre><code>${escapeHtml(String(source || ""))}</code></pre>`;
+  }
   const lines = String(source || "").replace(/\r\n/g, "\n").split("\n");
   const out = [];
   let i = 0;
@@ -199,7 +204,7 @@ export function renderMarkdown(source) {
         i++;
       }
       const cls = align ? ` class="md-align-${align}"` : "";
-      out.push(`<div${cls}>${renderMarkdown(innerLines.join("\n"))}</div>`);
+      out.push(`<div${cls}>${renderMarkdown(innerLines.join("\n"), _depth + 1)}</div>`);
       continue;
     }
 
@@ -258,7 +263,7 @@ export function renderMarkdown(source) {
         quoteLines.push(lines[i].replace(/^\s{0,3}>\s?/, ""));
         i++;
       }
-      out.push(`<blockquote>${renderMarkdown(quoteLines.join("\n"))}</blockquote>`);
+      out.push(`<blockquote>${renderMarkdown(quoteLines.join("\n"), _depth + 1)}</blockquote>`);
       continue;
     }
 

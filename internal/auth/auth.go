@@ -5,10 +5,8 @@ package auth
 import (
 	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -26,14 +24,15 @@ type ClientToken struct {
 // Authenticator validates a shared secret for both UI and machine endpoints,
 // plus optional per-client machine tokens and API keys for /mcp.
 type Authenticator struct {
-	token      string
-	cookieName string
-	sessions   *SessionStore
-	mu         sync.RWMutex
-	clients    []clientTokenEntry
-	keys       *KeyStore
-	uiReadOnly bool
-	authMode   string // "mixed" (default), "token", "apikey", "oauth"
+	token          string
+	cookieName     string
+	sessions       *SessionStore
+	mu             sync.RWMutex
+	clients        []clientTokenEntry
+	keys           *KeyStore
+	uiReadOnly     bool
+	authMode       string // "mixed" (default), "token", "apikey", "oauth"
+	trustedProxies []*net.IPNet
 
 	failMu   sync.Mutex
 	failures map[string]*authAttempts
@@ -97,6 +96,14 @@ func (a *Authenticator) SetUIReadOnly(readOnly bool) {
 func (a *Authenticator) SetAuthMode(mode string) {
 	a.mu.Lock()
 	a.authMode = strings.ToLower(strings.TrimSpace(mode))
+	a.mu.Unlock()
+}
+
+// SetTrustedProxies configures proxy IP ranges allowed to supply
+// CF-Connecting-IP or X-Forwarded-For for auth throttling keys.
+func (a *Authenticator) SetTrustedProxies(nets []*net.IPNet) {
+	a.mu.Lock()
+	a.trustedProxies = append([]*net.IPNet(nil), nets...)
 	a.mu.Unlock()
 }
 
@@ -248,6 +255,39 @@ func (a *Authenticator) CheckHeader(r *http.Request) bool {
 	return ok
 }
 
+// AllowsOAuth reports whether the configured auth mode accepts OAuth access tokens.
+func (a *Authenticator) AllowsOAuth() bool {
+	if a == nil {
+		return true
+	}
+	m := strings.ToLower(strings.TrimSpace(a.authMode))
+	return m == "" || m == "mixed" || m == "oauth"
+}
+
+// HeaderThrottled reports whether the request source is currently throttled for failed auth attempts.
+func (a *Authenticator) HeaderThrottled(r *http.Request) bool {
+	if a == nil {
+		return false
+	}
+	return a.headerThrottled(a.throttleKey(r))
+}
+
+// RecordHeaderFailure records a failed credential attempt for the request source.
+func (a *Authenticator) RecordHeaderFailure(r *http.Request) bool {
+	if a == nil {
+		return false
+	}
+	return a.recordHeaderFailure(a.throttleKey(r))
+}
+
+// ClearHeaderFailures clears recorded failures for the request source after a valid credential.
+func (a *Authenticator) ClearHeaderFailures(r *http.Request) {
+	if a == nil {
+		return
+	}
+	a.clearHeaderFailures(a.throttleKey(r))
+}
+
 // AuthenticateHeader validates machine header credentials (Bearer / X-API-Key)
 // and returns the resolved Principal.
 func (a *Authenticator) AuthenticateHeader(r *http.Request) (Principal, bool) {
@@ -346,25 +386,39 @@ func hasCredentialHeader(r *http.Request) bool {
 	return r.Header.Get("X-API-Key") != ""
 }
 
-func authThrottleKey(r *http.Request) string {
+func (a *Authenticator) throttleKey(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	parsed := net.ParseIP(strings.TrimSpace(host))
-	if parsed == nil {
+	peer := net.ParseIP(strings.TrimSpace(host))
+	if peer == nil {
 		return host
 	}
-	if v4 := parsed.To4(); v4 != nil {
-		return v4.String()
+	a.mu.RLock()
+	trusted := a.trustedProxies
+	a.mu.RUnlock()
+	peerTrusted := false
+	for _, n := range trusted {
+		if n != nil && n.Contains(peer) {
+			peerTrusted = true
+			break
+		}
 	}
-	v6 := parsed.To16()
-	if v6 == nil {
-		return host
+	if peerTrusted {
+		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
+			if ip := net.ParseIP(cf); ip != nil {
+				return ip.String()
+			}
+		}
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			first := strings.TrimSpace(strings.Split(xff, ",")[0])
+			if ip := net.ParseIP(first); ip != nil {
+				return ip.String()
+			}
+		}
 	}
-	var prefix [8]byte
-	copy(prefix[:], v6[:8])
-	return "v6/64:" + fmt.Sprintf("%016x", binary.BigEndian.Uint64(prefix[:]))
+	return peer.String()
 }
 
 func (a *Authenticator) headerThrottled(key string) bool {
@@ -394,7 +448,21 @@ func (a *Authenticator) recordHeaderFailure(key string) bool {
 	}
 	v.count++
 	if len(a.failures) > 4096 {
-		a.failures = map[string]*authAttempts{key: v}
+		// Evict the oldest entry instead of clearing all active throttles.
+		var oldestKey string
+		var oldestWin time.Time
+		for k, entry := range a.failures {
+			if k == key {
+				continue
+			}
+			if oldestKey == "" || entry.window.Before(oldestWin) {
+				oldestKey = k
+				oldestWin = entry.window
+			}
+		}
+		if oldestKey != "" {
+			delete(a.failures, oldestKey)
+		}
 	}
 	return false
 }
@@ -418,7 +486,7 @@ func (a *Authenticator) guard(next http.Handler, authn func(*http.Request) (Prin
 		hasCred := hasCredentialHeader(r)
 		key := ""
 		if hasCred {
-			key = authThrottleKey(r)
+			key = a.throttleKey(r)
 			if a.headerThrottled(key) {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusTooManyRequests)

@@ -3,6 +3,7 @@ package webui
 import (
 	"net/http"
 	"ngodingmcp/internal/procman"
+	"strings"
 	"time"
 )
 
@@ -45,19 +46,27 @@ func (u *UI) requireProcs(w http.ResponseWriter, r *http.Request) *procman.Manag
 	return p
 }
 
+func decodeStopProcessRequest(w http.ResponseWriter, r *http.Request) (stopProcessRequest, bool) {
+	var req stopProcessRequest
+	if err := decodeOptionalJSON(r, &req); err != nil {
+		writeErr(w, err)
+		return stopProcessRequest{}, false
+	}
+	return req, true
+}
+
 func (u *UI) handleStopProcess(w http.ResponseWriter, r *http.Request) {
 	p := u.requireProcs(w, r)
 	if p == nil {
 		return
 	}
 	name := r.PathValue("name")
-	if name == "" {
+	if strings.TrimSpace(name) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing process name"})
 		return
 	}
-	var req stopProcessRequest
-	if err := decodeOptionalJSON(r, &req); err != nil {
-		writeErr(w, err)
+	req, ok := decodeStopProcessRequest(w, r)
+	if !ok {
 		return
 	}
 	grace := req.graceDuration()
@@ -78,6 +87,10 @@ func (u *UI) handleProcessLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
+	if strings.TrimSpace(name) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "process name is required"})
+		return
+	}
 	q := r.URL.Query()
 	tail, err := queryInt(q.Get("tail"), 200)
 	if err != nil || tail < 0 {
@@ -108,12 +121,16 @@ func (u *UI) handleRestartProcess(w http.ResponseWriter, r *http.Request) {
 	if p == nil {
 		return
 	}
-	var req stopProcessRequest
-	if err := decodeOptionalJSON(r, &req); err != nil {
-		writeErr(w, err)
+	req, ok := decodeStopProcessRequest(w, r)
+	if !ok {
 		return
 	}
-	info, err := p.Restart(r.PathValue("name"), req.graceDuration())
+	name := r.PathValue("name")
+	if strings.TrimSpace(name) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "process name is required"})
+		return
+	}
+	info, err := p.Restart(name, req.graceDuration())
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -126,9 +143,8 @@ func (u *UI) handleStopAllProcesses(w http.ResponseWriter, r *http.Request) {
 	if p == nil {
 		return
 	}
-	var req stopProcessRequest
-	if err := decodeOptionalJSON(r, &req); err != nil {
-		writeErr(w, err)
+	req, ok := decodeStopProcessRequest(w, r)
+	if !ok {
 		return
 	}
 	grace := req.graceDuration()

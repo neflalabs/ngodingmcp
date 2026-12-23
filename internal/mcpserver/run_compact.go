@@ -43,9 +43,6 @@ func compactRunOutput(argv []string, output string) (text string, compacted bool
 			return output, false
 		}
 	}
-	if len(lines) <= compactHeadLines+compactTailLines {
-		return output, false
-	}
 	omitted := len(lines) - compactHeadLines - compactTailLines
 	var b strings.Builder
 	for _, line := range lines[:compactHeadLines] {
@@ -78,25 +75,34 @@ func compactGoTest(lines []string) (kept []string, ok bool) {
 	keep := make([]bool, len(lines))
 	changed := false
 	mode := 0
-	runStart := -1
+	runStarts := make(map[string]int)
 	for i, line := range lines {
 		t := strings.TrimSpace(line)
 		switch {
 		case strings.HasPrefix(t, "=== RUN"), strings.HasPrefix(t, "=== PAUSE"), strings.HasPrefix(t, "=== CONT"):
-			runStart = i
+			if fields := strings.Fields(t); len(fields) >= 3 {
+				runStarts[fields[2]] = i
+			}
 			mode = 0
 		case strings.HasPrefix(t, "--- FAIL:"):
 			changed = true
-			if runStart >= 0 && runStart < i {
-				for j := runStart; j <= i; j++ {
+			name := ""
+			if fields := strings.Fields(t); len(fields) >= 3 {
+				name = fields[2]
+			}
+			if rs, ok := runStarts[name]; ok && rs >= 0 && rs < i {
+				for j := rs; j <= i; j++ {
 					keep[j] = true
 				}
+				delete(runStarts, name)
 			} else {
 				keep[i] = true
 			}
 			mode = goTestFailDetail
 		case strings.HasPrefix(t, "--- PASS:"), strings.HasPrefix(t, "--- SKIP:"):
-			runStart = -1
+			if fields := strings.Fields(t); len(fields) >= 3 {
+				delete(runStarts, fields[2])
+			}
 			mode = 0
 		case strings.HasPrefix(t, "ok "), strings.HasPrefix(t, "ok\t"), strings.HasPrefix(t, "? "), t == "PASS":
 			keep[i] = true

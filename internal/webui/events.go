@@ -18,17 +18,25 @@ type SessionEventSource interface {
 // (SSE) so the browser UI reacts immediately when files are created, modified,
 // renamed, or deleted by MCP tool calls or other sessions. Session registry
 // changes are pushed on the same stream as {"op":"sessions"}.
-func (u *UI) handleEvents(w http.ResponseWriter, r *http.Request) {
+// prepareSSE sets standard Server-Sent Events headers and returns the Flusher.
+func prepareSSE(w http.ResponseWriter) (http.Flusher, bool) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
-		return
+		return nil, false
 	}
-
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache, no-store")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
+	return flusher, true
+}
+
+func (u *UI) handleEvents(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := prepareSSE(w)
+	if !ok {
+		return
+	}
 
 	ws := u.requestWS(r)
 	events, unsubscribe := ws.Subscribe()
@@ -59,19 +67,36 @@ func (u *UI) handleEvents(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case ev := <-events:
+		case ev, ok := <-events:
+			if !ok {
+				events = nil
+				continue
+			}
 			payload, err := json.Marshal(ev)
 			if err != nil {
 				continue
 			}
-			_, _ = fmt.Fprintf(w, "data: %s\n\n", payload)
+			if _, err := fmt.Fprintf(w, "data: %s\n\n", payload); err != nil {
+				return
+			}
 			flusher.Flush()
-		case <-sessionEvents:
-			_, _ = fmt.Fprint(w, "data: {\"op\":\"sessions\"}\n\n")
+		case _, ok := <-sessionEvents:
+			if !ok {
+				sessionEvents = nil
+				continue
+			}
+			if _, err := fmt.Fprint(w, "data: {\"op\":\"sessions\"}\n\n"); err != nil {
+				return
+			}
 			flusher.Flush()
 		case <-heartbeat.C:
-			_, _ = fmt.Fprint(w, ": ping\n\n")
+			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
+				return
+			}
 			flusher.Flush()
+		}
+		if events == nil && sessionEvents == nil {
+			return
 		}
 	}
 }

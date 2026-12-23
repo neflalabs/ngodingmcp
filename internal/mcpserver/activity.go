@@ -62,13 +62,19 @@ func AuditMiddleware(l *audit.Logger, namespace string) mcp.Middleware {
 				entry.PrincipalID = p.ID
 				entry.AuthMethod = p.Method
 			}
-			if sid := SessionIDFromContext(ctx); sid != "" {
+			sid := SessionIDFromContext(ctx)
+			if sid == "" {
+				sid = SessionIDFromRequest(req)
+			}
+			if sid != "" {
 				entry.Session = ShortSessionID(sid)
 			}
 			if sc := SessionContextFromContext(ctx); sc != nil && sc.Name != "" {
 				entry.Workspace = sc.Name
 			}
-			_ = l.Record(entry)
+			if err := l.Record(entry); err != nil {
+				slog.Default().Warn("audit record failed", "tool", entry.Tool, "err", err)
+			}
 			return res, err
 		}
 	}
@@ -218,9 +224,17 @@ func activityTargetFromMap(args map[string]any) string {
 	case str("command") != "":
 		// Command arguments may carry secrets (tokens, passwords) that must
 		// never reach the activity log; keep only argv[0] and the count.
-		target = str("command")
-		if extra, ok := args["args"].([]any); ok && len(extra) > 0 {
-			target += fmt.Sprintf(" (+%d args)", len(extra))
+		fields := strings.Fields(str("command"))
+		extraCount := 0
+		if len(fields) > 0 {
+			target = fields[0]
+			extraCount += len(fields) - 1
+		}
+		if extra, ok := args["args"].([]any); ok {
+			extraCount += len(extra)
+		}
+		if extraCount > 0 {
+			target += fmt.Sprintf(" (+%d args)", extraCount)
 		}
 	case str("source_url") != "":
 		target = urlHost(str("source_url")) + " → " + str("path")
@@ -243,7 +257,7 @@ func activityTargetFromMap(args map[string]any) string {
 			}
 		}
 	case str("pattern") != "":
-		target = fmt.Sprintf("%q", str("pattern"))
+		target = fmt.Sprintf("pattern(len=%d)", len(str("pattern")))
 	}
 	return mayamcpapi.SanitizeTarget(target)
 }

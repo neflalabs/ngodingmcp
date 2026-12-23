@@ -352,6 +352,29 @@ func looksBinary(data []byte) bool {
 	return bytes.IndexByte(probe, 0) >= 0
 }
 
+// OpenRead resolves rel safely inside the workspace (blocking traversal and
+// symlink escapes) and opens it for reading only if it is a regular file.
+func (w *Workspace) OpenRead(rel string) (*os.File, os.FileInfo, error) {
+	full, err := w.resolve(rel)
+	if err != nil {
+		return nil, nil, err
+	}
+	f, err := os.Open(full)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, nil, err
+	}
+	if !info.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, nil, errors.New("source path must be a regular file")
+	}
+	return f, info, nil
+}
+
 func (w *Workspace) readAll(rel string) (string, string, error) {
 	full, err := w.resolve(rel)
 	if err != nil {

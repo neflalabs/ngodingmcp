@@ -6,7 +6,9 @@ package logbuf
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -86,8 +88,9 @@ func (b *Buffer) Append(e Entry) Entry {
 	}
 
 	for ch := range b.subs {
+		subEntry := cloneEntry(e)
 		select {
-		case ch <- e:
+		case ch <- subEntry:
 		default:
 			// Slow subscriber: drop instead of blocking the logger.
 		}
@@ -113,9 +116,21 @@ func (b *Buffer) Snapshot(limit int) []Entry {
 	// Oldest entry in the buffer is at (head - count + capacity) % capacity.
 	start := (b.head - n + b.capacity) % b.capacity
 	for i := 0; i < n; i++ {
-		out[i] = b.entries[(start+i)%b.capacity]
+		out[i] = cloneEntry(b.entries[(start+i)%b.capacity])
 	}
 	return out
+}
+
+func cloneEntry(e Entry) Entry {
+	if len(e.Attrs) == 0 {
+		return e
+	}
+	cp := make(map[string]any, len(e.Attrs))
+	for k, v := range e.Attrs {
+		cp[k] = v
+	}
+	e.Attrs = cp
+	return e
 }
 
 // Len returns the current number of buffered entries.
@@ -270,11 +285,16 @@ func addAttr(dst map[string]any, prefix string, a slog.Attr) {
 		return
 	}
 	val := a.Value.Any()
-	if s, ok := val.(string); ok {
-		dst[key] = redactValue(s)
-		return
+	switch v := val.(type) {
+	case string:
+		dst[key] = redactValue(v)
+	case fmt.Stringer:
+		dst[key] = redactValue(v.String())
+	case error:
+		dst[key] = redactValue(v.Error())
+	default:
+		dst[key] = val
 	}
-	dst[key] = val
 }
 
 var sensitiveKeyTokens = []string{
@@ -327,10 +347,15 @@ func isSensitiveKey(key string) bool {
 	return false
 }
 
+var sensitiveQueryRE = regexp.MustCompile(`(?i)([?&](?:token|access_token|refresh_token|id_token|code|api_key|apikey|secret|key|client_secret)=)[^&#\s]+`)
+
 func redactValue(s string) string {
 	ls := strings.ToLower(s)
 	if strings.HasPrefix(ls, "bearer ") || strings.HasPrefix(ls, "basic ") {
 		return redactedValue
+	}
+	if strings.Contains(s, "?") || strings.Contains(s, "&") {
+		s = sensitiveQueryRE.ReplaceAllString(s, "${1}"+redactedValue)
 	}
 	return s
 }

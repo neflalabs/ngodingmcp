@@ -44,6 +44,7 @@ WantedBy=default.target
 // quoteExecArg quotes one ExecStart argument: double quotes with \ and "
 // escaped, % doubled (specifiers) and $ doubled (variable expansion).
 func quoteExecArg(s string) string {
+	s = strings.NewReplacer("\r", "", "\n", "", "\x00", "").Replace(s)
 	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%", "$", "$$")
 	return `"` + r.Replace(s) + `"`
 }
@@ -51,6 +52,7 @@ func quoteExecArg(s string) string {
 // escapeSpecifiers doubles % except in a leading %h, which systemd expands to
 // the home directory.
 func escapeSpecifiers(s string) string {
+	s = strings.NewReplacer("\r", "", "\n", "", "\x00", "").Replace(s)
 	if rest, ok := strings.CutPrefix(s, "%h/"); ok {
 		return "%h/" + strings.ReplaceAll(rest, "%", "%%")
 	}
@@ -115,6 +117,11 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 	}
 	name := tmp.Name()
 	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(name)
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
 		_ = os.Remove(name)
 		return err

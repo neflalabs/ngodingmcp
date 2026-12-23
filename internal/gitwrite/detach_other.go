@@ -4,11 +4,11 @@ package gitwrite
 
 import (
 	"os/exec"
-	"time"
+
+	"ngodingmcp/internal/gitutil"
 )
 
-// detach has no session support outside unix; prompts stay disabled through
-// GIT_TERMINAL_PROMPT=0, ssh BatchMode and the timeout.
+// detach ensures a cancelled git command is terminated promptly outside unix.
 func detach(cmd *exec.Cmd) {
-	cmd.WaitDelay = 5 * time.Second
+	gitutil.Detach(cmd)
 }

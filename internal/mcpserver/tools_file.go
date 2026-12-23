@@ -89,8 +89,10 @@ func addWriteFile(s *mcp.Server, ws Workspace) {
 		defer unlock()
 		activeWS := resolveWorkspace(ctx, ws)
 		old, existed := "", false
-		if prev, err := activeWS.ReadFile(in.Path, 0, 0); err == nil {
-			old, existed = prev.Content, true
+		if len(in.Content)*10 >= rewriteWarnMinBytes*9 {
+			if prev, err := activeWS.ReadFile(in.Path, 0, 0); err == nil {
+				old, existed = prev.Content, true
+			}
 		}
 		p, n, err := activeWS.WriteFileIfHash(in.Path, in.Content, in.ExpectedHash)
 		if err != nil {
@@ -176,7 +178,11 @@ func addListFiles(s *mcp.Server, ws Workspace) {
 		Description: "List files, one level or recursively; recursive caps at 300 entries (depth/max_entries tune it).",
 		Annotations: readOnly(),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listFilesArgs) (*mcp.CallToolResult, listFilesOut, error) {
-		opts := workspace.ListOptions{Recursive: in.Recursive, Depth: in.Depth, MaxEntries: in.MaxEntries}
+		opts := workspace.ListOptions{
+			Recursive:  in.Recursive,
+			Depth:      clampInt(in.Depth, 0, 10),
+			MaxEntries: clampInt(in.MaxEntries, 0, 1000),
+		}
 		entries, truncated, err := resolveWorkspace(ctx, ws).ListFilesWithOptions(in.Path, opts)
 		if err != nil {
 			return nil, listFilesOut{}, err
@@ -272,13 +278,7 @@ func addMovePath(s *mcp.Server, ws Workspace) {
 		unlock := lockWrite(ctx)
 		defer unlock()
 		activeWS := resolveWorkspace(ctx, ws)
-		var p string
-		var err error
-		if in.ExpectedHash != "" {
-			p, err = activeWS.RenameIfHash(in.From, in.To, in.ExpectedHash)
-		} else {
-			p, err = activeWS.Rename(in.From, in.To)
-		}
+		p, err := activeWS.RenameIfHash(in.From, in.To, in.ExpectedHash)
 		if err != nil {
 			return nil, movePathOut{}, err
 		}
@@ -332,7 +332,7 @@ func addProjectTree(s *mcp.Server, ws Workspace) {
 		Description: "Compact directory tree honoring .gitignore.",
 		Annotations: readOnly(),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in projectTreeArgs) (*mcp.CallToolResult, projectTreeOut, error) {
-		tree, err := resolveWorkspace(ctx, ws).ProjectTree(in.Path, in.MaxDepth, in.MaxEntries)
+		tree, err := resolveWorkspace(ctx, ws).ProjectTree(in.Path, clampInt(in.MaxDepth, 0, 10), clampInt(in.MaxEntries, 0, 1000))
 		if err != nil {
 			return nil, projectTreeOut{}, err
 		}
@@ -357,7 +357,7 @@ func addListHistory(s *mcp.Server, ws Workspace) {
 		Description: "List recent workspace file changes.",
 		Annotations: readOnly(),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in listHistoryArgs) (*mcp.CallToolResult, listHistoryOut, error) {
-		entries, err := resolveWorkspace(ctx, ws).ListHistory(in.Path, in.Limit)
+		entries, err := resolveWorkspace(ctx, ws).ListHistory(in.Path, clampInt(in.Limit, 20, 200))
 		if err != nil {
 			return nil, listHistoryOut{}, err
 		}

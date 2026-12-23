@@ -173,11 +173,11 @@ func (g *Git) run(ctx context.Context, args, paths []string) (Result, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	ctx, cancel := context.WithTimeout(ctx, g.timeout)
+	defer cancel()
 	if err := gitutil.CheckLocalConfig(ctx, g.ws.Root()); err != nil {
 		return Result{}, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, g.timeout)
-	defer cancel()
 
 	// Repository config can name programs git would run (fsmonitor, pagers,
 	// external diff, textconv). Turn those off so a read never executes code.
@@ -197,7 +197,7 @@ func (g *Git) run(ctx context.Context, args, paths []string) (Result, error) {
 	probe := exec.CommandContext(ctx, bin, "rev-parse", "--is-inside-work-tree")
 	probe.Dir = g.ws.Root()
 	probe.Env = append(gitutil.SanitizeEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
-	probe.WaitDelay = 5 * time.Second
+	gitutil.Detach(probe)
 	if out, err := probe.Output(); err != nil || strings.TrimSpace(string(out)) != "true" {
 		if ctx.Err() == context.DeadlineExceeded {
 			return Result{}, fmt.Errorf("git %s timed out after %s", args[0], g.timeout)
@@ -208,7 +208,7 @@ func (g *Git) run(ctx context.Context, args, paths []string) (Result, error) {
 	cmd := exec.CommandContext(ctx, bin, full...)
 	cmd.Dir = g.ws.Root()
 	cmd.Env = append(gitutil.SanitizeEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_PAGER=cat", "LC_ALL=C")
-	cmd.WaitDelay = 5 * time.Second
+	gitutil.Detach(cmd)
 	// Cap while reading; trimming after cmd.Run would still buffer everything.
 	stdout := gitutil.NewCappedBuffer(MaxOutputBytes)
 	stderr := gitutil.NewCappedBuffer(MaxOutputBytes)

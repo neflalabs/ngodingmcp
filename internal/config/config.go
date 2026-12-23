@@ -150,7 +150,7 @@ func LoadReadOnly() (Config, error) {
 	}
 	readOnlyCache.mu.Lock()
 	if readOnlyCache.valid && readOnlyCache.path == p && readOnlyCache.size == fi.Size() && readOnlyCache.modTime.Equal(fi.ModTime()) {
-		c := readOnlyCache.cfg
+		c := cloneConfig(readOnlyCache.cfg)
 		readOnlyCache.mu.Unlock()
 		return c, nil
 	}
@@ -168,10 +168,21 @@ func LoadReadOnly() (Config, error) {
 	readOnlyCache.path = p
 	readOnlyCache.size = fi.Size()
 	readOnlyCache.modTime = fi.ModTime()
-	readOnlyCache.cfg = c
+	readOnlyCache.cfg = cloneConfig(c)
 	readOnlyCache.valid = true
 	readOnlyCache.mu.Unlock()
 	return c, nil
+}
+
+func cloneConfig(c Config) Config {
+	c.TrustedProxies = append([]string(nil), c.TrustedProxies...)
+	c.ClientTokens = append([]ClientToken(nil), c.ClientTokens...)
+	c.Workspaces = append([]SavedWorkspace(nil), c.Workspaces...)
+	c.WorkspaceRoots = append([]string(nil), c.WorkspaceRoots...)
+	c.Run.CustomAllow = append([]string(nil), c.Run.CustomAllow...)
+	c.Run.CustomDeny = append([]string(nil), c.Run.CustomDeny...)
+	c.DisableTools = append([]string(nil), c.DisableTools...)
+	return c
 }
 
 // Save writes the config with owner-only permissions because it stores the

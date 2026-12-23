@@ -3,11 +3,13 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/procman"
 	"ngodingmcp/internal/runner"
 )
@@ -150,6 +152,12 @@ func SessionMiddleware(resolver SessionResolver) mcp.Middleware {
 				if method == "tools/call" {
 					if ctr, ok := req.(*mcp.CallToolRequest); ok && ctr.Params != nil && len(ctr.Params.Arguments) > 0 {
 						if wsName, stripped, found := extractWorkspaceArg(ctr.Params.Arguments); found && wsName != "" {
+							// If a principal is attached, require at least workspace:read
+							// before honoring a per-call workspace override; ResolveNamedWorkspace
+							// also receives ctx for any further ACL checks.
+							if p, hasP := auth.PrincipalFrom(ctx); hasP && !p.Has(auth.ScopeRead) && !p.Has(auth.ScopeWrite) && !p.Has(auth.ScopeAdmin) {
+								return nil, fmt.Errorf("%w: workspace override denied", auth.ErrInsufficientScope)
+							}
 							if nr, ok := resolver.(NamedWorkspaceResolver); ok {
 								target, err := nr.ResolveNamedWorkspace(ctx, wsName)
 								if err != nil {

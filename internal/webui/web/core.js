@@ -134,7 +134,7 @@ export function getActiveWorkspace() {
     /* ignore */
   }
   try {
-    return (localStorage.getItem(ACTIVE_WS_KEY) || "").trim();
+    return (sessionStorage.getItem(ACTIVE_WS_KEY) || "").trim();
   } catch (_) {
     return "";
   }
@@ -144,9 +144,9 @@ export function setActiveWorkspace(name) {
   const clean = (name || "").trim();
   try {
     if (clean) {
-      localStorage.setItem(ACTIVE_WS_KEY, clean);
+      sessionStorage.setItem(ACTIVE_WS_KEY, clean);
     } else {
-      localStorage.removeItem(ACTIVE_WS_KEY);
+      sessionStorage.removeItem(ACTIVE_WS_KEY);
     }
   } catch (_) {
     /* storage blocked */
@@ -165,6 +165,28 @@ export function setActiveWorkspace(name) {
 }
 
 // --- API ------------------------------------------------------------------
+
+export async function copyToClipboard(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function" && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const ta = document.createElement("textarea");
+  ta.value = String(text ?? "");
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.top = "-9999px";
+  ta.style.left = "-9999px";
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    if (!document.execCommand("copy")) {
+      throw new Error("copy command rejected");
+    }
+  } finally {
+    ta.remove();
+  }
+}
 
 export async function api(path, options = {}) {
   const opts = { credentials: "same-origin", ...options };

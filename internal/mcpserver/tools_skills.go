@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -25,6 +26,7 @@ type skillArgs struct {
 
 // addSkillTools registers the consolidated skill tool.
 func addSkillTools(s *mcp.Server) {
+	var skillMu sync.Mutex
 	addTextTool(s, &mcp.Tool{
 		Name:        "skill",
 		Description: "Manage user skills in ~/.config/ngodingmcp/skills. action: list, read, write, delete or import (from public GitHub URL).",
@@ -38,12 +40,18 @@ func addSkillTools(s *mcp.Server) {
 			res, err := runReadSkill(in.Name, in.Path)
 			return res, nil, err
 		case "write":
+			skillMu.Lock()
+			defer skillMu.Unlock()
 			res, err := runWriteSkill(in.Name, in.Path, in.Content)
 			return res, nil, err
 		case "delete":
+			skillMu.Lock()
+			defer skillMu.Unlock()
 			res, err := runDeleteSkill(in.Name, in.Path)
 			return res, nil, err
 		case "import":
+			skillMu.Lock()
+			defer skillMu.Unlock()
 			res, err := runImportSkill(ctx, in)
 			return res, nil, err
 		default:
@@ -91,13 +99,13 @@ func runReadSkill(name, path string) (*mcp.CallToolResult, error) {
 	if strings.TrimSpace(path) != "" {
 		content, err := skills.ReadFile(root, name, path)
 		if err != nil {
-			return nil, skillError(name, err)
+			return nil, skillError("read", name, err)
 		}
 		return textResult(content), nil
 	}
 	sk, err := skills.ReadSkill(root, name)
 	if err != nil {
-		return nil, skillError(name, err)
+		return nil, skillError("read", name, err)
 	}
 	return textResult(sk.Body), nil
 }
@@ -109,7 +117,7 @@ func runWriteSkill(name, path, content string) (*mcp.CallToolResult, error) {
 	}
 	rel, err := skills.WriteFile(root, name, path, content)
 	if err != nil {
-		return nil, skillError(name, err)
+		return nil, skillError("write", name, err)
 	}
 	return textResult(fmt.Sprintf("wrote %s/%s (%d bytes)", name, rel, len(content))), nil
 }
@@ -120,7 +128,7 @@ func runDeleteSkill(name, path string) (*mcp.CallToolResult, error) {
 		return nil, err
 	}
 	if err := skills.Delete(root, name, path); err != nil {
-		return nil, skillError(name, err)
+		return nil, skillError("delete", name, err)
 	}
 	if strings.TrimSpace(path) != "" {
 		return textResult(fmt.Sprintf("deleted %s/%s", name, strings.TrimSpace(path))), nil
@@ -140,7 +148,7 @@ func runImportSkill(ctx context.Context, in skillArgs) (*mcp.CallToolResult, err
 		Ref:  in.Ref,
 	})
 	if err != nil {
-		return nil, skillError(in.Name, err)
+		return nil, skillError("import", in.Name, err)
 	}
 	var b strings.Builder
 	for _, r := range results {
@@ -150,13 +158,13 @@ func runImportSkill(ctx context.Context, in skillArgs) (*mcp.CallToolResult, err
 }
 
 // skillError maps skills errors to messages without host paths.
-func skillError(name string, err error) error {
+func skillError(action, name string, err error) error {
 	switch {
 	case errors.Is(err, skills.ErrNotFound):
 		return fmt.Errorf("skill %q or file not found; call skill with action=list", name)
 	case errors.Is(err, skills.ErrInvalidSkill):
 		return fmt.Errorf("invalid skill name or path")
 	default:
-		return fmt.Errorf("cannot read skill %q", name)
+		return fmt.Errorf("cannot %s skill %q", action, name)
 	}
 }

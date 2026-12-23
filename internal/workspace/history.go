@@ -147,6 +147,9 @@ func (w *Workspace) UndoFile(rel, changeID string) (UndoResult, error) {
 		}
 		return UndoResult{Path: relp, ChangeID: target.ID, Op: "removed"}, nil
 	case "edit", "delete":
+		if w.scriptWriteBlocked(full) {
+			return UndoResult{}, ErrScriptLocked
+		}
 		snap, ok := h.LoadSnapshot(target.ID)
 		if !ok {
 			return UndoResult{}, fmt.Errorf("no snapshot available for %s (%s)", relp, target.ID)

@@ -44,7 +44,7 @@ Persist tier and custom rules under `run` in `~/.config/ngodingmcp/config.json`:
 }
 ```
 
-Evaluation order: `disableTools` → `customDeny` → `customAllow` → tier flag guards → tier allowlist.
+Evaluation order: `disableTools` → `customDeny` → YOLO check → blocked flags → trusted skill scripts (literal `python3`/`python` + `<skillsDir>/<skill>/scripts/*.py` with `SKILL.md` on `build`/`ops`, `argv[2:]` still confined) → `checkOutsidePaths` → `customAllow` → tier flag guards → tier allowlist.
 
 - **Tier guards:** `read` blocks `gofmt -w`/`-lw`/`--write` and `go vet -fix`; `build` blocks `node` eval/preload flags (`-e`, `--eval`, `-p`, `--print`, `-r`, `--require`, `--import`, including combined short flags); `ops` enables Docker Compose lifecycle, dev servers, `ngodingmcp restart`, and `process` `stop`/`restart`/`stop_all`.
 - **Custom rules:** support exact match, prefix, or a single trailing wildcard `*`. Empty patterns, lone `*`, leading/middle wildcards, and shell operators (`;`, `&&`, `||`, `|`, `` ` ``, `$(`) are rejected.

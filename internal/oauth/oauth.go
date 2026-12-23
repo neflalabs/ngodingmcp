@@ -74,6 +74,7 @@ type Server struct {
 	refresh    map[string]*refreshToken
 	csrfTokens map[string]csrfEntry
 	consumed   map[string]consumedGrant
+	regWindow  map[string][]time.Time
 
 	statePath string
 

@@ -1,12 +1,13 @@
 package webui
 
 import (
-	"fmt"
+	"mime"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/buildinfo"
 	"ngodingmcp/internal/workspace"
 )
@@ -59,8 +60,12 @@ func (u *UI) handleInfo(w http.ResponseWriter, r *http.Request) {
 		built = t.Format(time.RFC3339)
 	}
 	ws := u.requestWS(r)
+	rootDisplay := ws.Root()
+	if p, ok := auth.PrincipalFrom(r.Context()); ok && !p.Has(auth.ScopeAdmin) {
+		rootDisplay = filepath.Base(rootDisplay)
+	}
 	writeJSON(w, http.StatusOK, infoResponse{
-		Root:       ws.Root(),
+		Root:       rootDisplay,
 		Version:    u.version,
 		Built:      built,
 		MaxRead:    ws.MaxRead(),
@@ -103,15 +108,19 @@ func (u *UI) handleGetRawFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	switch strings.ToLower(filepath.Ext(rel)) {
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".avif", ".ico":
 		// Safe raster images may render inline for the Web UI preview.
 	default:
-		name := strings.ReplaceAll(filepath.Base(rel), `"`, "")
+		disp := mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(rel)})
+		if disp == "" {
+			disp = `attachment; filename="download"`
+		}
 		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, name))
+		w.Header().Set("Content-Disposition", disp)
 	}
 	http.ServeFile(w, r, full)
 }

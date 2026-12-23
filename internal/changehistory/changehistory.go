@@ -163,23 +163,15 @@ func (b *Buffer) RecordWithSnapshot(c Change, preImage []byte) Change {
 	logPath := b.path
 	capacity := b.capacity
 	wantSnap := preImage != nil && (c.Op == "edit" || c.Op == "delete")
-	var keep map[string]bool
 	if wantSnap && snapshotDir == "" {
 		if b.saveSnapshotMemLocked(c.ID, preImage) {
 			c.HasSnapshot = true
 		}
-	} else if wantSnap && snapshotDir != "" && c.ID != "" && !strings.ContainsAny(c.ID, `/\.`) {
-		keep = make(map[string]bool, b.count+1)
-		keep[c.ID+".bak"] = true
-		start := (b.head - b.count + b.capacity) % b.capacity
-		for i := 0; i < b.count; i++ {
-			keep[b.entries[(start+i)%b.capacity].ID+".bak"] = true
-		}
 	}
 	b.mu.Unlock()
 
-	if wantSnap && snapshotDir != "" && keep != nil {
-		if b.writeSnapshotFile(snapshotDir, c.ID, preImage, capacity, keep) {
+	if wantSnap && snapshotDir != "" && c.ID != "" && !strings.ContainsAny(c.ID, `/\.`) {
+		if b.writeSnapshotFile(snapshotDir, c.ID, preImage, capacity) {
 			c.HasSnapshot = true
 		}
 	}
@@ -221,18 +213,45 @@ func (b *Buffer) saveSnapshotMemLocked(id string, data []byte) bool {
 	return true
 }
 
-func (b *Buffer) writeSnapshotFile(snapshotDir, id string, data []byte, capacity int, keep map[string]bool) bool {
+func (b *Buffer) writeSnapshotFile(snapshotDir, id string, data []byte, capacity int) bool {
 	b.ioMu.Lock()
 	defer b.ioMu.Unlock()
 	if err := os.MkdirAll(snapshotDir, 0o700); err != nil {
 		return false
 	}
 	p := filepath.Join(snapshotDir, id+".bak")
-	if err := os.WriteFile(p, data, 0o600); err != nil {
+	tmp, err := os.CreateTemp(snapshotDir, ".snap-tmp-*")
+	if err != nil {
+		return false
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return false
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return false
+	}
+	if err := os.Chmod(tmpName, 0o600); err != nil {
+		_ = os.Remove(tmpName)
+		return false
+	}
+	if err := os.Rename(tmpName, p); err != nil {
+		_ = os.Remove(tmpName)
 		return false
 	}
 	// Evict snapshot files no longer referenced by the ring buffer.
 	if ents, err := os.ReadDir(snapshotDir); err == nil && len(ents) > capacity {
+		b.mu.RLock()
+		keep := make(map[string]bool, b.count+1)
+		keep[id+".bak"] = true
+		start := (b.head - b.count + b.capacity) % b.capacity
+		for i := 0; i < b.count; i++ {
+			keep[b.entries[(start+i)%b.capacity].ID+".bak"] = true
+		}
+		b.mu.RUnlock()
 		for _, ent := range ents {
 			if !ent.IsDir() && strings.HasSuffix(ent.Name(), ".bak") && !keep[ent.Name()] {
 				_ = os.Remove(filepath.Join(snapshotDir, ent.Name()))
@@ -315,6 +334,8 @@ func (b *Buffer) Len() int {
 
 // Clear empties the in-memory buffer and truncates the backing JSONL file if set.
 func (b *Buffer) Clear() error {
+	b.ioMu.Lock()
+	defer b.ioMu.Unlock()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 

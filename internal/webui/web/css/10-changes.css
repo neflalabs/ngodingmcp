@@ -19,6 +19,7 @@
 .changes-modal-content {
   width: min(1040px, 94vw);
   height: min(82vh, 760px);
+  height: min(82dvh, 760px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -177,8 +178,8 @@
   border: 1px solid var(--border);
   color: var(--muted);
 }
-.change-src-mcp { color: #a371f7; border-color: rgba(163, 113, 247, 0.3); }
-.change-src-webui { color: #39c5cf; border-color: rgba(57, 197, 207, 0.3); }
+.change-src-mcp { color: var(--lock-text); border-color: color-mix(in srgb, var(--lock-text) 35%, transparent); }
+.change-src-webui { color: var(--accent-2); border-color: color-mix(in srgb, var(--accent-2) 35%, transparent); }
 .change-time {
   margin-left: auto;
   font-size: 10.5px;

@@ -15,12 +15,8 @@ import {
 } from "./core.js";
 import { isMarkdownPath, renderMarkdown, resolveRelativePath } from "./markdown.js";
 import { updateHighlight, syncHighlightScroll } from "./highlight.js";
+import { isImagePath } from "./editor.js";
 import { uiConfirm } from "./dialog.js";
-
-const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|svg|ico|bmp|avif)$/i;
-function isImagePath(path) {
-  return !!path && IMAGE_EXT_RE.test(path);
-}
 
 function syncImageView() {
   const imgBox = $("imagePreview");
@@ -295,10 +291,12 @@ export async function closeTab(path) {
     danger: true,
     okLabel: "Discard",
   }))) return;
-  openTabs.splice(idx, 1);
+  const curIdx = openTabs.findIndex((t) => t.path === path);
+  if (curIdx < 0) return;
+  openTabs.splice(curIdx, 1);
   if (isCurrent) {
     if (openTabs.length > 0) {
-      applyTabToEditor(openTabs[Math.min(idx, openTabs.length - 1)]);
+      applyTabToEditor(openTabs[Math.min(curIdx, openTabs.length - 1)]);
       return;
     }
     resetEditorView("workspace loaded");
@@ -318,17 +316,34 @@ export function renderTabs() {
     el.className = "tab" + (isActive ? " active" : "") + (t.dirty ? " dirty" : "");
     el.setAttribute("role", "tab");
     el.setAttribute("aria-selected", isActive ? "true" : "false");
+    el.tabIndex = isActive ? 0 : -1;
     el.title = t.path;
     const name = document.createElement("span");
     name.className = "tab-label";
     name.textContent = (t.dirty ? "● " : "") + t.path.split("/").pop();
-    const close = iconEl("x", "tab-close");
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "tab-close-btn";
+    close.setAttribute("aria-label", "Close " + t.path.split("/").pop());
     close.title = "Close tab";
+    close.appendChild(iconEl("x", "tab-close"));
     close.addEventListener("click", (e) => {
       e.stopPropagation();
       closeTab(t.path);
     });
     el.append(name, close);
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        e.preventDefault();
+        const idx = openTabs.findIndex((x) => x.path === t.path);
+        const nextIdx = (idx + (e.key === "ArrowRight" ? 1 : -1) + openTabs.length) % openTabs.length;
+        const target = openTabs[nextIdx];
+        if (target && target.path !== state.currentPath) ctx.openFile(target.path);
+      } else if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        if (t.path !== state.currentPath) ctx.openFile(t.path);
+      }
+    });
     el.addEventListener("click", () => {
       if (t.path !== state.currentPath) ctx.openFile(t.path);
     });

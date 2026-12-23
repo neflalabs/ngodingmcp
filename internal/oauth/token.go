@@ -271,6 +271,21 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 	// Keep the marker for as long as the successor can be used. The
 	// presented token may expire much earlier than the token about to be
 	// issued, and a sweep must not forget the replay before then.
+	if len(s.consumed) >= 8192 {
+		var oldestKey string
+		var oldestExp time.Time
+		for k, v := range s.consumed {
+			if !now.Before(v.exp) {
+				delete(s.consumed, k)
+			} else if oldestKey == "" || v.exp.Before(oldestExp) {
+				oldestKey = k
+				oldestExp = v.exp
+			}
+		}
+		if len(s.consumed) >= 8192 && oldestKey != "" {
+			delete(s.consumed, oldestKey)
+		}
+	}
 	s.consumed[key] = consumedGrant{grant: rt.grant, exp: now.Add(refreshTokenTTL)}
 
 	access, err := issueAccessToken(s.key, issuer, rt.scope, resource, rt.sessionID)

@@ -278,7 +278,7 @@ func (g *Git) checkRemoteHost(ctx context.Context, raw string) error {
 	}
 	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
 	if err != nil {
-		return nil
+		return errRemoteHost
 	}
 	for _, a := range addrs {
 		ip, ok := netip.AddrFromSlice(a.IP)
@@ -289,13 +289,17 @@ func (g *Git) checkRemoteHost(ctx context.Context, raw string) error {
 	return nil
 }
 
-var urlUserinfo = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*)://([^/\s@'"]+)@`)
+var (
+	urlUserinfo = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*)://([^/\s@'"]+)@`)
+	ghTokenRE   = regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b`)
+)
 
 // ScrubCredentials hides credentials embedded in URLs inside s: any
 // user:password@ part, and the user part of http(s) URLs, where it is often
-// a token. A plain ssh user such as git@ is kept.
+// a token, as well as GitHub token prefixes (ghp_, gho_, github_pat_, etc.).
+// A plain ssh user such as git@ is kept.
 func ScrubCredentials(s string) string {
-	return urlUserinfo.ReplaceAllStringFunc(s, func(m string) string {
+	s = urlUserinfo.ReplaceAllStringFunc(s, func(m string) string {
 		sub := urlUserinfo.FindStringSubmatch(m)
 		scheme, user := strings.ToLower(sub[1]), sub[2]
 		if strings.Contains(user, ":") || scheme == "http" || scheme == "https" {
@@ -303,6 +307,7 @@ func ScrubCredentials(s string) string {
 		}
 		return m
 	})
+	return ghTokenRE.ReplaceAllString(s, "***")
 }
 
 // hintError adds a how-to-fix line to a git error.

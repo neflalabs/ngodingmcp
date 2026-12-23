@@ -3,6 +3,7 @@ package workspace
 import (
 	"errors"
 	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -70,9 +71,37 @@ func (w *Workspace) SetLockScripts(lock bool) {
 func (w *Workspace) LockScripts() bool { return w.st.Load().lockScripts }
 
 // scriptWriteBlocked reports whether mutations to the absolute path full are
-// rejected because LockScripts is enabled.
+// rejected because LockScripts is enabled. It checks both the lexical path and
+// the target resolved through the deepest existing ancestor symlink so links
+// such as `h -> .husky` cannot bypass LockScripts.
 func (w *Workspace) scriptWriteBlocked(full string) bool {
-	return w.LockScripts() && IsLockedScript(w.relPath(full))
+	if !w.LockScripts() {
+		return false
+	}
+	if IsLockedScript(w.relPath(full)) {
+		return true
+	}
+	p := filepath.Clean(full)
+	var tail []string
+	for {
+		if _, err := os.Lstat(p); err == nil {
+			if resolved, err := filepath.EvalSymlinks(p); err == nil {
+				for i := len(tail) - 1; i >= 0; i-- {
+					resolved = filepath.Join(resolved, tail[i])
+				}
+				if resolved != filepath.Clean(full) && IsLockedScript(w.relPath(resolved)) {
+					return true
+				}
+			}
+			return false
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return false
+		}
+		tail = append(tail, filepath.Base(p))
+		p = parent
+	}
 }
 
 func (w *Workspace) checkNoLockedScriptInside(full string) error {

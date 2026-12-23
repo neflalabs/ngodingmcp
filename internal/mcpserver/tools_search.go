@@ -145,7 +145,7 @@ func addSearchAndReplace(s *mcp.Server, ws Workspace) {
 			unlock := lockWrite(ctx)
 			defer unlock()
 		}
-		res, err := resolveWorkspace(ctx, ws).SearchReplace(in.Path, in.Pattern, in.Replacement, in.Glob, in.DryRun, in.MaxFiles)
+		res, err := resolveWorkspace(ctx, ws).SearchReplace(in.Path, in.Pattern, in.Replacement, in.Glob, in.DryRun, clampInt(in.MaxFiles, 0, 500))
 		if err != nil {
 			return nil, searchReplaceOut{}, err
 		}
