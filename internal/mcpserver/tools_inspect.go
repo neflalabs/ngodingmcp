@@ -86,6 +86,7 @@ type countTokensArgs struct {
 	Paths []string `json:"paths" jsonschema:"file or directory paths"`
 }
 
+// countTokensOut preserves camelCase JSON tags for existing MCP client compatibility.
 type countTokensOut struct {
 	Items                []workspace.TokenCount `json:"items"`
 	TotalBytes           int64                  `json:"totalBytes"`

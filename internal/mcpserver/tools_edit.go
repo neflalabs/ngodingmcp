@@ -142,6 +142,7 @@ type deleteLinesArgs struct {
 	ExpectedHash string `json:"expected_hash,omitempty" jsonschema:"optional hash from read_file"`
 }
 
+// totalLines uses camelCase for backward compatibility with existing MCP clients.
 type deleteLinesOut struct {
 	Path       string `json:"path"`
 	TotalLines int    `json:"totalLines"`

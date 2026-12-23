@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"ngodingmcp/internal/audit"
 	"ngodingmcp/internal/auth"
@@ -54,6 +55,7 @@ type UI struct {
 
 	yoloMu        sync.Mutex
 	yoloWasActive bool
+	yoloTimer     *time.Timer
 }
 
 // New returns a UI backed by ws.

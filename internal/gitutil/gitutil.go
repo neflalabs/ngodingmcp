@@ -97,8 +97,22 @@ var UntrustedLocalKeys = []*regexp.Regexp{
 // `filter.lfs.*` written by anything in the workspace. Operators who need
 // git-lfs in a workspace should move the filter config to the global git
 // config, which is trusted, as the message below explains.
+var (
+	gitBinOnce sync.Once
+	gitBinPath string
+	gitBinErr  error
+)
+
+// LookPathGit caches and returns the path to the git executable.
+func LookPathGit() (string, error) {
+	gitBinOnce.Do(func() {
+		gitBinPath, gitBinErr = exec.LookPath("git")
+	})
+	return gitBinPath, gitBinErr
+}
+
 func CheckLocalConfig(ctx context.Context, root string) error {
-	bin, err := exec.LookPath("git")
+	bin, err := LookPathGit()
 	if err != nil {
 		// The caller surfaces a missing git binary by itself; do not
 		// block on the guard failing here.

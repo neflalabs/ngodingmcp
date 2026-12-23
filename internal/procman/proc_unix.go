@@ -8,12 +8,14 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"ngodingmcp/internal/runner"
 )
 
 // prepareCmd starts the process in its own process group so the whole tree can
 // be signalled together.
 func prepareCmd(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	runner.ConfigureProcessGroup(cmd)
 }
 
 type processTree struct {
@@ -26,18 +28,12 @@ func attachTree(pid int) (*processTree, error) {
 
 // Terminate asks the whole process group to stop gracefully.
 func (t *processTree) Terminate() error {
-	if t.pid <= 0 {
-		return nil
-	}
-	return syscall.Kill(-t.pid, syscall.SIGTERM)
+	return runner.TerminateProcessGroup(t.pid)
 }
 
 // Kill force-kills the whole process group.
 func (t *processTree) Kill() error {
-	if t.pid <= 0 {
-		return nil
-	}
-	return syscall.Kill(-t.pid, syscall.SIGKILL)
+	return runner.KillProcessGroup(t.pid)
 }
 
 func (t *processTree) Close() {}

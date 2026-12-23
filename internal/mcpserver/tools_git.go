@@ -161,13 +161,19 @@ type gitWriteOut struct {
 	Message string `json:"message"`
 }
 
+// messageOut builds a one-line text result paired with a typed output struct.
+func messageOut[T any](msg string, err error, wrap func(string) T) (*mcp.CallToolResult, T, error) {
+	if err != nil {
+		var zero T
+		return nil, zero, err
+	}
+	return textResult(msg), wrap(msg), nil
+}
+
 // gitMessageResult is the shared result shape for git write actions that only
 // report one line.
 func gitMessageResult(msg string, err error) (*mcp.CallToolResult, any, error) {
-	if err != nil {
-		return nil, nil, err
-	}
-	return textResult(msg), gitWriteOut{Message: msg}, nil
+	return messageOut(msg, err, func(m string) any { return gitWriteOut{Message: m} })
 }
 
 func addGitWriteTools(s *mcp.Server, g *gitwrite.Git) {

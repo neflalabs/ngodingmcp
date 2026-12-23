@@ -44,6 +44,7 @@ type searchTextArgs struct {
 	Context    int    `json:"context,omitempty" jsonschema:"context lines before/after match"`
 }
 
+// searchTextOut uses snake_case next_offset to match search_text input arguments.
 type searchTextOut struct {
 	Matches    []workspace.Match `json:"matches"`
 	NextOffset int               `json:"next_offset,omitempty"`

@@ -67,6 +67,11 @@ type Settings struct {
 	// DisableTools lists core tool modules to leave out (comma-separated);
 	// the names are validated where the server is built (app.New).
 	DisableTools string
+
+	AuthMode      string
+	KeysFile      string
+	AuditFile     string
+	RunTierLocked bool
 }
 
 // Resolve reads the environment on top of saved. Malformed values are
@@ -114,6 +119,11 @@ func Resolve(saved Config) (Settings, error) {
 		TrustedProxies: EnvString("NGODINGMCP_TRUSTED_PROXIES", FirstNonEmpty(strings.Join(saved.TrustedProxies, ","), DefaultTrustedProxies)),
 
 		DisableTools: EnvString("NGODINGMCP_DISABLE_TOOLS", strings.Join(saved.DisableTools, ",")),
+
+		AuthMode:      EnvString("NGODINGMCP_AUTH_MODE", ""),
+		KeysFile:      EnvString("NGODINGMCP_KEYS_FILE", ""),
+		AuditFile:     EnvString("NGODINGMCP_AUDIT_FILE", ""),
+		RunTierLocked: strings.TrimSpace(os.Getenv("NGODINGMCP_RUN_TIER")) != "",
 	}
 	var err error
 	s.RunTimeout, err = EnvDuration("NGODINGMCP_RUN_TIMEOUT", DefaultRunTimeout)

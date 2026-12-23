@@ -43,6 +43,7 @@ type listProcessesOut struct {
 	Processes []procman.Info `json:"processes"`
 }
 
+// processLogsOut preserves camelCase nextSeq for existing MCP client compatibility.
 type processLogsOut struct {
 	procman.Info
 	Logs      string            `json:"logs"`

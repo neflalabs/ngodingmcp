@@ -325,8 +325,5 @@ func formatGitHubRepoInfo(r gitwrite.GitHubRepoInfo) string {
 }
 
 func remoteMessage(msg string, err error) (*mcp.CallToolResult, gitRemoteOut, error) {
-	if err != nil {
-		return nil, gitRemoteOut{}, err
-	}
-	return textResult(msg), gitRemoteOut{Message: msg}, nil
+	return messageOut(msg, err, func(m string) gitRemoteOut { return gitRemoteOut{Message: m} })
 }

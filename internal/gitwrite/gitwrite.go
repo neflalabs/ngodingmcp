@@ -22,7 +22,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"ngodingmcp/internal/gitutil"
@@ -72,21 +71,14 @@ type Git struct {
 	// allowLocal lets tests use a bare repository on disk as a remote. It
 	// is never set outside tests: local paths and file:// stay refused.
 	allowLocal bool
-	gitBinOnce sync.Once
-	gitBin     string
-	gitBinErr  error
 }
 
 func (g *Git) lookPathGit() (string, error) {
-	g.gitBinOnce.Do(func() {
-		bin, err := exec.LookPath("git")
-		if err != nil {
-			g.gitBinErr = ErrNoGit
-			return
-		}
-		g.gitBin = bin
-	})
-	return g.gitBin, g.gitBinErr
+	bin, err := gitutil.LookPathGit()
+	if err != nil {
+		return "", ErrNoGit
+	}
+	return bin, nil
 }
 
 // New returns a Git bound to ws.

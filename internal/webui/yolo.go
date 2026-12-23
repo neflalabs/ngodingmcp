@@ -125,7 +125,26 @@ func (u *UI) handleEnableYolo(w http.ResponseWriter, r *http.Request) {
 	}
 
 	u.yoloMu.Lock()
+	if u.yoloTimer != nil {
+		u.yoloTimer.Stop()
+	}
 	u.yoloWasActive = true
+	u.yoloTimer = time.AfterFunc(dur, func() {
+		if u.runner == nil {
+			return
+		}
+		active, _ := u.runner.YoloStatus()
+		u.yoloMu.Lock()
+		expired := u.yoloWasActive && !active
+		if expired {
+			u.yoloWasActive = false
+			u.yoloTimer = nil
+		}
+		u.yoloMu.Unlock()
+		if expired {
+			u.recordYoloAudit("yolo_expired", nil, "ok", "timer")
+		}
+	})
 	u.yoloMu.Unlock()
 
 	u.recordYoloAudit("yolo_enabled", r, "ok", fmt.Sprintf("duration=%dm", in.DurationMinutes))
@@ -143,6 +162,10 @@ func (u *UI) handleDisableYolo(w http.ResponseWriter, r *http.Request) {
 	u.runner.DisableYolo()
 
 	u.yoloMu.Lock()
+	if u.yoloTimer != nil {
+		u.yoloTimer.Stop()
+		u.yoloTimer = nil
+	}
 	u.yoloWasActive = false
 	u.yoloMu.Unlock()
 

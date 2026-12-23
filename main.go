@@ -190,22 +190,20 @@ func parseServerFlags(args []string) (*serverOptions, error) {
 	fs.StringVar(&opts.trustedProxies, "trusted-proxy", s.TrustedProxies, "comma-separated peers whose X-Forwarded-Proto header is honored when deriving the OAuth issuer behind a TLS-terminating proxy (default \"loopback\"); keywords: loopback, private, none; otherwise CIDR blocks or IPs")
 
 	fs.StringVar(&opts.disableTools, "disable-tools", s.DisableTools, "comma-separated core tool modules to leave out of tools/list: "+strings.Join(mcpserver.ModuleNames(), ", "))
-	fs.StringVar(&opts.authMode, "auth-mode", os.Getenv("NGODINGMCP_AUTH_MODE"), "accepted auth methods: mixed (default), token, apikey, oauth")
-	fs.StringVar(&opts.keysFile, "keys-file", os.Getenv("NGODINGMCP_KEYS_FILE"), "path to API keys JSON file")
+	fs.StringVar(&opts.authMode, "auth-mode", s.AuthMode, "accepted auth methods: mixed (default), token, apikey, oauth")
+	fs.StringVar(&opts.keysFile, "keys-file", s.KeysFile, "path to API keys JSON file")
 	fs.BoolVar(&opts.uiReadOnly, "ui-read-only", false, "restrict Web UI sessions to workspace:read")
-	fs.StringVar(&opts.auditFile, "audit-file", os.Getenv("NGODINGMCP_AUDIT_FILE"), "path to audit JSONL file (\"off\" to disable)")
+	fs.StringVar(&opts.auditFile, "audit-file", s.AuditFile, "path to audit JSONL file (\"off\" to disable)")
 
 	if err := fs.Parse(args); err != nil {
 		return nil, err
 	}
+	opts.runTierLocked = s.RunTierLocked
 	fs.Visit(func(f *flag.Flag) {
 		if f.Name == "run-tier" {
 			opts.runTierLocked = true
 		}
 	})
-	if strings.TrimSpace(os.Getenv("NGODINGMCP_RUN_TIER")) != "" {
-		opts.runTierLocked = true
-	}
 	if fs.NArg() > 0 {
 		return nil, fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}

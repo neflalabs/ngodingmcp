@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"context"
 	"io"
 	"io/fs"
 	"os"
@@ -23,8 +24,18 @@ var bulkBufPool = sync.Pool{
 // sees each file's slash-separated path relative to the root and lets the
 // caller apply extra filters (e.g. an anchored glob).
 func (w *Workspace) walkFiltered(base string, pred func(relp string) bool) ([]string, error) {
+	return w.walkFilteredContext(context.Background(), base, pred)
+}
+
+func (w *Workspace) walkFilteredContext(ctx context.Context, base string, pred func(relp string) bool) ([]string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	var files []string
 	err := filepath.WalkDir(base, func(p string, d fs.DirEntry, walkErr error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if walkErr != nil {
 			return walkErr
 		}
