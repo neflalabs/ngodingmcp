@@ -77,7 +77,7 @@ function getShortcutSections() {
         { keys: ["Alt+T"], desc: "Toggle dark / light theme", keywords: "mode color appearance" },
         { keys: ["Alt+U"], desc: "Open Upload modal", keywords: "files import" },
         { keys: ["Alt+Shift+Y"], desc: "Disable YOLO mode (when active)", keywords: "stop emergency" },
-        { keys: ["Ctrl+Shift+Alt+R"], desc: "Restart NgodingMCP server (with confirm)", keywords: "reboot reload service" },
+        { keys: ["Alt+Shift+R"], desc: "Restart NgodingMCP server (with confirm)", keywords: "reboot reload service" },
       ],
     },
     {
@@ -628,12 +628,6 @@ export function bindShortcuts({ openTabs = [], openFile, closeTab } = {}) {
         }
       }
     }
-    if (ctrlOrMeta && ev.altKey && ev.shiftKey && ev.code === "KeyR") {
-      ev.preventDefault();
-      clearChord();
-      openModalButton("btnRestartServer");
-      return;
-    }
     if (isCommonKeymapActive() && ctrlOrMeta && ev.altKey && !ev.shiftKey && ev.code === "KeyN") {
       ev.preventDefault();
       openModalButton("btnNewFile");
@@ -670,6 +664,7 @@ export function bindShortcuts({ openTabs = [], openFile, closeTab } = {}) {
       } else {
         switch (ev.code) {
           case "KeyN": ev.preventDefault(); openModalButton("btnNewFolder"); return;
+          case "KeyR": ev.preventDefault(); openModalButton("btnRestartServer"); return;
           case "KeyY": ev.preventDefault(); openModalButton("btnYoloDisableHeader"); return;
         }
       }
