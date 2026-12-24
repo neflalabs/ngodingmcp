@@ -2,7 +2,7 @@
 
 # NgodingMCP
 
-**MCP server berbasis Go yang hemat token, dengan guardrail eksekusi 2-layer dan Web UI yang bersih.**
+**MCP server berbasis Go dengan guardrail eksekusi 2-layer dan Web UI yang bersih.**
 
 *Diucapkan "n-go-ding", dari kata bahasa Indonesia "ngoding" (coding).*
 
@@ -27,7 +27,6 @@ Tidak lama setelah itu, Google merilis **Gemini Tasks** dengan alur yang mirip. 
 
 ## Kenapa NgodingMCP?
 
-- **Irit token:** Skema tool dibuat ringkas dan output command dipangkas biar context window nggak cepat penuh.
 - **Guardrail eksekusi 2-layer:** Izin command berjenjang dengan aturan allow/deny sendiri. Nggak ada akses shell bebas.
 - **Satu binary Go + Web UI:** Simpel dipasang, minim dependency, dan sudah ada antarmuka browser buat lihat/edit file.
 

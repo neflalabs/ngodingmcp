@@ -2,7 +2,7 @@
 
 # NgodingMCP
 
-**A token-lean, Go-based MCP server with 2-layer command guardrails and a clean Web UI.**
+**A Go-based MCP server with 2-layer command guardrails and a clean Web UI.**
 
 *Pronounced "n-go-ding", from the Indonesian word for "coding."*
 
@@ -27,7 +27,6 @@ Not long after, Google rolled out **Gemini Tasks** with a similar workflow. One 
 
 ## Why NgodingMCP?
 
-- **Light on tokens:** Short tool schemas and trimmed command outputs so your context window doesn't get eaten up by boilerplate.
 - **2-layer command guardrails:** Tiered permissions plus custom allow/deny rules. No open shell.
 - **One Go binary + Web UI:** Easy to deploy, minimal dependencies, and a simple browser UI for browsing and editing files.
 
