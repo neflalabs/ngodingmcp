@@ -4,84 +4,143 @@
 import { $, editor, state, isMobileViewport, setSidebarCollapsed, toggleSidebar, setStatus } from "./core.js";
 
 const CHORD_TIMEOUT_MS = 800;
+const KEYMAP_STORAGE_KEY = "ngodingmcp_keymap_mode";
 const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "");
 
+function detectStandalonePWA() {
+  if (typeof window === "undefined") return false;
+  try {
+    if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) return true;
+  } catch {
+    // ignore matchMedia errors
+  }
+  return Boolean(window.navigator && window.navigator.standalone === true);
+}
+
+function getKeymapPreference() {
+  try {
+    const v = localStorage.getItem(KEYMAP_STORAGE_KEY);
+    if (v === "pwa" || v === "browser" || v === "auto") return v;
+  } catch {
+    // ignore storage errors
+  }
+  return "auto";
+}
+
+function setKeymapPreference(mode) {
+  const safe = mode === "pwa" || mode === "browser" ? mode : "auto";
+  try {
+    localStorage.setItem(KEYMAP_STORAGE_KEY, safe);
+  } catch {
+    // ignore storage errors
+  }
+  syncKeymapBadge();
+  return safe;
+}
+
+function isCommonKeymapActive() {
+  const pref = getKeymapPreference();
+  if (pref === "pwa") return true;
+  if (pref === "browser") return false;
+  return detectStandalonePWA();
+}
+
+function syncKeymapBadge() {
+  const badge = $("shortcutsModeBadge");
+  const select = $("shortcutsModeSelect");
+  const pwa = isCommonKeymapActive();
+  if (badge) {
+    badge.textContent = pwa ? "PWA Mode" : "Browser Mode";
+    badge.classList.toggle("is-pwa", pwa);
+    badge.title = pwa
+      ? "Desktop / VS Code-style common shortcuts active"
+      : "Browser-safe shortcuts active (switch to PWA / Common for Ctrl+P, Ctrl+Shift+P, etc.)";
+  }
+  if (select && select.value !== getKeymapPreference()) {
+    select.value = getKeymapPreference();
+  }
+}
+
 // Declarative list rendered inside #shortcutsModal so documentation stays in sync.
-const SHORTCUT_SECTIONS = [
-  {
-    id: "global",
-    title: "Global",
-    items: [
-      { keys: ["?", "Ctrl+/"], desc: "Open / close keyboard shortcuts help", keywords: "help cheatsheet guide" },
-      { keys: ["Esc"], desc: "Close active dialog, modal, search results, or mobile sidebar", keywords: "cancel dismiss" },
-      { keys: ["Ctrl+B"], desc: "Toggle sidebar", keywords: "panel collapse hide" },
-      { keys: ["Ctrl+K", "/"], desc: "Focus content search (opens sidebar if collapsed)", keywords: "find grep" },
-      { keys: ["Ctrl+Shift+F"], desc: "Open Global Search & Replace", keywords: "find replace modal" },
-      { keys: ["Alt+T"], desc: "Toggle dark / light theme", keywords: "mode color appearance" },
-      { keys: ["Alt+U"], desc: "Open Upload modal", keywords: "files import" },
-      { keys: ["Alt+Shift+Y"], desc: "Disable YOLO mode (when active)", keywords: "stop emergency" },
-    ],
-  },
-  {
-    id: "navigation",
-    title: "Navigation (g chords & Alt)",
-    items: [
-      { keys: ["g h", "Alt+H"], desc: "Open History & Logs", keywords: "activity changes git logs" },
-      { keys: ["g c"], desc: "Open History & Logs → Changes", keywords: "working staged diff" },
-      { keys: ["g g"], desc: "Open History & Logs → Git History", keywords: "commits log" },
-      { keys: ["g l"], desc: "Open History & Logs → System Logs", keywords: "sse stream" },
-      { keys: ["g w", "Alt+W"], desc: "Open Workspaces modal & focus filter", keywords: "switch project" },
-      { keys: ["g s", "Alt+,"], desc: "Open Settings modal", keywords: "config preferences" },
-      { keys: ["g e"], desc: "Focus Editor", keywords: "code text" },
-      { keys: ["g f"], desc: "Focus File Tree", keywords: "explorer sidebar" },
-      { keys: ["g p"], desc: "Focus Processes list", keywords: "background tasks" },
-    ],
-  },
-  {
-    id: "editor",
-    title: "Editor & Tabs",
-    items: [
-      { keys: ["Ctrl+S"], desc: "Save active file", keywords: "write disk" },
-      { keys: ["Alt+[", "Alt+]"], desc: "Previous / next open tab", keywords: "switch cycle" },
-      { keys: ["Alt+X"], desc: "Close active tab", keywords: "dismiss" },
-      { keys: ["Alt+N"], desc: "New file", keywords: "create" },
-      { keys: ["Alt+Shift+N"], desc: "New folder", keywords: "mkdir directory create" },
-      { keys: ["Alt+E", "Alt+P"], desc: "Markdown Edit / Preview mode", keywords: "toggle render" },
-      { keys: ["Alt+R"], desc: "Rename active file", keywords: "move" },
-      { keys: ["Alt+Delete"], desc: "Delete active file (with confirm)", keywords: "remove" },
-      { keys: ["Alt+L"], desc: "Reload file on external conflict", keywords: "disk sync" },
-      { keys: ["Tab", "Shift+Tab"], desc: "Indent / outdent inside editor", keywords: "spaces" },
-    ],
-  },
-  {
-    id: "tree",
-    title: "File Tree & Search Results",
-    items: [
-      { keys: ["↓ / j", "↑ / k"], desc: "Move focus down / up", keywords: "navigate list" },
-      { keys: ["→", "←"], desc: "Expand / collapse folder", keywords: "directory" },
-      { keys: ["Enter"], desc: "Open file or toggle folder", keywords: "select" },
-      { keys: ["F2"], desc: "Rename focused file / folder", keywords: "edit name" },
-      { keys: ["Delete"], desc: "Delete focused file / folder", keywords: "remove" },
-    ],
-  },
-  {
-    id: "modals",
-    title: "Modals & Panels",
-    items: [
-      { keys: ["1 / 2 / 3 / 4"], desc: "Switch tabs in History, Workspaces, or Settings", keywords: "lens section" },
-      { keys: ["/"], desc: "Focus search / filter in active modal", keywords: "find" },
-      { keys: ["j / k"], desc: "Move between commits, changed files, workspaces, or processes", keywords: "navigate up down" },
-      { keys: ["o", "Enter"], desc: "Open selected file / workspace / process log", keywords: "activate" },
-      { keys: ["u"], desc: "Toggle Unified / Split diff (History)", keywords: "view" },
-      { keys: ["c"], desc: "Copy diff / path (History) or clear view (Process Logs)", keywords: "clipboard" },
-      { keys: ["p"], desc: "Pause / resume stream (System Logs)", keywords: "freeze" },
-      { keys: ["r"], desc: "Refresh (History / Workspaces) or Restart (Process Logs)", keywords: "reload" },
-      { keys: ["s"], desc: "Stop process (Process Logs)", keywords: "kill terminate" },
-      { keys: ["Alt+D"], desc: "Dry Run (Search & Replace modal)", keywords: "simulate preview" },
-      { keys: ["Ctrl+Enter"], desc: "Execute Replace (Search & Replace modal)", keywords: "apply" },
-    ],
-  },
-];
+function getShortcutSections() {
+  const pwa = isCommonKeymapActive();
+  return [
+    {
+      id: "global",
+      title: "Global",
+      items: [
+        { keys: pwa ? ["Ctrl+Shift+P", "Ctrl+/", "?"] : ["?", "Ctrl+/"], desc: "Open / close keyboard shortcuts help", keywords: "help cheatsheet guide command" },
+        { keys: ["Esc"], desc: "Close active dialog, modal, search results, or mobile sidebar", keywords: "cancel dismiss" },
+        { keys: ["Ctrl+B"], desc: "Toggle sidebar", keywords: "panel collapse hide" },
+        { keys: pwa ? ["Ctrl+P", "Ctrl+K", "/"] : ["Ctrl+K", "/"], desc: "Focus content search (opens sidebar if collapsed)", keywords: "find grep quick open" },
+        { keys: ["Ctrl+Shift+F"], desc: "Open Global Search & Replace", keywords: "find replace modal" },
+        { keys: ["Alt+T"], desc: "Toggle dark / light theme", keywords: "mode color appearance" },
+        { keys: ["Alt+U"], desc: "Open Upload modal", keywords: "files import" },
+        { keys: ["Alt+Shift+Y"], desc: "Disable YOLO mode (when active)", keywords: "stop emergency" },
+        { keys: ["Ctrl+Shift+Alt+R"], desc: "Restart NgodingMCP server (with confirm)", keywords: "reboot reload service" },
+      ],
+    },
+    {
+      id: "navigation",
+      title: pwa ? "Navigation (Common & g chords)" : "Navigation (g chords & Alt)",
+      items: [
+        { keys: pwa ? ["Ctrl+Shift+G", "Alt+H", "g h"] : ["g h", "Alt+H"], desc: "Open History & Logs", keywords: "activity changes git logs" },
+        { keys: ["g c"], desc: "Open History & Logs → Changes", keywords: "working staged diff" },
+        { keys: ["g g"], desc: "Open History & Logs → Git History", keywords: "commits log" },
+        { keys: ["g l"], desc: "Open History & Logs → System Logs", keywords: "sse stream" },
+        { keys: pwa ? ["Ctrl+Shift+O", "Alt+W", "g w"] : ["g w", "Alt+W"], desc: "Open Workspaces modal & focus filter", keywords: "switch project" },
+        { keys: pwa ? ["Ctrl+,", "Alt+,", "g s"] : ["g s", "Alt+,"], desc: "Open Settings modal", keywords: "config preferences" },
+        { keys: ["g e"], desc: "Focus Editor", keywords: "code text" },
+        { keys: ["g f"], desc: "Focus File Tree", keywords: "explorer sidebar" },
+        { keys: ["g p"], desc: "Focus Processes list", keywords: "background tasks" },
+      ],
+    },
+    {
+      id: "editor",
+      title: "Editor & Tabs",
+      items: [
+        { keys: ["Ctrl+S"], desc: "Save active file", keywords: "write disk" },
+        { keys: pwa ? ["Alt+← / Alt+→", "Ctrl+PgUp / PgDn", "Alt+[ / ]"] : ["Alt+[", "Alt+]"], desc: "Previous / next open tab", keywords: "switch cycle" },
+        { keys: ["Alt+X"], desc: "Close active tab", keywords: "dismiss" },
+        { keys: pwa ? ["Ctrl+Alt+N", "Alt+N"] : ["Alt+N"], desc: "New file", keywords: "create" },
+        { keys: ["Alt+Shift+N"], desc: "New folder", keywords: "mkdir directory create" },
+        { keys: ["Alt+E", "Alt+P"], desc: "Markdown Edit / Preview mode", keywords: "toggle render" },
+        { keys: ["Alt+R"], desc: "Rename active file", keywords: "move" },
+        { keys: ["Alt+Delete"], desc: "Delete active file (with confirm)", keywords: "remove" },
+        { keys: ["Alt+L"], desc: "Reload file on external conflict", keywords: "disk sync" },
+        { keys: ["Tab", "Shift+Tab"], desc: "Indent / outdent inside editor", keywords: "spaces" },
+      ],
+    },
+    {
+      id: "tree",
+      title: "File Tree & Search Results",
+      items: [
+        { keys: ["↓ / j", "↑ / k"], desc: "Move focus down / up", keywords: "navigate list" },
+        { keys: ["→", "←"], desc: "Expand / collapse folder", keywords: "directory" },
+        { keys: ["Enter"], desc: "Open file or toggle folder", keywords: "select" },
+        { keys: ["F2"], desc: "Rename focused file / folder", keywords: "edit name" },
+        { keys: ["Delete"], desc: "Delete focused file / folder", keywords: "remove" },
+      ],
+    },
+    {
+      id: "modals",
+      title: "Modals & Panels",
+      items: [
+        { keys: ["1 / 2 / 3 / 4"], desc: "Switch tabs in History, Workspaces, or Settings", keywords: "lens section" },
+        { keys: ["/"], desc: "Focus search / filter in active modal", keywords: "find" },
+        { keys: ["j / k"], desc: "Move between commits, changed files, workspaces, or processes", keywords: "navigate up down" },
+        { keys: ["o", "Enter"], desc: "Open selected file / workspace / process log", keywords: "activate" },
+        { keys: ["u"], desc: "Toggle Unified / Split diff (History)", keywords: "view" },
+        { keys: ["c"], desc: "Copy diff / path (History) or clear view (Process Logs)", keywords: "clipboard" },
+        { keys: ["p"], desc: "Pause / resume stream (System Logs)", keywords: "freeze" },
+        { keys: ["r"], desc: "Refresh (History / Workspaces) or Restart (Process Logs)", keywords: "reload" },
+        { keys: ["s"], desc: "Stop process (Process Logs)", keywords: "kill terminate" },
+        { keys: ["Alt+D"], desc: "Dry Run (Search & Replace modal)", keywords: "simulate preview" },
+        { keys: ["Ctrl+Enter"], desc: "Execute Replace (Search & Replace modal)", keywords: "apply" },
+      ],
+    },
+  ];
+}
 
 let chordPending = false;
 let chordTimer = null;
@@ -139,7 +198,7 @@ function renderShortcutsModal(filter = "") {
   body.textContent = "";
 
   let renderedCount = 0;
-  for (const section of SHORTCUT_SECTIONS) {
+  for (const section of getShortcutSections()) {
     const items = section.items.filter((item) => {
       if (!q) return true;
       const hay = `${section.title} ${item.keys.join(" ")} ${item.desc} ${item.keywords || ""}`.toLowerCase();
@@ -198,6 +257,7 @@ function renderShortcutsModal(filter = "") {
 export function openShortcutsHelp() {
   const modal = $("shortcutsModal");
   if (!modal) return;
+  syncKeymapBadge();
   const input = $("shortcutsFilter");
   if (input) input.value = "";
   renderShortcutsModal("");
@@ -418,6 +478,16 @@ export function bindShortcuts({ openTabs = [], openFile, closeTab } = {}) {
   if (filterInput) {
     filterInput.addEventListener("input", () => renderShortcutsModal(filterInput.value));
   }
+  const modeSelect = $("shortcutsModeSelect");
+  if (modeSelect) {
+    modeSelect.value = getKeymapPreference();
+    modeSelect.addEventListener("change", () => {
+      setKeymapPreference(modeSelect.value);
+      renderShortcutsModal(filterInput ? filterInput.value : "");
+      setStatus(`shortcuts profile: ${isCommonKeymapActive() ? "PWA / Common" : "Browser-safe"}`);
+    });
+  }
+  syncKeymapBadge();
 
   function cycleTab(delta) {
     if (!openTabs || openTabs.length < 2 || !openFile) return;
@@ -448,8 +518,14 @@ export function bindShortcuts({ openTabs = [], openFile, closeTab } = {}) {
     const ctrlOrMeta = ev.ctrlKey || ev.metaKey;
     const inEditable = isEditableTarget(ev.target);
 
-    // Helper toggle: Ctrl/Cmd+/ works everywhere, `?` works outside inputs
+    // Helper toggle: Ctrl/Cmd+/ works everywhere, Ctrl/Cmd+Shift+P in PWA/Common mode, `?` outside inputs
     if (ctrlOrMeta && !ev.shiftKey && !ev.altKey && ev.key === "/") {
+      ev.preventDefault();
+      clearChord();
+      toggleShortcutsHelp();
+      return;
+    }
+    if (isCommonKeymapActive() && ctrlOrMeta && ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "p") {
       ev.preventDefault();
       clearChord();
       toggleShortcutsHelp();
@@ -516,12 +592,60 @@ export function bindShortcuts({ openTabs = [], openFile, closeTab } = {}) {
         openModalButton("btnSearchReplaceModal");
         return;
       }
+      // Common / PWA desktop-style bindings
+      if (isCommonKeymapActive()) {
+        if (!ev.shiftKey && k === "p") {
+          ev.preventDefault();
+          ensureSidebarOpen();
+          const s = $("searchInput");
+          if (s) s.focus();
+          return;
+        }
+        if (!ev.shiftKey && ev.key === ",") {
+          ev.preventDefault();
+          openModalButton("btnSettings");
+          return;
+        }
+        if (ev.shiftKey && k === "g") {
+          ev.preventDefault();
+          openModalButton("btnActivityHistory");
+          return;
+        }
+        if (ev.shiftKey && k === "o") {
+          ev.preventDefault();
+          openModalButton("btnWorkspaces");
+          return;
+        }
+        if (!ev.shiftKey && ev.key === "PageUp") {
+          ev.preventDefault();
+          cycleTab(-1);
+          return;
+        }
+        if (!ev.shiftKey && ev.key === "PageDown") {
+          ev.preventDefault();
+          cycleTab(1);
+          return;
+        }
+      }
+    }
+    if (ctrlOrMeta && ev.altKey && ev.shiftKey && ev.code === "KeyR") {
+      ev.preventDefault();
+      clearChord();
+      openModalButton("btnRestartServer");
+      return;
+    }
+    if (isCommonKeymapActive() && ctrlOrMeta && ev.altKey && !ev.shiftKey && ev.code === "KeyN") {
+      ev.preventDefault();
+      openModalButton("btnNewFile");
+      return;
     }
 
     // Global Alt+* combos (use ev.code for macOS consistency)
     if (ev.altKey && !ctrlOrMeta) {
       if (!ev.shiftKey) {
         switch (ev.code) {
+          case "ArrowLeft": if (isCommonKeymapActive()) { ev.preventDefault(); cycleTab(-1); return; } break;
+          case "ArrowRight": if (isCommonKeymapActive()) { ev.preventDefault(); cycleTab(1); return; } break;
           case "KeyT": ev.preventDefault(); openModalButton("btnTheme"); return;
           case "KeyH": ev.preventDefault(); openModalButton("btnActivityHistory"); return;
           case "KeyW": ev.preventDefault(); openModalButton("btnWorkspaces"); return;

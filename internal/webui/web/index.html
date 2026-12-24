@@ -708,8 +708,18 @@
 <dialog id="shortcutsModal" class="modal shortcuts-modal" aria-labelledby="shortcutsModalTitle">
   <div class="modal-content shortcuts-modal-content">
     <div class="modal-header">
-      <h3 id="shortcutsModalTitle">Keyboard Shortcuts</h3>
-      <button class="ghost close-modal" id="btnCloseShortcuts" type="button" title="Close (Esc)" aria-label="Close keyboard shortcuts"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      <div class="shortcuts-title-wrap">
+        <h3 id="shortcutsModalTitle">Keyboard Shortcuts</h3>
+        <span id="shortcutsModeBadge" class="shortcuts-mode-badge">Browser Mode</span>
+      </div>
+      <div class="shortcuts-header-actions">
+        <select id="shortcutsModeSelect" class="shortcuts-mode-select" aria-label="Shortcut profile">
+          <option value="auto">Auto</option>
+          <option value="pwa">PWA / Common</option>
+          <option value="browser">Browser-safe</option>
+        </select>
+        <button class="ghost close-modal" id="btnCloseShortcuts" type="button" title="Close (Esc)" aria-label="Close keyboard shortcuts"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </div>
     </div>
     <div class="shortcuts-search-bar">
       <input id="shortcutsFilter" type="search" placeholder="Filter shortcuts (e.g. git, tab, save, modal)…" autocomplete="off" spellcheck="false" aria-label="Filter keyboard shortcuts">
