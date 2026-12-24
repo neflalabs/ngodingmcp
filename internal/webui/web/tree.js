@@ -55,7 +55,7 @@ export async function renderDir(parent, dir, token = treeLoadToken) {
       const chgBadge = getTreeChangeBadge(entry.path);
       if (chgBadge) {
         const b = document.createElement("span");
-        b.className = `tree-chg-badge tree-chg-${chgBadge.toLowerCase()}`;
+        b.className = `tree-badge tree-badge-${chgBadge}`;
         b.textContent = chgBadge;
         b.title = chgBadge === "N" ? "Created recently" : "Modified recently";
         row.appendChild(b);
@@ -160,7 +160,7 @@ export async function renderDir(parent, dir, token = treeLoadToken) {
       row.addEventListener("click", (ev) => {
         ev.stopPropagation();
         clearTreeChangeBadge(entry.path);
-        const b = row.querySelector(".tree-chg-badge");
+        const b = row.querySelector(".tree-badge");
         if (b) b.remove();
         ctx.openFile(entry.path);
       });

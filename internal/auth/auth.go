@@ -268,7 +268,9 @@ func (a *Authenticator) AllowsOAuth() bool {
 	if a == nil {
 		return true
 	}
+	a.mu.RLock()
 	m := strings.ToLower(strings.TrimSpace(a.authMode))
+	a.mu.RUnlock()
 	return m == "" || m == "mixed" || m == "oauth"
 }
 

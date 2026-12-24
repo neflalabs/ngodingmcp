@@ -3,6 +3,7 @@ package runner
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 )
 
@@ -396,7 +397,7 @@ func checkTierFlags(t Tier, argv []string) error {
 	if len(argv) == 0 {
 		return nil
 	}
-	cmd := argv[0]
+	cmd := filepath.Base(argv[0])
 	if t == TierRead {
 		if cmd == "gofmt" {
 			for _, tok := range argv[1:] {

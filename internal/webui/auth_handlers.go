@@ -112,8 +112,27 @@ func (u *UI) clearLoginFailures(key string) {
 	delete(u.loginFailures, key)
 }
 
-// clientIP returns the apparent client IP, honoring nothing beyond the
-// direct peer (proxy headers are not trusted for throttling).
+// clientIP returns the apparent client IP, honoring X-Forwarded-For / X-Real-IP
+// only when the direct peer is in trustedProxies.
+func (u *UI) clientIP(r *http.Request) string {
+	if u != nil && u.peerTrusted(r) {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			if first, _, _ := strings.Cut(xff, ","); first != "" {
+				if ip := net.ParseIP(strings.TrimSpace(first)); ip != nil {
+					return ip.String()
+				}
+			}
+		}
+		if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); xri != "" {
+			if ip := net.ParseIP(xri); ip != nil {
+				return ip.String()
+			}
+		}
+	}
+	return clientIP(r)
+}
+
+// clientIP returns the direct peer IP without trusting proxy headers.
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -146,7 +165,7 @@ func (u *UI) verifyTokenWithThrottle(key, token string) tokenCheckResult {
 
 // LoginSubmit validates the submitted token and sets the session cookie.
 func (u *UI) LoginSubmit(w http.ResponseWriter, r *http.Request) {
-	key := throttleKey(clientIP(r))
+	key := throttleKey(u.clientIP(r))
 	if u.loginThrottled(key) {
 		http.Error(w, "too many failed logins; try again in a minute", http.StatusTooManyRequests)
 		return

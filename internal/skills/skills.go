@@ -118,7 +118,7 @@ func ReadSkill(root, name string) (Skill, error) {
 		return Skill{}, err
 	}
 	skillPath := filepath.Join(skillDir, "SKILL.md")
-	data, err := os.ReadFile(skillPath)
+	data, err := readSkillFileLimited(skillPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return Skill{}, ErrNotFound

@@ -17,7 +17,7 @@ import {
 import { isMarkdownPath } from "./markdown.js";
 import { updateHighlight, syncHighlightScroll } from "./highlight.js";
 
-const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|svg|ico|bmp|avif)$/i;
+const IMAGE_EXT_RE = /\.(png|jpe?g|gif|webp|ico|bmp|avif)$/i;
 export function isImagePath(path) {
   return !!path && IMAGE_EXT_RE.test(path);
 }

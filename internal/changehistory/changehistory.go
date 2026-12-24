@@ -69,7 +69,8 @@ type Buffer struct {
 	nextSeq        uint64
 	path           string
 	snapshotDir    string
-	snapshots      map[string][]byte // in-memory fallback when snapshotDir == ""
+	snapshots        map[string][]byte // in-memory fallback when snapshotDir == ""
+	pendingSnapshots map[string]bool   // snapshot IDs being written before entering entries
 	maxFileEntries int
 	maxFileBytes   int64
 	fileEntries    int
@@ -167,6 +168,11 @@ func (b *Buffer) RecordWithSnapshot(c Change, preImage []byte) Change {
 		if b.saveSnapshotMemLocked(c.ID, preImage) {
 			c.HasSnapshot = true
 		}
+	} else if wantSnap && snapshotDir != "" && c.ID != "" && !strings.ContainsAny(c.ID, `/\.`) {
+		if b.pendingSnapshots == nil {
+			b.pendingSnapshots = make(map[string]bool)
+		}
+		b.pendingSnapshots[c.ID] = true
 	}
 	b.mu.Unlock()
 
@@ -177,6 +183,7 @@ func (b *Buffer) RecordWithSnapshot(c Change, preImage []byte) Change {
 	}
 
 	b.mu.Lock()
+	delete(b.pendingSnapshots, c.ID)
 	b.entries[b.head] = c
 	b.head = (b.head + 1) % b.capacity
 	if b.count < b.capacity {
@@ -245,8 +252,11 @@ func (b *Buffer) writeSnapshotFile(snapshotDir, id string, data []byte, capacity
 	// Evict snapshot files no longer referenced by the ring buffer.
 	if ents, err := os.ReadDir(snapshotDir); err == nil && len(ents) > capacity {
 		b.mu.RLock()
-		keep := make(map[string]bool, b.count+1)
+		keep := make(map[string]bool, b.count+len(b.pendingSnapshots)+1)
 		keep[id+".bak"] = true
+		for pid := range b.pendingSnapshots {
+			keep[pid+".bak"] = true
+		}
 		start := (b.head - b.count + b.capacity) % b.capacity
 		for i := 0; i < b.count; i++ {
 			keep[b.entries[(start+i)%b.capacity].ID+".bak"] = true

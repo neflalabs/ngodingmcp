@@ -176,16 +176,8 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 		// Bind a single-use CSRF token to the session for the consent
 		// form. Without a session the shared token in the form is the
 		// secret instead.
-		if csrf, err := randomID(16); err == nil {
-			s.mu.Lock()
-			if len(s.csrfTokens) >= 4096 {
-				s.sweepExpiredLocked(time.Now())
-			}
-			if len(s.csrfTokens) < 4096 {
-				s.csrfTokens[csrf] = csrfEntry{session: s.sessionKey(r), exp: time.Now().Add(10 * time.Minute)}
-				data.CSRFToken = csrf
-			}
-			s.mu.Unlock()
+		if csrf := s.issueCSRFToken(s.sessionKey(r)); csrf != "" {
+			data.CSRFToken = csrf
 		}
 	}
 	s.renderConsent(w, data, nil)
@@ -195,6 +187,23 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 // per-client tokens, approval requires either a valid session cookie plus its
 // CSRF token, or the token in the form. Once per-client tokens are configured,
 // an explicit token entry is required even for a signed-in session.
+func (s *Server) issueCSRFToken(session string) string {
+	csrf, err := randomID(16)
+	if err != nil {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.csrfTokens) >= 4096 {
+		s.sweepExpiredLocked(time.Now())
+	}
+	if len(s.csrfTokens) >= 4096 {
+		return ""
+	}
+	s.csrfTokens[csrf] = csrfEntry{session: session, exp: time.Now().Add(10 * time.Minute)}
+	return csrf
+}
+
 func (s *Server) handleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.sweepExpiredLocked(time.Now())
@@ -248,10 +257,7 @@ func (s *Server) handleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 			// inline error instead of a dead-end plain-text 403; the
 			// user can approve in one more click.
 			data := baseConsent(in)
-			if freshCSRF, err := randomID(16); err == nil {
-				s.mu.Lock()
-				s.csrfTokens[freshCSRF] = csrfEntry{session: s.sessionKey(r), exp: time.Now().Add(10 * time.Minute)}
-				s.mu.Unlock()
+			if freshCSRF := s.issueCSRFToken(s.sessionKey(r)); freshCSRF != "" {
 				data.CSRFToken = freshCSRF
 			}
 			data.NeedsToken = s.auth != nil && s.auth.HasClientTokens()
@@ -304,10 +310,7 @@ func (s *Server) handleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 			if csrfToken != "" {
 				// The CSRF token was consumed above; issue a fresh one so
 				// the user can retry on the re-rendered page.
-				if freshCSRF, err := randomID(16); err == nil {
-					s.mu.Lock()
-					s.csrfTokens[freshCSRF] = csrfEntry{session: s.sessionKey(r), exp: time.Now().Add(10 * time.Minute)}
-					s.mu.Unlock()
+				if freshCSRF := s.issueCSRFToken(s.sessionKey(r)); freshCSRF != "" {
 					data.CSRFToken = freshCSRF
 				}
 			}

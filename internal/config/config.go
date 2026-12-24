@@ -236,5 +236,8 @@ func Save(c Config) error {
 		cleanup()
 		return errors.New("write config: " + err.Error())
 	}
+	readOnlyCache.mu.Lock()
+	readOnlyCache.valid = false
+	readOnlyCache.mu.Unlock()
 	return nil
 }

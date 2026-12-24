@@ -149,6 +149,18 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tickMsg:
+		if m.running && m.srv != nil {
+			select {
+			case err, ok := <-m.srv.Err():
+				if ok && err != nil {
+					m.running = false
+					m.errMsg = err.Error()
+					m.statusMsg = "stopped"
+					m.logs.Add("server error: " + err.Error())
+				}
+			default:
+			}
+		}
 		m.syncRoot()
 		return m, tickCmd()
 
@@ -268,6 +280,14 @@ func (m *Model) start() {
 		RunAllowlist:       config.SplitList(m.settings.RunAllow),
 		RunExactAllowlist:  config.SplitList(m.settings.RunExact),
 		RunTimeout:         m.settings.RunTimeout,
+		RunTier:            m.settings.RunTier,
+		RunTierLocked:      m.settings.RunTierLocked,
+		RunCustomAllow:     m.settings.RunCustomAllow,
+		RunCustomDeny:      m.settings.RunCustomDeny,
+		LockScripts:        m.settings.LockScripts,
+		AuthMode:           m.settings.AuthMode,
+		KeysFile:           m.settings.KeysFile,
+		AuditFile:          m.settings.AuditFile,
 		AllowDownload:      m.allowDownload,
 		DownloadAllowHosts: config.SplitList(m.settings.DownloadHosts),
 		DownloadMaxBytes:   m.settings.DownloadMaxBytes,

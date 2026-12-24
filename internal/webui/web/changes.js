@@ -615,7 +615,10 @@ async function ensureCommitFiles(commit) {
   }
 }
 
+let selectGroupSeq = 0;
+
 async function selectGroup(groupId, fromMobileClick) {
+  const seq = ++selectGroupSeq;
   selectedGroupId = groupId;
   if (groupId.startsWith("commit:")) lastCommitId = groupId;
   else {
@@ -633,6 +636,7 @@ async function selectGroup(groupId, fromMobileClick) {
   renderInspectorHeader(group);
   if (group && group.kind === "commit" && group.commit) {
     await ensureCommitFiles(group.commit);
+    if (seq !== selectGroupSeq) return;
   }
   renderFilesAndLoadDiff(getSelectedGroup());
 }

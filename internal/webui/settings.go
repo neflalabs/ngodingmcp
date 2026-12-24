@@ -128,7 +128,7 @@ func (u *UI) recordSettingsAudit(r *http.Request, tool, result string) {
 		return
 	}
 	entry := audit.Entry{
-		PrincipalID: clientIP(r),
+		PrincipalID: u.clientIP(r),
 		AuthMethod:  "webui_session",
 		Tool:        tool,
 		Result:      result,
@@ -430,6 +430,7 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			u.onLockScripts(*liveLockScripts)
 		}
 	}
+	u.recordSettingsAudit(r, "settings_update", "ok")
 	writeJSON(w, http.StatusOK, u.settingsResponse(saved))
 }
 

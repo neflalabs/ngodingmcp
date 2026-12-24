@@ -266,6 +266,21 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	// Generate replacement tokens before mutating s.refresh/s.consumed so a
+	// signing or RNG failure never invalidates the caller's current token.
+	access, err := issueAccessToken(s.key, issuer, rt.scope, resource, rt.sessionID)
+	if err != nil {
+		s.mu.Unlock()
+		writeTokenError(w, http.StatusInternalServerError, "server_error", "could not issue token")
+		return
+	}
+	nextRefresh, err := randomSecret()
+	if err != nil {
+		s.mu.Unlock()
+		writeTokenError(w, http.StatusInternalServerError, "server_error", "could not issue token")
+		return
+	}
+
 	// Consume on rotation; a reused token is evidence of theft.
 	delete(s.refresh, key)
 	// Keep the marker for as long as the successor can be used. The
@@ -288,20 +303,6 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 	}
 	s.consumed[key] = consumedGrant{grant: rt.grant, exp: now.Add(refreshTokenTTL)}
 
-	access, err := issueAccessToken(s.key, issuer, rt.scope, resource, rt.sessionID)
-	if err != nil {
-		s.saveTokensLocked("rotate")
-		s.mu.Unlock()
-		writeTokenError(w, http.StatusInternalServerError, "server_error", "could not issue token")
-		return
-	}
-	nextRefresh, err := randomSecret()
-	if err != nil {
-		s.saveTokensLocked("rotate")
-		s.mu.Unlock()
-		writeTokenError(w, http.StatusInternalServerError, "server_error", "could not issue token")
-		return
-	}
 	scope := rt.scope
 	s.storeRefreshTokenLocked(clientID, scope, rt.grant, nextRefresh, rt.sessionID, now)
 	s.mu.Unlock()
