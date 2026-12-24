@@ -246,21 +246,38 @@ func (ks *KeyStore) Revoke(idOrPrefix string) error {
 	ks.mu.Lock()
 	defer ks.mu.Unlock()
 	now := time.Now().UTC()
+	targetIdx := -1
+	var prefixMatches []int
 	for i := range ks.keys {
-		if ks.keys[i].ID == idOrPrefix || ks.keys[i].Prefix == idOrPrefix {
-			if ks.keys[i].RevokedAt != nil {
-				return nil
-			}
-			prev := ks.keys[i].RevokedAt
-			ks.keys[i].RevokedAt = &now
-			if err := ks.saveLocked(); err != nil {
-				ks.keys[i].RevokedAt = prev
-				return err
-			}
-			return nil
+		if ks.keys[i].ID == idOrPrefix {
+			targetIdx = i
+			break
+		}
+		if ks.keys[i].Prefix == idOrPrefix {
+			prefixMatches = append(prefixMatches, i)
 		}
 	}
-	return fmt.Errorf("api key %q not found", idOrPrefix)
+	if targetIdx == -1 {
+		if len(prefixMatches) > 1 {
+			return fmt.Errorf("api key prefix %q is ambiguous (%d matches); use full key ID", idOrPrefix, len(prefixMatches))
+		}
+		if len(prefixMatches) == 1 {
+			targetIdx = prefixMatches[0]
+		}
+	}
+	if targetIdx == -1 {
+		return fmt.Errorf("api key %q not found", idOrPrefix)
+	}
+	if ks.keys[targetIdx].RevokedAt != nil {
+		return nil
+	}
+	prev := ks.keys[targetIdx].RevokedAt
+	ks.keys[targetIdx].RevokedAt = &now
+	if err := ks.saveLocked(); err != nil {
+		ks.keys[targetIdx].RevokedAt = prev
+		return err
+	}
+	return nil
 }
 
 // Authenticate validates secret and returns its Principal if active.

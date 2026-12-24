@@ -486,8 +486,13 @@ func (r *Runner) checkOutsidePaths(argv []string) error {
 			// Guard glued short-flag values such as -o/tmp/out, -o../out, or -olink/out.yml.
 			attached := tok[2:]
 			pa := strings.ReplaceAll(attached, "\\", "/")
-			if filepath.IsAbs(attached) || strings.HasPrefix(pa, "/") || filepath.VolumeName(attached) != "" || strings.Contains(pa, "..") {
+			if filepath.IsAbs(attached) || strings.HasPrefix(pa, "/") || filepath.VolumeName(attached) != "" {
 				return fmt.Errorf("%w: argument %q references a path outside the workspace root", ErrNotAllowed, tok)
+			}
+			for _, seg := range strings.Split(pa, "/") {
+				if seg == ".." {
+					return fmt.Errorf("%w: argument %q references a path outside the workspace root", ErrNotAllowed, tok)
+				}
 			}
 			if err := checkSymlinkAncestors(root, tok, attached); err != nil {
 				return err

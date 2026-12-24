@@ -711,12 +711,12 @@ export async function loadChanges() {
     if (!getAllGroups().some((g) => g.id === selectedGroupId)) {
       selectedGroupId = isRepo && gitState.working.length > 0 ? "working" : "mcp";
     }
-    renderAllChanges();
     const cur = getSelectedGroup();
     if (cur && cur.kind === "commit" && cur.commit) {
       await ensureCommitFiles(cur.commit);
-      renderFilesAndLoadDiff(cur);
+      if (seq !== hubLoadSeq) return;
     }
+    renderAllChanges();
   } catch (err) {
     if (seq !== hubLoadSeq) return;
     setStatus("changes: " + err.message, true);

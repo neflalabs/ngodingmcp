@@ -61,7 +61,7 @@ func (g *Git) StatusSummary(ctx context.Context) (StatusSummary, error) {
 	if err != nil {
 		return StatusSummary{}, err
 	}
-	res, err := g.run(ctx, []string{"status", "--porcelain=v1", "-b", "--untracked-files=normal"}, paths)
+	res, err := g.run(ctx, []string{"status", "--porcelain=v1", "-z", "-b", "--untracked-files=normal"}, paths)
 	if err != nil {
 		return StatusSummary{}, err
 	}
@@ -75,23 +75,27 @@ func parseStatusSummary(raw string, truncated bool) StatusSummary {
 		Staged:    []StatusEntry{},
 		Truncated: truncated,
 	}
-	lines := strings.Split(raw, "\n")
-	for _, line := range lines {
-		line = strings.TrimRight(line, "\r")
-		if len(line) == 0 {
+	records := strings.Split(raw, "\x00")
+	for i := 0; i < len(records); i++ {
+		rec := records[i]
+		if len(rec) == 0 {
 			continue
 		}
-		if strings.HasPrefix(line, "## ") {
-			out.Branch = parseBranchHeader(strings.TrimPrefix(line, "## "))
+		if strings.HasPrefix(rec, "## ") {
+			out.Branch = parseBranchHeader(strings.TrimPrefix(rec, "## "))
 			continue
 		}
-		if len(line) < 4 {
+		if len(rec) < 4 {
 			continue
 		}
-		x := line[0]
-		y := line[1]
-		pathPart := line[3:]
-		path, oldPath := parseRenamePath(pathPart)
+		x := rec[0]
+		y := rec[1]
+		path := rec[3:]
+		var oldPath string
+		if (x == 'R' || x == 'C' || y == 'R' || y == 'C') && i+1 < len(records) {
+			i++
+			oldPath = records[i]
+		}
 
 		if x == '?' && y == '?' {
 			out.Working = append(out.Working, StatusEntry{Path: path, Flag: "A"})
@@ -130,13 +134,6 @@ func parseBranchHeader(h string) string {
 		return "HEAD"
 	}
 	return strings.TrimSpace(h)
-}
-
-func parseRenamePath(s string) (path, oldPath string) {
-	if idx := strings.Index(s, " -> "); idx != -1 {
-		return s[idx+4:], s[:idx]
-	}
-	return s, ""
 }
 
 func normalizeStatusFlag(b byte) string {
@@ -237,9 +234,18 @@ func (g *Git) Show(ctx context.Context, ref, relPath string) (CommitShow, error)
 	if err != nil {
 		return CommitShow{}, err
 	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	showCtx, cancel := context.WithTimeout(ctx, g.timeout)
+	defer cancel()
+	bin, err := g.prepareRepo(showCtx)
+	if err != nil {
+		return CommitShow{}, err
+	}
 
 	metaArgs := append(append([]string{}, base...), "--no-patch", "--date=short", "--pretty=format:"+structuredLogFormat, ref)
-	metaRes, err := g.run(ctx, metaArgs, paths)
+	metaRes, err := g.runPrepared(showCtx, bin, metaArgs, paths)
 	if err != nil {
 		return CommitShow{}, err
 	}
@@ -250,13 +256,13 @@ func (g *Git) Show(ctx context.Context, ref, relPath string) (CommitShow, error)
 	}
 
 	nsArgs := append(append([]string{}, base...), "--name-status", "--format=", ref)
-	nsRes, err := g.run(ctx, nsArgs, paths)
+	nsRes, err := g.runPrepared(showCtx, bin, nsArgs, paths)
 	if err != nil {
 		return CommitShow{}, err
 	}
 
 	numArgs := append(append([]string{}, base...), "--numstat", "--format=", ref)
-	numRes, err := g.run(ctx, numArgs, paths)
+	numRes, err := g.runPrepared(showCtx, bin, numArgs, paths)
 	if err != nil {
 		return CommitShow{}, err
 	}

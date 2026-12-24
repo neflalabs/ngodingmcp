@@ -87,10 +87,6 @@
   text-transform: uppercase;
   letter-spacing: 0.02em;
 }
-.tier-badge-preview {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
-}
 .tier-badge-warn {
   color: var(--warning);
   border-color: color-mix(in srgb, var(--warning) 45%, var(--border));
@@ -208,24 +204,6 @@
   font-size: 11px;
   color: var(--muted);
   font-style: italic;
-}
-.tier-token-preview {
-  margin-top: 12px;
-  padding: 8px 10px;
-  border: 1px dashed var(--border);
-  border-radius: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  background: var(--bg);
-}
-.tier-token-label {
-  font-size: 11px;
-  color: var(--muted);
-}
-.tier-token-preview code {
-  font-size: 11px;
-  word-break: break-word;
 }
 @media (max-width: 600px) {
   .rules-grid {

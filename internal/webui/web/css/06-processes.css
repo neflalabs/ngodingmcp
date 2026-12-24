@@ -144,7 +144,6 @@
 
 /* Theme toggle */
 .theme-toggle { padding: 4px 9px; font-size: 14px; line-height: 1; }
-.login-theme { position: fixed; top: 14px; right: 14px; }
 
 /* Collapsible sidebar: the layout class is toggled by app.js and the state
    is remembered in localStorage. */
@@ -588,11 +587,6 @@
   margin-bottom: 6px;
 }
 .ws-roots-header h4 { margin: 0; }
-.ws-roots-mode-btn {
-  font-size: 11px;
-  padding: 3px 9px;
-}
-.ws-roots-list-wrap.hidden { display: none; }
 .ws-roots-list {
   list-style: none;
   margin: 0 0 10px;

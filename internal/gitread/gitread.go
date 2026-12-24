@@ -154,20 +154,43 @@ func lookPathGit() (string, error) {
 	return bin, nil
 }
 
-func (g *Git) run(ctx context.Context, args, paths []string) (Result, error) {
+func (g *Git) prepareRepo(ctx context.Context) (string, error) {
 	bin, err := lookPathGit()
 	if err != nil {
-		return Result{}, err
+		return "", err
 	}
+	if err := gitutil.CheckLocalConfig(ctx, g.ws.Root()); err != nil {
+		return "", err
+	}
+	// Outside a repository some commands (git diff) silently fall back to
+	// comparing plain files, so check for a work tree first.
+	probe := exec.CommandContext(ctx, bin, "rev-parse", "--is-inside-work-tree")
+	probe.Dir = g.ws.Root()
+	probe.Env = append(gitutil.SanitizeEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	gitutil.Detach(probe)
+	if out, err := probe.Output(); err != nil || strings.TrimSpace(string(out)) != "true" {
+		if ctx.Err() == context.DeadlineExceeded {
+			return "", fmt.Errorf("git timed out after %s", g.timeout)
+		}
+		return "", ErrNotRepo
+	}
+	return bin, nil
+}
+
+func (g *Git) run(ctx context.Context, args, paths []string) (Result, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	ctx, cancel := context.WithTimeout(ctx, g.timeout)
 	defer cancel()
-	if err := gitutil.CheckLocalConfig(ctx, g.ws.Root()); err != nil {
+	bin, err := g.prepareRepo(ctx)
+	if err != nil {
 		return Result{}, err
 	}
+	return g.runPrepared(ctx, bin, args, paths)
+}
 
+func (g *Git) runPrepared(ctx context.Context, bin string, args, paths []string) (Result, error) {
 	// Repository config can name programs git would run (fsmonitor, pagers,
 	// external diff, textconv). Turn those off so a read never executes code.
 	full := []string{
@@ -180,19 +203,6 @@ func (g *Git) run(ctx context.Context, args, paths []string) (Result, error) {
 	full = append(full, args...)
 	full = append(full, "--")
 	full = append(full, paths...)
-
-	// Outside a repository some commands (git diff) silently fall back to
-	// comparing plain files, so check for a work tree first.
-	probe := exec.CommandContext(ctx, bin, "rev-parse", "--is-inside-work-tree")
-	probe.Dir = g.ws.Root()
-	probe.Env = append(gitutil.SanitizeEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
-	gitutil.Detach(probe)
-	if out, err := probe.Output(); err != nil || strings.TrimSpace(string(out)) != "true" {
-		if ctx.Err() == context.DeadlineExceeded {
-			return Result{}, fmt.Errorf("git %s timed out after %s", args[0], g.timeout)
-		}
-		return Result{}, ErrNotRepo
-	}
 
 	cmd := exec.CommandContext(ctx, bin, full...)
 	cmd.Dir = g.ws.Root()

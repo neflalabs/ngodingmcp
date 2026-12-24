@@ -467,6 +467,9 @@ func (w *Workspace) SearchReplace(rel, pattern, replacement, glob string, dryRun
 		updated  string
 	}
 	results, truncated := mapFilesUntilEx(files, maxFiles, func(p string, budget int) (fileResult, int) {
+		if w.scriptWriteBlocked(p) {
+			return fileResult{}, 0
+		}
 		data, _, put, ok := w.readForBulkPooled(p)
 		if !ok {
 			return fileResult{}, 0

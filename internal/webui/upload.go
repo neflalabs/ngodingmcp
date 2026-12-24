@@ -78,6 +78,10 @@ func (u *UI) handleUpload(w http.ResponseWriter, r *http.Request) {
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Now().Add(uploadDeadline))
 	_ = rc.SetWriteDeadline(time.Now().Add(uploadDeadline))
+	defer func() {
+		_ = rc.SetReadDeadline(time.Time{})
+		_ = rc.SetWriteDeadline(time.Time{})
+	}()
 	limit := u.uploadLimit()
 	dir := strings.TrimSpace(r.URL.Query().Get("dir"))
 	overwrite, err := parseBool(r.URL.Query().Get("overwrite"))

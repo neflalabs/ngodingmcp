@@ -138,12 +138,13 @@ type Manager struct {
 	maxProcesses int
 	statePath    string
 
-	mu      sync.Mutex
-	stateMu sync.Mutex
-	procs   map[string]*Process
-	order   []string
-	seq     int
-	closed  bool
+	mu       sync.Mutex
+	switchMu sync.RWMutex
+	stateMu  sync.Mutex
+	procs    map[string]*Process
+	order    []string
+	seq      int
+	closed   bool
 }
 
 // New builds a Manager. Runner defines the command allowlist and must not be
@@ -179,6 +180,8 @@ func (m *Manager) Root() string {
 // the processes that were still running. A process that does not stop within
 // ctx is left in the list so it stays visible.
 func (m *Manager) SwitchRoot(ctx context.Context, root string, grace time.Duration) []string {
+	m.switchMu.Lock()
+	defer m.switchMu.Unlock()
 	var stopped []string
 	for _, info := range m.List() {
 		if info.Running {
@@ -203,6 +206,8 @@ func (m *Manager) Start(name string, argv []string) (Info, error) {
 // background. When readiness checks are requested, StartWithOptions blocks
 // until they pass, the process exits, or the timeout fires.
 func (m *Manager) StartWithOptions(opts StartOptions) (Info, error) {
+	m.switchMu.RLock()
+	defer m.switchMu.RUnlock()
 	if err := m.runner().Check(opts.Argv); err != nil {
 		return Info{}, err
 	}

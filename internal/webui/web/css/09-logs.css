@@ -13,11 +13,6 @@
 .logs-status-dot.is-warn { background: var(--warning); }
 .logs-status-dot.is-error { background: var(--danger); }
 
-.logs-modal-content {
-  width: min(760px, calc(100vw - 32px));
-  max-width: 100%;
-  height: min(78dvh, 640px);
-}
 .logs-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -161,10 +156,6 @@
 .log-row.is-expanded .log-detail { display: block; }
 
 @media (max-width: 900px) {
-  .logs-modal-content {
-    width: calc(100vw - 24px);
-    height: min(84dvh, 680px);
-  }
   .logs-controls {
     width: 100%;
     flex: 1 1 100%;
@@ -177,10 +168,6 @@
 }
 
 @media (max-width: 720px) {
-  .logs-modal-content {
-    width: 100%;
-    height: 88dvh;
-  }
   .logs-controls {
     width: 100%;
     justify-content: flex-start;
