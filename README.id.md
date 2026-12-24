@@ -47,7 +47,7 @@ flowchart LR
 - **Editing & navigasi kode:** Baca, tulis, cari, dan hapus file; baca per simbol (`outline`, `read_symbol`); edit atomik multi-file (`edit_file`, `apply_patch`); undo/history; dan `count_tokens`.
 - **Tool domain digabung:** Tool berbasis action untuk Git/GitHub (`git_write`, `git_remote`, `github`), manajemen proses (`process`, `sysproc`), dan skill (`skill`) biar nggak perlu banyak skema kecil terpisah.
 - **Eksekusi & mode YOLO sementara** *(opt-in)*: `run_command` berbasis allowlist tanpa shell (`--allow-run`), plus mode YOLO berbatas waktu yang wajib re-auth dan tetap memblokir fatal denylist.
-- **Web UI & TUI:** File tree, editor dengan syntax highlight, preview Markdown/Mermaid, modal *Changes* dan *Stats*, live logs, dark/light theme, dan pemilih workspace per tab.
+- **Web UI & TUI:** File tree, editor dengan syntax highlight, preview Markdown/Mermaid, modal *History & Logs* terpadu dengan indikator sync branch & commit unpushed, keyboard shortcut (`?` / `Ctrl+/`, profil otomatis PWA/Common), tab *Stats* di Workspaces, live logs, dark/light theme, dan pemilih workspace per tab.
 - **Multi-client & isolasi workspace:** Token per client (`clientTokens`), API key dengan action-aware scopes (`ngodingmcp key`), OAuth 2.1 (DCR + PKCE), auto-discovery subfolder (`workspaceRoots`), `register_workspace`, `copy_between_workspaces`, dan isolasi session workspace.
 - **Sandbox & systemd:** Path terkunci di root workspace, file sensitif (`.env`, key, `.git`) diblokir secara default, dan mode background via `./ngodingmcp -d`.
 

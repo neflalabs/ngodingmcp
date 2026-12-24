@@ -11,13 +11,52 @@ UI tertanam langsung di binary Go (tanpa build frontend terpisah):
 - File tree, editor dengan syntax highlight, serta global search & replace.
 - **Preview Markdown & Mermaid:** file Markdown (`.md`, `.markdown`, `.mdown`, `.mkd`) dibuka dalam mode **Preview** lengkap dengan render diagram Mermaid; tombol **Edit / Preview** ada di toolbar editor. Klik hasil search dengan nomor baris tetap membuka mode Edit.
 - Buat, rename, copy, move, dan hapus file; simpan dengan `Ctrl+S`.
-- **Modal Activity & History:** hub terpadu yang menggabungkan **Changes & Git** (log diff sesi MCP + riwayat Git read-only untuk working tree, staged changes, dan commit history dengan mode diff Unified/Split serta drill-down mobile 3 langkah) dan **Activity & Logs** (stream SSE live dengan metrik, filter, redaksi rahasia, dan tautan **`View Diff →`** dari log mutasi file MCP). Shortcut keyboard: `1`/`2`, `j`/`k`, `/`, `u`, `c`, `p`. Plus modal **Stats** workspace.
+- **Modal History & Logs:** hub terpadu yang menggabungkan **Changes** (log diff sesi MCP dengan summary card operasi + Git working tree & staged changes read-only, termasuk flag `?` untuk untracked), **Git History** (pill tracking branch `↑N` ahead / `↓N` behind / `gone` / `no upstream` / `detached`, badge `unpushed` pada commit lokal, dan diff Unified/Split), serta **System Logs** (stream SSE live dengan metrik, filter, redaksi rahasia, dan tautan **`View Diff →`**).
+- **Keyboard shortcut & popup bantuan:** tekan `?` atau `Ctrl+/` (atau `Ctrl+Shift+P` di mode PWA) untuk membuka panduan shortcut dengan filter pencarian. Mendukung profil otomatis **PWA / Common** dan **Browser-safe**. Lihat bagian [Shortcut keyboard](#shortcut-keyboard) di bawah.
 - Dark/light theme, ikon SVG outline seragam, sidebar collapsible (`Ctrl+B`), responsif penuh (breakpoint ≤720px dan ≤480px), dialog modal kustom (tanpa `alert`/`confirm`/`prompt`), dan versi build di status bar.
 - Viewer log proses dengan tombol stop/restart (lihat [run-and-processes.id.md](run-and-processes.id.md)).
 - Badge countdown mode YOLO sementara di topbar dengan tombol **Stop**.
 - **⚙ Settings (4 tab):** **General & Auth**, **Commands & Tier**, **Tools & Security**, **Network & OAuth**: mengatur `addr`, `token` (dimask; tombol mata memanggil `POST /api/settings/reveal-token` dengan `Cache-Control: no-store`), `clientTokens` (isolasi sesi saja; tanpa scope per token), `run.enabled`, `run.tier`, `run.customAllow`, `run.customDeny`, `allowSensitive` (langsung berlaku), `allowDownload`, `disableTools`, `publicUrl`, `trustedProxies`, dan `oauth`.
 - Aset statis di-bundle server-side dan di-cache dengan ETag/gzip (`/static/style.css`, `/static/hljs.bundle.js`).
 - Mode read-only lewat `--ui-read-only` (membatasi sesi Web UI ke `workspace:read`).
+
+## Shortcut keyboard
+
+Tekan **`?`** (di luar input) atau **`Ctrl+/`** (`⌘/` di macOS) dari mana saja untuk membuka modal **Keyboard Shortcuts** yang bisa dicari/difilter.
+
+### Profil keymap (`Auto` / `PWA / Common` / `Browser-safe`)
+
+Saat dibuka sebagai PWA standalone (`display-mode: standalone`), NgodingMCP otomatis mengaktifkan profil **PWA / Common** dengan shortcut bergaya desktop/editor (`Ctrl+P`, `Ctrl+Shift+P`, `Ctrl+Shift+G`, `Ctrl+Shift+O`, `Ctrl+,`, `Alt+←/→`, `Ctrl+PageUp/Down`, `Ctrl+Alt+N`). Shortcut yang dicadangkan browser (`Ctrl+W`, `Ctrl+T`, `Ctrl+N`, `Ctrl+Tab`) sengaja tidak dipakai. Profil bisa diganti manual dari dropdown di header modal Shortcuts (`localStorage`: `ngodingmcp_keymap_mode`).
+
+| Scope | Shortcut | Aksi |
+|---|---|---|
+| **Global** | `?` / `Ctrl+/` (`Ctrl+Shift+P` di PWA) | Buka / tutup panduan shortcut |
+| **Global** | `Esc` | Tutup dialog, modal, hasil search, atau sidebar mobile |
+| **Global** | `Ctrl+B` | Toggle sidebar |
+| **Global** | `Ctrl+K` / `/` (`Ctrl+P` di PWA) | Fokus pencarian isi file (membuka sidebar jika tertutup) |
+| **Global** | `Ctrl+Shift+F` | Buka modal Global Search & Replace |
+| **Global** | `Alt+T` | Toggle theme gelap / terang |
+| **Global** | `Alt+U` | Buka modal Upload |
+| **Global** | `Alt+Shift+Y` | Nonaktifkan mode YOLO (saat aktif) |
+| **Global** | `Alt+Shift+R` | Restart server NgodingMCP (dengan konfirmasi) |
+| **Navigasi** | `g h` / `Alt+H` (`Ctrl+Shift+G` di PWA) | Buka modal History & Logs |
+| **Navigasi** | `g c` / `g g` / `g l` | Langsung ke History → Changes / Git History / System Logs |
+| **Navigasi** | `g w` / `Alt+W` (`Ctrl+Shift+O` di PWA) | Buka modal Workspaces & fokus filter |
+| **Navigasi** | `g s` / `Alt+,` (`Ctrl+,` di PWA) | Buka modal Settings |
+| **Navigasi** | `g e` / `g f` / `g p` | Fokus Editor / File Tree / daftar Processes |
+| **Editor & Tab** | `Ctrl+S` | Simpan file aktif |
+| **Editor & Tab** | `Alt+[` / `Alt+]` (`Alt+←/→` di PWA) | Tab sebelumnya / berikutnya |
+| **Editor & Tab** | `Alt+X` | Tutup tab aktif |
+| **Editor & Tab** | `Alt+N` (`Ctrl+Alt+N` di PWA) / `Alt+Shift+N` | File baru / Folder baru |
+| **Editor & Tab** | `Alt+E` / `Alt+P` | Mode Edit / Preview Markdown |
+| **Editor & Tab** | `Alt+R` / `Alt+Delete` / `Alt+L` | Rename / Hapus file aktif / Reload saat konflik |
+| **File Tree & Search** | `↓`/`j`, `↑`/`k`, `→`/`←`, `Enter`, `F2`, `Delete` | Navigasi, expand/collapse, buka, rename, atau hapus |
+| **Modal & Panel** | `1`–`4`, `/`, `j`/`k`, `o`/`Enter`, `r` | Pindah tab, filter, geser pilihan, buka, atau refresh |
+| **History & Logs** | `u`, `c`, `p` | Toggle diff Unified/Split, salin diff/path, pause/resume log |
+| **Search & Replace** | `Alt+D`, `Ctrl+Enter` | Dry Run / Execute Replace (dengan konfirmasi) |
+| **Process Logs** | `r`, `c`, `s` | Restart / Clear view / Stop proses |
+
+Catatan: shortcut single-key dan chord `g` otomatis nonaktif saat fokus di `INPUT`, `TEXTAREA`, `SELECT`, `contentEditable`, saat komposisi IME, saat menahan modifier, serta saat dialog konfirmasi atau re-auth YOLO sedang terbuka.
 
 ## Upload file
 
@@ -54,8 +93,8 @@ Semua endpoint `/api/*` wajib autentikasi (`401` tanpa kredensial; `clientTokens
 | `POST /api/restart` | Jadwalkan restart service systemd |
 | `GET /api/logs`, `GET /api/logs/stream` | Riwayat dan stream SSE log aktivitas & koneksi |
 | `GET /api/changes` | Riwayat diff |
-| `GET /api/git/status` | Ringkasan status Git read-only (branch aktif, file working & staged) |
-| `GET /api/git/log?limit=50&path=` | Riwayat commit Git read-only (`limit` 1–200, filter path opsional) |
+| `GET /api/git/status` | Ringkasan status Git read-only (branch, upstream, ahead/behind/gone/detached, file working & staged dengan flag `?` untracked) |
+| `GET /api/git/log?limit=50&path=` | Riwayat commit Git read-only (`limit` 1–200, filter path opsional, penanda `unpushed` terhadap `@{u}`) |
 | `GET /api/git/show/{ref}?path=` | Metadata & daftar file commit Git read-only, atau diff per file |
 | `GET /api/git/diff?staged=true\|false&path=` | Diff Git read-only untuk working tree atau staged |
 | `GET /api/workspaces`, `POST /api/workspaces` | Daftar / tambah workspace |

@@ -11,13 +11,52 @@ The UI is embedded directly in the Go binary (zero frontend build step):
 - File tree, syntax-highlighted editor, and global search & replace.
 - **Markdown & Mermaid preview:** Markdown files (`.md`, `.markdown`, `.mdown`, `.mkd`) open in **Preview** mode with rendered Mermaid diagrams; toggle **Edit / Preview** in the editor toolbar. Clicking a search hit with a line number opens Edit mode.
 - Create, rename, copy, move, delete files; save with `Ctrl+S`.
-- **Activity & History modal:** unified hub combining **Changes & Git** (MCP session diff log + read-only Git working tree, staged changes, and commit history with Unified/Split diff and mobile 3-step drill-down) and **Activity & Logs** (live SSE stream with metrics, filtering, secret redaction, and `View Diff →` cross-links from MCP file-mutation logs). Keyboard shortcuts: `1`/`2`, `j`/`k`, `/`, `u`, `c`, `p`. Plus workspace **Stats** modal.
+- **History & Logs modal:** unified hub combining **Changes** (MCP session diff log with operation summary cards + read-only Git working tree & staged changes, including `?` untracked flag), **Git History** (branch tracking pills `↑N` ahead / `↓N` behind / `gone` / `no upstream` / `detached`, `unpushed` commit badge, and Unified/Split diff), and **System Logs** (live SSE stream with metrics, filtering, secret redaction, and `View Diff →` cross-links).
+- **Keyboard shortcuts & helper popup:** press `?` or `Ctrl+/` (or `Ctrl+Shift+P` in PWA mode) to open the searchable guide. Includes an automatic **PWA / Common** vs **Browser-safe** profile switcher. See [Keyboard shortcuts](#keyboard-shortcuts) below.
 - Dark/light theme, uniform inline SVG icons, collapsible sidebar (`Ctrl+B`), responsive mobile layout (≤720px and ≤480px breakpoints), custom modal dialogs (no native `alert`/`confirm`/`prompt`), and build version in the status bar.
 - Process log viewer with stop/restart (see [run-and-processes.md](run-and-processes.md)).
 - Temporary YOLO mode countdown badge in the topbar with a **Stop** button.
 - **⚙ Settings (4 tabs):** **General & Auth**, **Commands & Tier**, **Tools & Security**, **Network & OAuth**: configures `addr`, `token` (masked; reveal button calls `POST /api/settings/reveal-token` with `Cache-Control: no-store`), `clientTokens` (session isolation only; no per-token scopes), `run.enabled`, `run.tier`, `run.customAllow`, `run.customDeny`, `allowSensitive` (applied live), `allowDownload`, `disableTools`, `publicUrl`, `trustedProxies`, and `oauth`.
 - Server-bundled static assets cached with ETag/gzip (`/static/style.css`, `/static/hljs.bundle.js`).
 - Read-only mode via `--ui-read-only` (restricts Web UI sessions to `workspace:read`).
+
+## Keyboard shortcuts
+
+Press **`?`** (outside inputs) or **`Ctrl+/`** (`⌘/` on macOS) anywhere to open the searchable **Keyboard Shortcuts** modal.
+
+### Keymap profiles (`Auto` / `PWA / Common` / `Browser-safe`)
+
+When launched as an installed standalone PWA (`display-mode: standalone`), NgodingMCP automatically activates the **PWA / Common** profile with desktop/editor-style shortcuts (`Ctrl+P`, `Ctrl+Shift+P`, `Ctrl+Shift+G`, `Ctrl+Shift+O`, `Ctrl+,`, `Alt+←/→`, `Ctrl+PageUp/Down`, `Ctrl+Alt+N`). Browser-reserved shortcuts (`Ctrl+W`, `Ctrl+T`, `Ctrl+N`, `Ctrl+Tab`) are intentionally avoided. You can override the profile anytime from the dropdown inside the Shortcuts modal header (`localStorage`: `ngodingmcp_keymap_mode`).
+
+| Scope | Shortcut | Action |
+|---|---|---|
+| **Global** | `?` / `Ctrl+/` (`Ctrl+Shift+P` in PWA) | Open / close shortcuts guide |
+| **Global** | `Esc` | Close active dialog, modal, search results, or mobile sidebar |
+| **Global** | `Ctrl+B` | Toggle sidebar |
+| **Global** | `Ctrl+K` / `/` (`Ctrl+P` in PWA) | Focus content search (opens sidebar if collapsed) |
+| **Global** | `Ctrl+Shift+F` | Open Global Search & Replace modal |
+| **Global** | `Alt+T` | Toggle dark / light theme |
+| **Global** | `Alt+U` | Open Upload modal |
+| **Global** | `Alt+Shift+Y` | Disable YOLO mode (when active) |
+| **Global** | `Alt+Shift+R` | Restart NgodingMCP server (with confirmation dialog) |
+| **Navigation** | `g h` / `Alt+H` (`Ctrl+Shift+G` in PWA) | Open History & Logs modal |
+| **Navigation** | `g c` / `g g` / `g l` | Jump to History → Changes / Git History / System Logs |
+| **Navigation** | `g w` / `Alt+W` (`Ctrl+Shift+O` in PWA) | Open Workspaces modal & focus filter |
+| **Navigation** | `g s` / `Alt+,` (`Ctrl+,` in PWA) | Open Settings modal |
+| **Navigation** | `g e` / `g f` / `g p` | Focus Editor / File Tree / Processes list |
+| **Editor & Tabs** | `Ctrl+S` | Save active file |
+| **Editor & Tabs** | `Alt+[` / `Alt+]` (`Alt+←/→` in PWA) | Previous / next open tab |
+| **Editor & Tabs** | `Alt+X` | Close active tab |
+| **Editor & Tabs** | `Alt+N` (`Ctrl+Alt+N` in PWA) / `Alt+Shift+N` | New file / New folder |
+| **Editor & Tabs** | `Alt+E` / `Alt+P` | Markdown Edit / Preview mode |
+| **Editor & Tabs** | `Alt+R` / `Alt+Delete` / `Alt+L` | Rename / Delete active file / Reload on conflict |
+| **File Tree & Search** | `↓`/`j`, `↑`/`k`, `→`/`←`, `Enter`, `F2`, `Delete` | Navigate, expand/collapse, open, rename, or delete |
+| **Modals & Panels** | `1`–`4`, `/`, `j`/`k`, `o`/`Enter`, `r` | Switch tabs, filter, move, open, or refresh |
+| **History & Logs** | `u`, `c`, `p` | Toggle Unified/Split diff, copy diff/path, pause/resume logs |
+| **Search & Replace** | `Alt+D`, `Ctrl+Enter` | Dry Run / Execute Replace (with confirm) |
+| **Process Logs** | `r`, `c`, `s` | Restart / Clear view / Stop process |
+
+Note: single-key and `g`-chord shortcuts ignore input fields (`INPUT`, `TEXTAREA`, `SELECT`, `contentEditable`), IME composition, modifier holds, and freeze while a confirmation or YOLO re-auth dialog is open.
 
 ## File uploads
 
@@ -54,8 +93,8 @@ All `/api/*` endpoints require authentication (`401` without credentials; `clien
 | `POST /api/restart` | Schedule systemd service restart |
 | `GET /api/logs`, `GET /api/logs/stream` | Activity & connection log history / SSE stream |
 | `GET /api/changes` | Diff history |
-| `GET /api/git/status` | Read-only Git status summary (active branch, working & staged files) |
-| `GET /api/git/log?limit=50&path=` | Read-only Git commit history (`limit` 1–200, optional file path) |
+| `GET /api/git/status` | Read-only Git status summary (branch, upstream, ahead/behind/gone/detached, working & staged files with `?` untracked flag) |
+| `GET /api/git/log?limit=50&path=` | Read-only Git commit history (`limit` 1–200, optional file path, `unpushed` marker against `@{u}`) |
 | `GET /api/git/show/{ref}?path=` | Read-only Git commit metadata & changed files, or per-file unified diff |
 | `GET /api/git/diff?staged=true\|false&path=` | Read-only Git working tree or staged diff |
 | `GET /api/workspaces`, `POST /api/workspaces` | List / add workspaces |
