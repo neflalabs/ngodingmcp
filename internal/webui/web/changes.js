@@ -1208,8 +1208,8 @@ export function bindChanges() {
     } else if (ev.key === "c" && activeLens !== "logs" && currentDiffText) {
       if (btnCopy) btnCopy.click();
     } else if ((ev.key === "o" || ev.key === "Enter") && activeLens !== "logs") {
-      const btnOpen = $("hubDiffOpenFile");
-      if (btnOpen && !btnOpen.hidden && !btnOpen.disabled) {
+      const btnOpen = $("btnChangesOpen");
+      if (btnOpen && !btnOpen.classList.contains("hidden") && !btnOpen.disabled) {
         ev.preventDefault();
         btnOpen.click();
       }
