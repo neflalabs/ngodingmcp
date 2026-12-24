@@ -134,6 +134,7 @@ function handleWorkspaceEvent(ev) {
     if (state.lastSeq > 0 && ev.seq > state.lastSeq) {
       scheduleTreeRefresh();
       scheduleStatsRefresh();
+      notifyWorkspaceChangeEvent({ op: "git" });
       if (state.currentPath) checkActiveFileAfterEvent("modified", state.currentPath);
     }
     state.lastSeq = Math.max(state.lastSeq, ev.seq || state.lastSeq);
@@ -150,13 +151,15 @@ function handleWorkspaceEvent(ev) {
   }
   scheduleStatsRefresh();
 
-  // Ignore echo of our own just-completed save.
+  // Ignore external-conflict echo of our own just-completed save, but still
+  // refresh tree and History & Logs.
   if (
     ev.op === "write" &&
     ev.path === state.lastSelfWritePath &&
     Date.now() - state.lastSelfWriteAt < 1500
   ) {
     state.lastSelfWritePath = null;
+    notifyWorkspaceChangeEvent(ev);
     scheduleTreeRefresh();
     return;
   }

@@ -742,11 +742,10 @@ export function setHubLens(lens) {
     if (ctx.closeLogsStream) ctx.closeLogsStream();
     mobileView = activeLens === "git" ? "rail" : "files";
     syncMobileView();
-    if (!gitState.commits.length && !mcpChanges.length) {
-      loadChanges();
-    } else {
+    if (gitState.commits.length || mcpChanges.length) {
       renderAllChanges();
     }
+    loadChanges();
   }
 }
 
