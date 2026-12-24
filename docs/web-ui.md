@@ -11,9 +11,9 @@ The UI is embedded directly in the Go binary (zero frontend build step):
 - File tree, syntax-highlighted editor, and global search & replace.
 - **Markdown & Mermaid preview:** Markdown files (`.md`, `.markdown`, `.mdown`, `.mkd`) open in **Preview** mode with rendered Mermaid diagrams; toggle **Edit / Preview** in the editor toolbar. Clicking a search hit with a line number opens Edit mode.
 - Create, rename, copy, move, delete files; save with `Ctrl+S`.
-- **Changes & Stats modals:** unified diff history with persistent unread badge per workspace until viewed, plus workspace stats.
+- **Activity & History modal:** unified hub combining **Changes & Git** (MCP session diff log + read-only Git working tree, staged changes, and commit history with Unified/Split diff and mobile 3-step drill-down) and **Activity & Logs** (live SSE stream with metrics, filtering, secret redaction, and `View Diff →` cross-links from MCP file-mutation logs). Keyboard shortcuts: `1`/`2`, `j`/`k`, `/`, `u`, `c`, `p`. Plus workspace **Stats** modal.
 - Dark/light theme, uniform inline SVG icons, collapsible sidebar (`Ctrl+B`), responsive mobile layout (≤720px and ≤480px breakpoints), custom modal dialogs (no native `alert`/`confirm`/`prompt`), and build version in the status bar.
-- Live activity & connection logs, plus process log viewer with stop/restart (see [run-and-processes.md](run-and-processes.md)).
+- Process log viewer with stop/restart (see [run-and-processes.md](run-and-processes.md)).
 - Temporary YOLO mode countdown badge in the topbar with a **Stop** button.
 - **⚙ Settings (4 tabs):** **General & Auth**, **Commands & Tier**, **Tools & Security**, **Network & OAuth**: configures `addr`, `token` (masked; reveal button calls `POST /api/settings/reveal-token` with `Cache-Control: no-store`), `clientTokens` (session isolation only; no per-token scopes), `run.enabled`, `run.tier`, `run.customAllow`, `run.customDeny`, `allowSensitive` (applied live), `allowDownload`, `disableTools`, `publicUrl`, `trustedProxies`, and `oauth`.
 - Server-bundled static assets cached with ETag/gzip (`/static/style.css`, `/static/hljs.bundle.js`).
@@ -54,6 +54,10 @@ All `/api/*` endpoints require authentication (`401` without credentials; `clien
 | `POST /api/restart` | Schedule systemd service restart |
 | `GET /api/logs`, `GET /api/logs/stream` | Activity & connection log history / SSE stream |
 | `GET /api/changes` | Diff history |
+| `GET /api/git/status` | Read-only Git status summary (active branch, working & staged files) |
+| `GET /api/git/log?limit=50&path=` | Read-only Git commit history (`limit` 1–200, optional file path) |
+| `GET /api/git/show/{ref}?path=` | Read-only Git commit metadata & changed files, or per-file unified diff |
+| `GET /api/git/diff?staged=true\|false&path=` | Read-only Git working tree or staged diff |
 | `GET /api/workspaces`, `POST /api/workspaces` | List / add workspaces |
 | `PUT /api/workspaces/{name}`, `DELETE /api/workspaces/{name}` | Update / remove workspace entry |
 | `POST /api/workspaces/{name}/activate` | Switch active workspace (`{"stopProcesses": true}` optional) |

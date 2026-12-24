@@ -34,8 +34,7 @@
     </div>
     <button id="btnSettings" class="ghost" type="button" title="Server settings"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="btn-label">Settings</span></button>
     <button id="btnStats" class="ghost" title="Workspace Stats"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-chart"/></svg><span class="btn-label">Stats</span></button>
-    <button id="btnChanges" class="ghost changes-btn" type="button" title="Code Changes &amp; Diff History"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-gitDiff"/></svg><span class="btn-label">Changes</span><span class="changes-badge hidden" id="changesBadge" aria-label="unread changes">0</span></button>
-    <button id="btnLogs" class="ghost logs-btn" type="button" title="Activity &amp; Connection Logs"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-activity"/></svg><span class="btn-label">Logs</span><span class="logs-status-dot" id="logsStatusDot" aria-hidden="true"></span></button>
+    <button id="btnActivityHistory" class="ghost changes-btn logs-btn" type="button" title="History &amp; Logs (Changes, Git History &amp; System Logs)"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-activity"/></svg><span class="btn-label">History</span><span class="changes-badge hidden" id="changesBadge" aria-label="unread changes">0</span><span class="logs-status-dot" id="logsStatusDot" aria-hidden="true"></span></button>
     <button id="btnTheme" class="ghost theme-toggle" type="button" data-theme-toggle title="Toggle theme"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg></button>
     <form id="logoutForm" method="post" action="/logout"><button class="ghost" type="submit" title="Logout"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-logout"/></svg><span class="btn-label">Logout</span></button></form>
   </div>
@@ -176,77 +175,164 @@
   </div>
 </dialog>
 
-<!-- Activity & Connection Logs Modal -->
-<dialog id="logsModal" class="modal" aria-labelledby="logsModalTitle">
-  <div class="modal-content logs-modal-content">
-    <div class="modal-header">
-      <h3 id="logsModalTitle">Activity &amp; Connection Logs</h3>
-      <button class="ghost close-modal" id="btnCloseLogs" type="button" aria-label="Close logs"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
-    </div>
-    <div class="logs-toolbar">
-      <div class="logs-chips" role="tablist" aria-label="Log filter">
-        <button type="button" class="logs-chip is-active" role="tab" aria-selected="true" data-log-filter="all">All</button>
-        <button type="button" class="logs-chip" role="tab" aria-selected="false" data-log-filter="mcp">MCP</button>
-        <button type="button" class="logs-chip" role="tab" aria-selected="false" data-log-filter="oauth">Auth</button>
-        <button type="button" class="logs-chip" role="tab" aria-selected="false" data-log-filter="errors">Errors</button>
+<!-- Unified Activity, Changes & Git Hub Modal -->
+<dialog id="activityHistoryModal" class="modal hub-modal" aria-labelledby="hubModalTitle">
+  <div class="hub-shell">
+    <header class="hub-header">
+      <div class="hub-title-group">
+        <div class="hub-icon" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><use href="#i-gitDiff"/></svg>
+        </div>
+        <div class="hub-title-wrap">
+          <h3 id="hubModalTitle" class="hub-title">History &amp; Logs</h3>
+          <div class="hub-context">
+            <span class="hub-ctx-chip" id="hubWsName">—</span>
+            <span class="hub-hide-sm" id="hubBranchSep" hidden>•</span>
+            <span class="hub-ctx-chip" id="hubBranchChip" hidden><span id="hubBranchLabel"></span></span>
+            <span class="hub-hide-sm">•</span>
+            <span class="hub-ctx-chip"><span class="hub-live-dot" id="hubLiveDot"></span><span id="hubLiveLabel">Live</span></span>
+          </div>
+        </div>
       </div>
-      <div class="logs-controls">
-        <input id="logsSearch" class="logs-search" type="search" placeholder="Filter tool, path, IP…" autocomplete="off" spellcheck="false" aria-label="Filter logs">
-        <label class="proc-follow"><input type="checkbox" id="logsFollow" checked> Follow</label>
-        <button type="button" id="btnLogsPause" class="ghost" title="Pause live updates">Pause</button>
-        <button type="button" id="btnLogsClear" class="ghost" title="Clear current view">Clear</button>
+      <div class="hub-header-actions">
+        <div class="hub-segmented" role="tablist" aria-label="Hub view">
+          <button type="button" role="tab" class="hub-seg-btn is-active" id="hubTabChanges" aria-selected="true" data-hub-lens="changes">
+            Changes
+            <span class="hub-pill-count hidden" id="hubChangesBadge">0</span>
+          </button>
+          <button type="button" role="tab" class="hub-seg-btn" id="hubTabGit" aria-selected="false" data-hub-lens="git">
+            Git History
+          </button>
+          <button type="button" role="tab" class="hub-seg-btn" id="hubTabLogs" aria-selected="false" data-hub-lens="logs">
+            System Logs
+            <span class="hub-pill-count warn hidden" id="hubLogsBadge">0</span>
+          </button>
+        </div>
+        <button type="button" id="btnHubRefresh" class="ghost icon-only" title="Refresh" aria-label="Refresh"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+        <button type="button" id="btnCloseHub" class="ghost close-modal" aria-label="Close Activity &amp; History"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
       </div>
-    </div>
-    <div id="logsList" class="logs-list" role="log" aria-live="polite">
-      <div class="logs-empty">No log entries yet.</div>
-    </div>
-  </div>
-</dialog>
+    </header>
 
-<!-- Code Changes & Diff History Modal -->
-<dialog id="changesModal" class="modal" aria-labelledby="changesModalTitle">
-  <div class="modal-content changes-modal-content">
-    <div class="modal-header">
-      <h3 id="changesModalTitle">Code Changes &amp; Diff History</h3>
-      <button class="ghost close-modal" id="btnCloseChanges" type="button" aria-label="Close changes"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
-    </div>
-    <div class="changes-toolbar" id="changesToolbar">
-      <div class="logs-chips" role="tablist" aria-label="Change filter">
-        <button type="button" class="changes-chip is-active" role="tab" aria-selected="true" data-change-filter="all">All</button>
-        <button type="button" class="changes-chip" role="tab" aria-selected="false" data-change-filter="edit">Edit</button>
-        <button type="button" class="changes-chip" role="tab" aria-selected="false" data-change-filter="create">Create</button>
-        <button type="button" class="changes-chip" role="tab" aria-selected="false" data-change-filter="delete">Delete</button>
-      </div>
-      <div class="changes-controls">
-        <div class="changes-search-wrap">
-          <button type="button" id="btnChangesSearchToggle" class="ghost changes-search-toggle" title="Search changed files" aria-label="Search changed files" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg></button>
-          <input id="changesFilterInput" class="changes-filter-input" type="search" placeholder="Filter files…" autocomplete="off" spellcheck="false" aria-label="Filter changed files">
-        </div>
-        <button type="button" id="btnChangesRefresh" class="ghost" title="Refresh history">Refresh</button>
-        <button type="button" id="btnChangesClear" class="ghost danger" title="Clear change history">Clear</button>
-      </div>
-    </div>
-    <div class="changes-split" id="changesSplit">
-      <div class="changes-timeline" id="changesTimeline" role="list">
-        <div class="logs-empty">No code changes recorded yet.</div>
-      </div>
-      <div class="changes-detail" id="changesDetail">
-        <div class="changes-detail-bar">
-          <button type="button" id="btnChangesBack" class="ghost changes-back-btn">← Back</button>
-          <div class="changes-detail-head">
-            <span class="changes-detail-title" id="changesDetailTitle">Select a change</span>
-            <span class="changes-detail-meta" id="changesDetailMeta"></span>
+    <!-- LENS 1: CHANGES & GIT -->
+    <div class="hub-lens" id="hubLensChanges">
+      <div class="changes-workbench" id="changesWorkbench" data-lens="changes" data-mobile-view="files">
+        <aside class="changes-rail">
+          <div class="changes-rail-search">
+            <div class="hub-search-box">
+              <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+              <input id="hubRailSearch" type="search" placeholder="Filter commit, hash, author…" autocomplete="off" spellcheck="false" aria-label="Search commits">
+              <span class="hub-kbd-hint-key">/</span>
+            </div>
           </div>
-          <div class="changes-detail-actions">
-            <button type="button" id="btnChangesOpen" class="ghost hidden">Open file</button>
-            <button type="button" id="btnChangesCopy" class="ghost hidden">Copy diff</button>
+          <div class="changes-rail-scroll" id="hubRailScroll" role="list"></div>
+        </aside>
+
+        <section class="changes-inspector">
+          <div class="changes-insp-header">
+            <div class="changes-insp-left">
+              <div class="changes-insp-eyebrow">
+                <button type="button" id="btnHubBackToRail" class="ghost hub-mobile-back">← Commits</button>
+                <span id="hubInspEyebrow">CHANGES</span>
+              </div>
+              <h4 class="changes-insp-title" id="hubInspTitle">—</h4>
+              <div class="changes-insp-meta" id="hubInspMeta"></div>
+            </div>
+            <div class="changes-insp-actions" id="hubInspActions"></div>
           </div>
-        </div>
-        <div class="changes-diff-view" id="changesDiffView">
-          <div class="logs-empty">Select a change from the timeline to inspect its diff.</div>
+
+          <div class="changes-insp-body">
+            <div class="changes-files-pane">
+              <div class="changes-source-tabs" id="changesSourceTabs" role="group" aria-label="Change source">
+                <button type="button" class="changes-src-btn is-active" data-change-source="working" title="Unstaged Git changes (git diff)">Working <span class="src-count" id="srcCountWorking">0</span></button>
+                <button type="button" class="changes-src-btn" data-change-source="staged" title="Staged Git changes ready to commit (git diff --cached)">Staged <span class="src-count" id="srcCountStaged">0</span></button>
+                <button type="button" class="changes-src-btn" data-change-source="mcp" title="Step-by-step edit log by AI/MCP &amp; Web UI">AI / MCP <span class="src-count" id="srcCountMcp">0</span></button>
+              </div>
+              <div class="changes-files-head">
+                <span id="hubFilesCount">0 files</span>
+                <span id="hubFilesStats"></span>
+              </div>
+              <div class="changes-op-filters hidden" id="hubMcpOpFilters" role="group" aria-label="MCP operation filter">
+                <button type="button" class="changes-chip is-active" data-change-filter="all">All</button>
+                <button type="button" class="changes-chip" data-change-filter="edit">Edit</button>
+                <button type="button" class="changes-chip" data-change-filter="create">Create</button>
+                <button type="button" class="changes-chip" data-change-filter="delete">Delete</button>
+              </div>
+              <div class="changes-files-list" id="hubFilesList" role="list">
+                <div class="logs-empty">No code changes recorded yet.</div>
+              </div>
+            </div>
+
+            <div class="changes-diff-pane">
+              <div class="changes-diff-toolbar">
+                <div class="changes-diff-path-wrap">
+                  <button type="button" id="btnHubBackToFiles" class="ghost hub-mobile-back">← Files</button>
+                  <span class="changes-diff-path" id="hubDiffPath">Select a file to inspect diff</span>
+                  <span class="changes-src-tag hidden" id="hubDiffSrcTag"></span>
+                </div>
+                <div class="changes-diff-actions">
+                  <div class="hub-segmented hub-hide-mobile" role="group" aria-label="Diff view mode">
+                    <button type="button" class="hub-seg-btn is-active" data-diff-mode="unified">Unified</button>
+                    <button type="button" class="hub-seg-btn" data-diff-mode="split">Split</button>
+                  </div>
+                  <button type="button" id="btnChangesOpen" class="ghost hub-hide-mobile hidden">Open file</button>
+                  <button type="button" id="btnChangesCopy" class="ghost hidden">Copy diff</button>
+                </div>
+              </div>
+              <div class="changes-diff-scroll" id="changesDiffView">
+                <div class="logs-empty">Select a file from the list to inspect its diff.</div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- LENS 2: ACTIVITY & LOGS -->
+    <div class="hub-lens" id="hubLensLogs" hidden>
+      <div class="logs-hub-layout">
+        <aside class="logs-hub-sidebar">
+          <div class="logs-stat-grid">
+            <div class="logs-stat-card"><div class="logs-stat-label">Events</div><div class="logs-stat-val" id="logsStatEvents">0</div></div>
+            <div class="logs-stat-card"><div class="logs-stat-label">MCP</div><div class="logs-stat-val accent" id="logsStatMcp">0</div></div>
+            <div class="logs-stat-card"><div class="logs-stat-label">Warn</div><div class="logs-stat-val warn" id="logsStatWarn">0</div></div>
+            <div class="logs-stat-card"><div class="logs-stat-label">Error</div><div class="logs-stat-val err" id="logsStatErr">0</div></div>
+          </div>
+          <div class="logs-status-text" id="logsStatus"></div>
+        </aside>
+        <div class="logs-hub-main">
+          <div class="logs-toolbar">
+            <div class="logs-chips" role="tablist" aria-label="Log filter">
+              <button type="button" class="logs-chip is-active" role="tab" aria-selected="true" data-log-filter="all">All</button>
+              <button type="button" class="logs-chip" role="tab" aria-selected="false" data-log-filter="mcp">MCP</button>
+              <button type="button" class="logs-chip" role="tab" aria-selected="false" data-log-filter="oauth">Auth</button>
+              <button type="button" class="logs-chip" role="tab" aria-selected="false" data-log-filter="http">HTTP</button>
+              <button type="button" class="logs-chip" role="tab" aria-selected="false" data-log-filter="errors">Errors</button>
+            </div>
+            <div class="logs-controls">
+              <input id="logsSearch" class="logs-search" type="search" placeholder="Filter tool, path, IP…" autocomplete="off" spellcheck="false" aria-label="Filter logs">
+              <label class="proc-follow"><input type="checkbox" id="logsFollow" checked> Follow</label>
+              <button type="button" id="btnLogsPause" class="ghost" title="Pause live updates">Pause</button>
+              <button type="button" id="btnLogsClear" class="ghost danger" title="Clear current view">Clear</button>
+            </div>
+          </div>
+          <div id="logsList" class="logs-list" role="log" aria-live="polite">
+            <div class="logs-empty">No log entries yet.</div>
+          </div>
         </div>
       </div>
     </div>
+
+    <footer class="hub-footer">
+      <div class="hub-kbd-hints">
+        <span><kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd> Tabs</span>
+        <span><kbd>j</kbd>/<kbd>k</kbd> Commits</span>
+        <span><kbd>/</kbd> Search</span>
+        <span><kbd>u</kbd> Unified/Split</span>
+        <span><kbd>c</kbd> Copy diff</span>
+        <span><kbd>p</kbd> Pause logs</span>
+      </div>
+      <span>Read-only Git &amp; live SSE stream</span>
+    </footer>
   </div>
 </dialog>
 

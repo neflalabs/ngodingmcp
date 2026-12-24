@@ -1,10 +1,10 @@
-// changes.js — Code Changes & Diff History modal backed by GET /api/changes,
-// GET /api/changes/{id}, and DELETE /api/changes.
+// changes.js — Unified Activity, Changes & Git Hub (Lens 1: Changes & Git)
+// Backed by /api/changes, /api/git/status, /api/git/log, /api/git/show/{ref}, and /api/git/diff.
 
 import { $, api, copyToClipboard, setStatus, ctx, getActiveWorkspace } from "./core.js";
 import { uiConfirm } from "./dialog.js";
 
-const recentFileBadges = new Map(); // path -> "M" | "N"
+const recentFileBadges = new Map();
 const UNREAD_STORAGE_KEY = "ngodingmcp.unreadChanges";
 
 function workspaceKey() {
@@ -23,8 +23,7 @@ function readUnreadMap() {
 }
 
 function loadUnreadCount() {
-  const map = readUnreadMap();
-  const n = Number(map[workspaceKey()]);
+  const n = Number(readUnreadMap()[workspaceKey()]);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
 
@@ -32,80 +31,16 @@ function saveUnreadCount() {
   try {
     const map = readUnreadMap();
     const key = workspaceKey();
-    if (unreadCount <= 0) {
-      delete map[key];
-    } else {
-      map[key] = unreadCount;
-    }
+    if (unreadCount <= 0) delete map[key];
+    else map[key] = unreadCount;
     localStorage.setItem(UNREAD_STORAGE_KEY, JSON.stringify(map));
-  } catch (_) {
-    /* storage blocked */
-  }
+  } catch (_) { /* storage blocked */ }
 }
 
 function setUnreadCount(n) {
   unreadCount = Math.max(0, Math.floor(Number(n) || 0));
   saveUnreadCount();
   updateUnreadBadge();
-}
-
-let activeFilter = "all";
-let searchQuery = "";
-let searchOpen = false;
-let allChanges = [];
-let changesList = [];
-let selectedId = null;
-let selectedDetail = null;
-let unreadCount = loadUnreadCount();
-
-function splitFilePath(p) {
-  const s = String(p || "");
-  const idx = s.lastIndexOf("/");
-  if (idx === -1) return { dir: "", name: s };
-  return { dir: s.slice(0, idx + 1), name: s.slice(idx + 1) };
-}
-
-function setChangesSearchOpen(open, focusInput) {
-  searchOpen = Boolean(open);
-  const toolbar = $("changesToolbar");
-  const toggleBtn = $("btnChangesSearchToggle");
-  const input = $("changesFilterInput");
-  if (toolbar) toolbar.classList.toggle("search-open", searchOpen);
-  if (toggleBtn) toggleBtn.setAttribute("aria-expanded", String(searchOpen));
-  if (searchOpen && focusInput && input) input.focus();
-}
-
-function updateFilterChips() {
-  const counts = { all: allChanges.length, edit: 0, create: 0, delete: 0 };
-  for (const chg of allChanges) {
-    if (chg.op === "edit" || chg.op === "create" || chg.op === "delete") {
-      counts[chg.op]++;
-    }
-  }
-  const labels = { all: "All", edit: "Edit", create: "Create", delete: "Delete" };
-  document.querySelectorAll(".changes-chip").forEach((chip) => {
-    const key = chip.dataset.changeFilter || "all";
-    const n = counts[key] ?? 0;
-    chip.textContent = `${labels[key] || key} (${n})`;
-    chip.classList.toggle("is-empty", key !== "all" && n === 0);
-  });
-}
-
-function applyChangesFilter() {
-  const q = searchQuery.trim().toLowerCase();
-  changesList = allChanges.filter((chg) => {
-    if (activeFilter !== "all" && chg.op !== activeFilter) return false;
-    if (!q) return true;
-    const hay = `${chg.path || ""} ${chg.oldPath || ""} ${chg.op || ""} ${chg.source || ""}`.toLowerCase();
-    return hay.includes(q);
-  });
-  updateFilterChips();
-  renderTimeline();
-  if (selectedId && !changesList.some((c) => c.id === selectedId)) {
-    selectedId = null;
-    selectedDetail = null;
-    renderDiffView(null);
-  }
 }
 
 export function getTreeChangeBadge(path) {
@@ -116,16 +51,32 @@ export function clearTreeChangeBadge(path) {
   recentFileBadges.delete(path);
 }
 
-function updateUnreadBadge() {
-  const el = $("changesBadge");
-  if (!el) return;
-  if (unreadCount <= 0) {
-    el.classList.add("hidden");
-    el.textContent = "0";
-  } else {
-    el.classList.remove("hidden");
-    el.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
-  }
+let unreadCount = loadUnreadCount();
+let activeLens = "changes"; // "changes" | "git" | "logs"
+let lastChangesGroup = "working"; // "working" | "staged" | "mcp"
+let lastCommitId = "";
+let selectedGroupId = "working"; // "working" | "staged" | "mcp" | "commit:<hash>"
+let selectedFileIdx = 0;
+let diffMode = "unified"; // "unified" | "split"
+let railQuery = "";
+let mcpOpFilter = "all";
+let mobileView = "files"; // "rail" | "files" | "diff"
+
+let mcpChanges = [];
+let gitState = { isRepo: false, reason: "", branch: "", working: [], staged: [], commits: [] };
+let commitFilesCache = new Map(); // hash -> { commit, files }
+let currentDiffText = "";
+let currentDiffPath = "";
+let currentDiffCanOpen = false;
+let hubLoadSeq = 0;
+let diffLoadSeq = 0;
+let refreshTimer = null;
+
+function splitFilePath(p) {
+  const s = String(p || "");
+  const idx = s.lastIndexOf("/");
+  if (idx === -1) return { dir: "", name: s };
+  return { dir: s.slice(0, idx), name: s.slice(idx + 1) };
 }
 
 function formatRelTime(iso) {
@@ -142,383 +93,756 @@ function formatRelTime(iso) {
   return `${Math.floor(hr / 24)}d ago`;
 }
 
-function isRelocateOp(op) {
-  return op === "rename" || op === "move" || op === "copy";
+function updateUnreadBadge() {
+  const text = unreadCount > 99 ? "99+" : String(unreadCount);
+  const el = $("changesBadge");
+  if (el) {
+    el.classList.toggle("hidden", unreadCount <= 0);
+    el.textContent = unreadCount <= 0 ? "0" : text;
+  }
+  const pill = $("hubChangesBadge");
+  if (pill) {
+    const count = gitState.isRepo ? (gitState.working.length || unreadCount) : unreadCount;
+    pill.classList.toggle("hidden", count <= 0);
+    pill.textContent = count > 99 ? "99+" : String(count);
+  }
 }
 
-function renderTimeline() {
-  const listEl = $("changesTimeline");
-  if (!listEl) return;
-  if (!changesList.length) {
-    listEl.textContent = "";
-    const empty = document.createElement("div");
-    empty.className = "logs-empty";
-    empty.textContent = allChanges.length ? "No changes match your filter." : "No code changes recorded yet.";
-    listEl.appendChild(empty);
+function updateHeaderContext() {
+  const wsEl = $("hubWsName");
+  if (wsEl) wsEl.textContent = getActiveWorkspace() || "workspace";
+  const bChip = $("hubBranchChip");
+  const bSep = $("hubBranchSep");
+  const bLbl = $("hubBranchLabel");
+  if (bChip && bLbl && bSep) {
+    const show = gitState.isRepo && !!gitState.branch;
+    bChip.hidden = !show;
+    bSep.hidden = !show;
+    if (show) bLbl.textContent = gitState.branch;
+  }
+}
+
+function opToFlag(op) {
+  if (op === "create") return "A";
+  if (op === "delete") return "D";
+  if (op === "rename" || op === "move") return "R";
+  if (op === "copy") return "C";
+  return "M";
+}
+
+function getAllGroups() {
+  const groups = [];
+  if (gitState.isRepo) {
+    groups.push({ id: "working", kind: "working", title: "Working Changes", count: gitState.working.length });
+    groups.push({ id: "staged", kind: "staged", title: "Staged Changes", count: gitState.staged.length });
+  }
+  groups.push({ id: "mcp", kind: "mcp", title: "MCP Session Log", count: mcpChanges.length });
+  if (gitState.isRepo) {
+    for (const c of gitState.commits) {
+      groups.push({ id: "commit:" + c.hash, kind: "commit", title: c.subject || c.shortHash, commit: c });
+    }
+  }
+  return groups;
+}
+
+function getSelectedGroup() {
+  const all = getAllGroups();
+  return all.find((g) => g.id === selectedGroupId) || all[0];
+}
+
+function getFilesForGroup(group) {
+  if (!group) return [];
+  if (group.kind === "working") {
+    return gitState.working.map((e) => ({ path: e.path, oldPath: e.oldPath, flag: e.flag || "M", src: "git" }));
+  }
+  if (group.kind === "staged") {
+    return gitState.staged.map((e) => ({ path: e.path, oldPath: e.oldPath, flag: e.flag || "M", src: "git" }));
+  }
+  if (group.kind === "mcp") {
+    return mcpChanges
+      .filter((c) => mcpOpFilter === "all" || c.op === mcpOpFilter)
+      .map((c) => ({
+        id: c.id,
+        path: c.path,
+        oldPath: c.oldPath,
+        op: c.op || "edit",
+        flag: opToFlag(c.op),
+        src: c.source === "webui" ? "webui" : "mcp",
+        added: c.added || 0,
+        removed: c.removed || 0,
+        time: formatRelTime(c.time),
+        binary: !!c.binary,
+        truncated: !!c.truncated,
+      }));
+  }
+  if (group.kind === "commit" && group.commit) {
+    const cached = commitFilesCache.get(group.commit.hash);
+    if (!cached || !Array.isArray(cached.files)) return [];
+    return cached.files.map((f) => ({
+      path: f.path,
+      oldPath: f.oldPath,
+      flag: f.flag || "M",
+      src: "git",
+      added: f.added || 0,
+      removed: f.removed || 0,
+      binary: !!f.binary,
+    }));
+  }
+  return [];
+}
+
+function updateSourceTabs() {
+  const tabs = $("changesSourceTabs");
+  if (tabs) tabs.classList.toggle("hidden", activeLens !== "changes");
+  const counts = {
+    working: gitState.working.length,
+    staged: gitState.staged.length,
+    mcp: mcpChanges.length,
+  };
+  const cW = $("srcCountWorking");
+  const cS = $("srcCountStaged");
+  const cM = $("srcCountMcp");
+  if (cW) cW.textContent = String(counts.working);
+  if (cS) cS.textContent = String(counts.staged);
+  if (cM) cM.textContent = String(counts.mcp);
+  document.querySelectorAll("[data-change-source]").forEach((btn) => {
+    const key = btn.dataset.changeSource;
+    const active = key === lastChangesGroup;
+    btn.classList.toggle("is-active", active);
+    btn.classList.toggle("is-empty", (counts[key] || 0) === 0 && !active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+}
+
+function renderRail() {
+  const container = $("hubRailScroll");
+  if (!container) return;
+  container.textContent = "";
+  const q = railQuery.trim().toLowerCase();
+
+  const gitTitle = document.createElement("div");
+  gitTitle.className = "rail-group-title";
+  gitTitle.textContent = "Commits";
+  container.appendChild(gitTitle);
+
+  if (!gitState.isRepo) {
+    const banner = document.createElement("div");
+    banner.className = "rail-non-git";
+    banner.textContent = gitState.reason === "no_git"
+      ? "Git is not installed on this server. Use the Changes or System Logs tabs."
+      : "This workspace is not a Git repository. Use the Changes or System Logs tabs.";
+    container.appendChild(banner);
     return;
   }
-  const frag = document.createDocumentFragment();
-  for (const chg of changesList) {
-    const opType = chg.op || "edit";
+
+  const commits = gitState.commits.filter((c) => {
+    if (!q) return true;
+    return `${c.subject || ""} ${c.shortHash || ""} ${c.author || ""}`.toLowerCase().includes(q);
+  });
+
+  if (!commits.length) {
+    const empty = document.createElement("div");
+    empty.className = "rail-non-git";
+    empty.textContent = gitState.commits.length ? "No commits match your search." : "No commits yet.";
+    container.appendChild(empty);
+    return;
+  }
+
+  for (const c of commits) {
+    const gid = "commit:" + c.hash;
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = `change-item change-item-${opType}` + (chg.id === selectedId ? " is-selected" : "");
-    btn.dataset.id = chg.id;
-
-    const hasPair = isRelocateOp(opType) && chg.oldPath;
-    const fullPath = hasPair ? `${chg.oldPath} → ${chg.path}` : chg.path;
-    const { dir, name } = splitFilePath(chg.path);
-
-    const fileRow = document.createElement("div");
-    fileRow.className = "change-file-row";
-    const fileName = document.createElement("span");
-    fileName.className = "change-filename";
-    fileName.textContent = hasPair ? fullPath : (name || chg.path);
-    fileName.title = fullPath;
-    fileRow.appendChild(fileName);
-
-    const time = document.createElement("span");
-    time.className = "change-time";
-    time.textContent = formatRelTime(chg.time);
-    fileRow.appendChild(time);
-
-    btn.appendChild(fileRow);
-
-    if (dir && !hasPair) {
-      const dirEl = document.createElement("div");
-      dirEl.className = "change-dir";
-      dirEl.textContent = dir;
-      dirEl.title = fullPath;
-      btn.appendChild(dirEl);
-    }
-
+    btn.className = "rail-item rail-commit-row" + (gid === selectedGroupId ? " is-selected" : "");
+    const dot = document.createElement("span");
+    dot.className = "rail-commit-dot";
+    const body = document.createElement("span");
+    body.className = "rail-item-body";
+    const title = document.createElement("div");
+    title.className = "rail-item-title";
+    title.textContent = c.subject || c.shortHash;
+    title.title = c.subject || c.hash;
     const meta = document.createElement("div");
-    meta.className = "change-meta-row";
-
-    const opLabel = document.createElement("span");
-    opLabel.className = `change-op change-op-${opType}`;
-    opLabel.textContent = opType;
-    meta.appendChild(opLabel);
-
-    const src = document.createElement("span");
-    src.className = `change-src change-src-${chg.source || "mcp"}`;
-    src.textContent = chg.source === "webui" ? "Web UI" : "MCP";
-    meta.appendChild(src);
-
-    const stats = document.createElement("span");
-    stats.className = "change-stats";
-    if (chg.added > 0) {
-      const add = document.createElement("span");
-      add.className = "diff-stat-add";
-      add.textContent = `+${chg.added}`;
-      stats.appendChild(add);
-    }
-    if (chg.removed > 0) {
-      const rem = document.createElement("span");
-      rem.className = "diff-stat-rem";
-      rem.textContent = `-${chg.removed}`;
-      stats.appendChild(rem);
-    }
-    if (chg.binary) {
-      const bin = document.createElement("span");
-      bin.className = "change-trunc";
-      bin.textContent = "binary";
-      stats.appendChild(bin);
-    }
-    if (chg.truncated) {
-      const tr = document.createElement("span");
-      tr.className = "change-trunc";
-      tr.textContent = "truncated";
-      stats.appendChild(tr);
-    }
-    if (stats.childNodes.length > 0) meta.appendChild(stats);
-
-    btn.appendChild(meta);
-    btn.addEventListener("click", () => selectChange(chg.id));
-    frag.appendChild(btn);
+    meta.className = "rail-item-meta";
+    meta.textContent = [c.shortHash, c.author, c.date || formatRelTime(c.iso)].filter(Boolean).join(" · ");
+    body.append(title, meta);
+    btn.append(dot, body);
+    btn.addEventListener("click", () => selectGroup(gid, true));
+    container.appendChild(btn);
   }
-  listEl.textContent = "";
-  listEl.appendChild(frag);
 }
 
-function renderDiffView(detail) {
-  const titleEl = $("changesDetailTitle");
-  const metaEl = $("changesDetailMeta");
-  const diffEl = $("changesDiffView");
-  const btnCopy = $("btnChangesCopy");
-  const btnOpen = $("btnChangesOpen");
-  if (!titleEl || !diffEl) return;
-
-  if (!detail) {
-    titleEl.textContent = "Select a change";
-    if (metaEl) metaEl.textContent = "";
-    if (btnCopy) btnCopy.classList.add("hidden");
-    if (btnOpen) btnOpen.classList.add("hidden");
-    diffEl.textContent = "";
-    const empty = document.createElement("div");
-    empty.className = "logs-empty";
-    empty.textContent = "Select a change from the timeline to inspect its diff.";
-    diffEl.appendChild(empty);
-    return;
-  }
-
-  titleEl.textContent = isRelocateOp(detail.op) && detail.oldPath
-    ? `${detail.oldPath} → ${detail.path}`
-    : detail.path;
-  titleEl.title = titleEl.textContent;
-
-  if (metaEl) {
-    metaEl.textContent = "";
-    const srcLabel = detail.source === "webui" ? "Web UI" : "MCP";
-    const rel = formatRelTime(detail.time);
-    const info = document.createElement("span");
-    info.textContent = `${detail.op || "edit"} · ${srcLabel}${rel ? " · " + rel : ""}`;
-    metaEl.appendChild(info);
-    if (detail.added > 0) {
-      const add = document.createElement("span");
-      add.className = "diff-stat-add";
-      add.textContent = `+${detail.added}`;
-      metaEl.appendChild(add);
-    }
-    if (detail.removed > 0) {
-      const rem = document.createElement("span");
-      rem.className = "diff-stat-rem";
-      rem.textContent = `-${detail.removed}`;
-      metaEl.appendChild(rem);
-    }
-  }
-
-  if (btnCopy) {
-    btnCopy.classList.toggle("hidden", !detail.diff);
-  }
-  if (btnOpen) {
-    const canOpen = detail.op !== "delete" && detail.op !== "mkdir" && !!detail.path;
-    btnOpen.classList.toggle("hidden", !canOpen);
-  }
-
-  if (!detail.diff) {
-    const msg = detail.op === "rename"
-      ? `Renamed from ${detail.oldPath || "?"} to ${detail.path}.`
-      : detail.op === "move"
-        ? `Moved from ${detail.oldPath || "?"} to ${detail.path}.`
-        : detail.op === "copy"
-          ? `Copied from ${detail.oldPath || "?"} to ${detail.path}.`
-          : detail.op === "mkdir"
-        ? `Created directory ${detail.path}.`
-        : detail.binary
-          ? "Binary file changed — text diff is not available."
-          : "No text diff available (empty or protected file).";
-    diffEl.textContent = "";
-    const empty = document.createElement("div");
-    empty.className = "logs-empty";
-    empty.textContent = msg;
-    diffEl.appendChild(empty);
-    return;
-  }
-
-  const lines = detail.diff.split("\n");
-  const pre = document.createElement("div");
-  pre.className = "diff-lines";
-  let oldLn = null;
-  let newLn = null;
-
+function parseDiffLines(raw) {
+  const lines = String(raw || "").split("\n");
+  let oldN = 0;
+  let newN = 0;
+  const out = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (i === lines.length - 1 && line === "") continue;
-    // Hide redundant --- / +++ git headers (kept in Copy diff).
-    if (line.startsWith("--- ") || line.startsWith("+++ ")) continue;
-
-    if (line.startsWith("@@")) {
-      const m = line.match(/@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@/);
-      if (m) {
-        oldLn = parseInt(m[1], 10);
-        newLn = parseInt(m[2], 10);
-      }
-      const row = document.createElement("div");
-      row.className = "diff-line diff-hunk";
-      row.textContent = line;
-      pre.appendChild(row);
+    if (line.startsWith("diff --git") || line.startsWith("index ") || line.startsWith("--- ") || line.startsWith("+++ ")) {
       continue;
     }
-
-    const row = document.createElement("div");
-    let cls = "diff-line diff-ctx";
-    let oldText = "";
-    let newText = "";
-    if (line.startsWith("+")) {
-      cls = "diff-line diff-add";
-      if (newLn !== null) newText = String(newLn++);
+    if (line.startsWith("@@")) {
+      const m = line.match(/@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)/);
+      if (m) { oldN = parseInt(m[1], 10); newN = parseInt(m[2], 10); }
+      out.push({ type: "hunk", text: line });
+    } else if (line.startsWith("+")) {
+      out.push({ type: "add", oldN: "", newN: newN++, text: line.slice(1) });
     } else if (line.startsWith("-")) {
-      cls = "diff-line diff-rem";
-      if (oldLn !== null) oldText = String(oldLn++);
+      out.push({ type: "del", oldN: oldN++, newN: "", text: line.slice(1) });
     } else {
-      if (oldLn !== null) oldText = String(oldLn++);
-      if (newLn !== null) newText = String(newLn++);
+      out.push({ type: "ctx", oldN: oldN++, newN: newN++, text: line.startsWith(" ") ? line.slice(1) : line });
     }
-    row.className = cls;
-
-    const gOld = document.createElement("span");
-    gOld.className = "diff-ln";
-    gOld.textContent = oldText;
-    const gNew = document.createElement("span");
-    gNew.className = "diff-ln";
-    gNew.textContent = newText;
-    const code = document.createElement("span");
-    code.className = "diff-code";
-    code.textContent = line || " ";
-
-    row.append(gOld, gNew, code);
-    pre.appendChild(row);
   }
-  diffEl.textContent = "";
-  diffEl.appendChild(pre);
+  return out;
 }
 
-let changeDetailSeq = 0;
-let changesLoadSeq = 0;
-let changesRefreshTimer = null;
+function renderDiffContent(file, rawDiff, emptyMsg) {
+  const diffEl = $("changesDiffView");
+  const pathEl = $("hubDiffPath");
+  const tagEl = $("hubDiffSrcTag");
+  const btnCopy = $("btnChangesCopy");
+  const btnOpen = $("btnChangesOpen");
+  if (!diffEl) return;
 
-async function selectChange(id) {
-  const seq = ++changeDetailSeq;
-  selectedId = id;
-  renderTimeline();
-  const split = $("changesSplit");
-  if (split) split.classList.add("has-selection");
+  currentDiffText = rawDiff || "";
+  currentDiffPath = file ? file.path : "";
+  currentDiffCanOpen = !!(file && file.flag !== "D" && file.op !== "mkdir" && file.path);
+
+  if (pathEl) pathEl.textContent = file ? file.path : "Select a file to inspect diff";
+  if (tagEl) {
+    if (file && file.src) {
+      tagEl.hidden = false;
+      tagEl.textContent = file.src.toUpperCase();
+      tagEl.className = `changes-src-tag src-${file.src}`;
+    } else {
+      tagEl.hidden = true;
+    }
+  }
+  if (btnCopy) btnCopy.classList.toggle("hidden", !currentDiffText);
+  if (btnOpen) btnOpen.classList.toggle("hidden", !currentDiffCanOpen);
+
+  diffEl.textContent = "";
+  if (!rawDiff) {
+    const empty = document.createElement("div");
+    empty.className = "logs-empty";
+    empty.textContent = emptyMsg || "No text diff available.";
+    diffEl.appendChild(empty);
+    return;
+  }
+
+  const parsed = parseDiffLines(rawDiff);
+  if (!parsed.length) {
+    const empty = document.createElement("div");
+    empty.className = "logs-empty";
+    empty.textContent = emptyMsg || "No text diff lines.";
+    diffEl.appendChild(empty);
+    return;
+  }
+
+  const useSplit = diffMode === "split" && window.innerWidth > 720;
+  const table = document.createElement("table");
+  table.className = useSplit ? "diff-split-table" : "diff-table";
+  const colgroup = document.createElement("colgroup");
+  const colWidths = useSplit ? ["42px", "", "42px", ""] : ["42px", "18px", ""];
+  for (const w of colWidths) {
+    const col = document.createElement("col");
+    if (w) col.style.width = w;
+    colgroup.appendChild(col);
+  }
+  table.appendChild(colgroup);
+  const tbody = document.createElement("tbody");
+
+  if (!useSplit) {
+    for (const l of parsed) {
+      const tr = document.createElement("tr");
+      if (l.type === "hunk") {
+        tr.className = "diff-row-hunk";
+        const td = document.createElement("td");
+        td.colSpan = 3;
+        td.textContent = l.text;
+        tr.appendChild(td);
+      } else {
+        tr.className = l.type === "add" ? "diff-row-add" : l.type === "del" ? "diff-row-del" : "";
+        const num = document.createElement("td");
+        num.className = "diff-num";
+        num.textContent = l.newN !== "" ? String(l.newN) : String(l.oldN);
+        const sign = document.createElement("td");
+        sign.className = "diff-sign";
+        sign.textContent = l.type === "add" ? "+" : l.type === "del" ? "−" : " ";
+        const code = document.createElement("td");
+        code.className = "diff-code";
+        code.textContent = l.text || " ";
+        tr.append(num, sign, code);
+      }
+      tbody.appendChild(tr);
+    }
+  } else {
+    for (let i = 0; i < parsed.length; i++) {
+      const l = parsed[i];
+      const tr = document.createElement("tr");
+      if (l.type === "hunk") {
+        tr.className = "diff-row-hunk";
+        const td = document.createElement("td");
+        td.colSpan = 4;
+        td.textContent = l.text;
+        tr.appendChild(td);
+      } else if (l.type === "ctx") {
+        tr.append(
+          makeCell("diff-num", String(l.oldN)),
+          makeCell("split-cell", l.text || " "),
+          makeCell("diff-num", String(l.newN)),
+          makeCell("split-cell last", l.text || " "),
+        );
+      } else if (l.type === "del" && parsed[i + 1] && parsed[i + 1].type === "add") {
+        const r = parsed[++i];
+        tr.append(
+          makeCell("diff-num", String(l.oldN)),
+          makeCell("split-cell del", l.text || " "),
+          makeCell("diff-num", String(r.newN)),
+          makeCell("split-cell add last", r.text || " "),
+        );
+      } else if (l.type === "del") {
+        tr.append(
+          makeCell("diff-num", String(l.oldN)),
+          makeCell("split-cell del", l.text || " "),
+          makeCell("diff-num", ""),
+          makeCell("split-cell empty last", ""),
+        );
+      } else {
+        tr.append(
+          makeCell("diff-num", ""),
+          makeCell("split-cell empty", ""),
+          makeCell("diff-num", String(l.newN)),
+          makeCell("split-cell add last", l.text || " "),
+        );
+      }
+      tbody.appendChild(tr);
+    }
+  }
+  table.appendChild(tbody);
+  diffEl.appendChild(table);
+}
+
+function makeCell(cls, text) {
+  const td = document.createElement("td");
+  td.className = cls;
+  td.textContent = text;
+  return td;
+}
+
+function renderInspectorHeader(group) {
+  const eyebrow = $("hubInspEyebrow");
+  const title = $("hubInspTitle");
+  const meta = $("hubInspMeta");
+  const actions = $("hubInspActions");
+  if (!eyebrow || !title || !meta || !actions) return;
+
+  actions.textContent = "";
+  meta.textContent = "";
+  if (!group) {
+    eyebrow.textContent = "—";
+    title.textContent = "Nothing selected";
+    return;
+  }
+  if (group.kind === "working") {
+    eyebrow.textContent = "UNSTAGED · WORKING TREE";
+    title.textContent = "Working Changes";
+    meta.textContent = `${gitState.working.length} files changed`;
+    const badge = document.createElement("span");
+    badge.className = "rail-badge";
+    badge.textContent = "Read-only";
+    actions.appendChild(badge);
+  } else if (group.kind === "staged") {
+    eyebrow.textContent = "STAGED · INDEX";
+    title.textContent = "Staged Changes";
+    meta.textContent = `${gitState.staged.length} files staged`;
+    const badge = document.createElement("span");
+    badge.className = "rail-badge";
+    badge.textContent = "Read-only";
+    actions.appendChild(badge);
+  } else if (group.kind === "mcp") {
+    eyebrow.textContent = "LIVE RING BUFFER · JSONL";
+    title.textContent = "MCP Session Log";
+    meta.textContent = `${mcpChanges.length} recorded changes`;
+    const clearBtn = document.createElement("button");
+    clearBtn.type = "button";
+    clearBtn.className = "ghost danger";
+    clearBtn.textContent = "Clear log";
+    clearBtn.addEventListener("click", clearMcpHistory);
+    actions.appendChild(clearBtn);
+  } else if (group.kind === "commit" && group.commit) {
+    const c = group.commit;
+    eyebrow.textContent = `COMMIT ${c.shortHash}`;
+    title.textContent = c.subject || c.shortHash;
+    meta.textContent = [c.author, c.date || formatRelTime(c.iso)].filter(Boolean).join(" · ");
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "ghost";
+    copyBtn.textContent = "Copy hash";
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await copyToClipboard(c.hash);
+        setStatus("commit hash copied");
+      } catch (_) {
+        setStatus("failed to copy hash", true);
+      }
+    });
+    actions.appendChild(copyBtn);
+  }
+}
+
+function renderFilesAndLoadDiff(group) {
+  const opBox = $("hubMcpOpFilters");
+  if (opBox) opBox.classList.toggle("hidden", !group || group.kind !== "mcp");
+
+  const listEl = $("hubFilesList");
+  const countEl = $("hubFilesCount");
+  const statsEl = $("hubFilesStats");
+  if (!listEl) return;
+
+  const files = getFilesForGroup(group);
+  if (selectedFileIdx >= files.length) selectedFileIdx = 0;
+
+  if (countEl) countEl.textContent = `${files.length} file${files.length === 1 ? "" : "s"}`;
+  if (statsEl) {
+    const addSum = files.reduce((s, f) => s + (f.added || 0), 0);
+    const remSum = files.reduce((s, f) => s + (f.removed || 0), 0);
+    statsEl.textContent = (addSum || remSum) ? `+${addSum} -${remSum}` : "";
+  }
+
+  listEl.textContent = "";
+  if (!files.length) {
+    const empty = document.createElement("div");
+    empty.className = "logs-empty";
+    empty.textContent = group && group.kind === "commit" ? "Loading files…" : "No changes in this group.";
+    listEl.appendChild(empty);
+    renderDiffContent(null, "", group && group.kind === "commit" ? "Loading commit details…" : "No changes to display.");
+    return;
+  }
+
+  files.forEach((f, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "changes-file-row" + (idx === selectedFileIdx ? " is-selected" : "");
+    const flag = document.createElement("span");
+    flag.className = `changes-flag flag-${f.flag || "M"}`;
+    flag.textContent = f.flag || "M";
+    const info = document.createElement("span");
+    info.className = "changes-file-info";
+    const p = splitFilePath(f.path);
+    const name = document.createElement("div");
+    name.className = "changes-file-name";
+    name.textContent = p.name || f.path;
+    const dir = document.createElement("div");
+    dir.className = "changes-file-dir";
+    dir.textContent = [p.dir || ".", f.time].filter(Boolean).join(" · ");
+    info.append(name, dir);
+    btn.append(flag, info);
+
+    if (f.added || f.removed) {
+      const stats = document.createElement("span");
+      stats.className = "changes-file-stats";
+      if (f.added) {
+        const a = document.createElement("div");
+        a.className = "diff-stat-add";
+        a.textContent = `+${f.added}`;
+        stats.appendChild(a);
+      }
+      if (f.removed) {
+        const r = document.createElement("div");
+        r.className = "diff-stat-rem";
+        r.textContent = `-${f.removed}`;
+        stats.appendChild(r);
+      }
+      btn.appendChild(stats);
+    }
+
+    btn.addEventListener("click", () => {
+      selectedFileIdx = idx;
+      mobileView = "diff";
+      syncMobileView();
+      renderFilesAndLoadDiff(group);
+    });
+    listEl.appendChild(btn);
+  });
+
+  loadSelectedFileDiff(group, files[selectedFileIdx]);
+}
+
+async function loadSelectedFileDiff(group, file) {
+  const seq = ++diffLoadSeq;
+  if (!group || !file) return;
+  if (file.binary) {
+    renderDiffContent(file, "", "Binary file — text diff is not available.");
+    return;
+  }
   try {
-    const detail = await api("/changes/" + encodeURIComponent(id));
-    if (seq !== changeDetailSeq || selectedId !== id) return;
-    selectedDetail = detail;
-    renderDiffView(detail);
-    if (unreadCount > 0) setUnreadCount(0);
+    if (group.kind === "mcp") {
+      const detail = await api("/changes/" + encodeURIComponent(file.id));
+      if (seq !== diffLoadSeq) return;
+      renderDiffContent(file, detail.diff || "", detail.truncated ? "Diff truncated." : "No text diff available.");
+      if (unreadCount > 0) setUnreadCount(0);
+    } else if (group.kind === "working" || group.kind === "staged") {
+      const staged = group.kind === "staged" ? "true" : "false";
+      const res = await api(`/git/diff?staged=${staged}&path=${encodeURIComponent(file.path)}`);
+      if (seq !== diffLoadSeq) return;
+      renderDiffContent(file, res.diff || "", res.diff ? "" : "Untracked or empty diff.");
+    } else if (group.kind === "commit" && group.commit) {
+      const res = await api(`/git/show/${encodeURIComponent(group.commit.hash)}?path=${encodeURIComponent(file.path)}`);
+      if (seq !== diffLoadSeq) return;
+      renderDiffContent(file, res.diff || "", res.truncated ? "Diff truncated." : "No diff output.");
+    }
   } catch (err) {
-    if (seq !== changeDetailSeq || selectedId !== id) return;
-    selectedDetail = null;
-    renderDiffView(null);
+    if (seq !== diffLoadSeq) return;
+    renderDiffContent(file, "", "Failed to load diff: " + err.message);
+  }
+}
+
+async function ensureCommitFiles(commit) {
+  if (!commit || commitFilesCache.has(commit.hash)) return;
+  try {
+    const res = await api(`/git/show/${encodeURIComponent(commit.hash)}`);
+    commitFilesCache.set(commit.hash, { commit: res.commit || commit, files: res.files || [] });
+  } catch (err) {
+    setStatus("git show: " + err.message, true);
+  }
+}
+
+async function selectGroup(groupId, fromMobileClick) {
+  selectedGroupId = groupId;
+  if (groupId.startsWith("commit:")) lastCommitId = groupId;
+  else {
+    lastChangesGroup = groupId;
+    if (groupId === "mcp" && unreadCount > 0) setUnreadCount(0);
+  }
+  selectedFileIdx = 0;
+  if (fromMobileClick) {
+    mobileView = "files";
+    syncMobileView();
+  }
+  const group = getSelectedGroup();
+  updateSourceTabs();
+  renderRail();
+  renderInspectorHeader(group);
+  if (group && group.kind === "commit" && group.commit) {
+    await ensureCommitFiles(group.commit);
+  }
+  renderFilesAndLoadDiff(getSelectedGroup());
+}
+
+function syncMobileView() {
+  const wb = $("changesWorkbench");
+  if (!wb) return;
+  wb.dataset.lens = activeLens === "git" ? "git" : "changes";
+  wb.dataset.mobileView = mobileView;
+}
+
+function renderAllChanges() {
+  updateHeaderContext();
+  updateUnreadBadge();
+  syncMobileView();
+  if (activeLens === "changes") {
+    if (!gitState.isRepo && lastChangesGroup !== "mcp") lastChangesGroup = "mcp";
+    selectedGroupId = lastChangesGroup;
+  } else if (activeLens === "git") {
+    const firstCommit = gitState.commits[0];
+    if (!lastCommitId && firstCommit) lastCommitId = "commit:" + firstCommit.hash;
+    selectedGroupId = lastCommitId || "";
+  }
+  const group = getSelectedGroup();
+  if (group) selectedGroupId = group.id;
+  updateSourceTabs();
+  renderRail();
+  renderInspectorHeader(group);
+  if (activeLens === "git" && group && group.kind === "commit" && group.commit) {
+    ensureCommitFiles(group.commit).then(() => renderFilesAndLoadDiff(getSelectedGroup()));
+  } else {
+    renderFilesAndLoadDiff(group);
+  }
+}
+
+async function clearMcpHistory() {
+  const ok = await uiConfirm("Clear all recorded code change history?", { title: "Clear Changes" });
+  if (!ok) return;
+  try {
+    await api("/changes", { method: "DELETE" });
+    mcpChanges = [];
+    selectedFileIdx = 0;
+    recentFileBadges.clear();
+    setUnreadCount(0);
+    renderAllChanges();
+    setStatus("change history cleared");
+  } catch (err) {
     setStatus("changes: " + err.message, true);
   }
 }
 
 export async function loadChanges() {
-  const seq = ++changesLoadSeq;
+  const seq = ++hubLoadSeq;
   try {
-    const data = await api("/changes?limit=100");
-    if (seq !== changesLoadSeq) return;
-    allChanges = Array.isArray(data.changes) ? data.changes : [];
-    applyChangesFilter();
-    if (allChanges.length === 0 && unreadCount > 0) {
-      setUnreadCount(0);
-    } else if (!selectedId && changesList.length > 0 && window.innerWidth > 720) {
-      await selectChange(changesList[0].id);
+    const [chgRes, statusRes, logRes] = await Promise.all([
+      api("/changes?limit=100").catch(() => ({ changes: [] })),
+      api("/git/status").catch(() => ({ isRepo: false, reason: "not_repo" })),
+      api("/git/log?limit=50").catch(() => ({ isRepo: false, entries: [] })),
+    ]);
+    if (seq !== hubLoadSeq) return;
+    mcpChanges = Array.isArray(chgRes.changes) ? chgRes.changes : [];
+    const isRepo = Boolean(statusRes && statusRes.isRepo);
+    gitState = {
+      isRepo,
+      reason: (statusRes && statusRes.reason) || "",
+      branch: (statusRes && statusRes.branch) || "",
+      working: (statusRes && Array.isArray(statusRes.working) ? statusRes.working : []),
+      staged: (statusRes && Array.isArray(statusRes.staged) ? statusRes.staged : []),
+      commits: isRepo && logRes && Array.isArray(logRes.entries) ? logRes.entries : [],
+    };
+    commitFilesCache.clear();
+    if (!getAllGroups().some((g) => g.id === selectedGroupId)) {
+      selectedGroupId = isRepo && gitState.working.length > 0 ? "working" : "mcp";
+    }
+    renderAllChanges();
+    const cur = getSelectedGroup();
+    if (cur && cur.kind === "commit" && cur.commit) {
+      await ensureCommitFiles(cur.commit);
+      renderFilesAndLoadDiff(cur);
     }
   } catch (err) {
-    if (seq !== changesLoadSeq) return;
+    if (seq !== hubLoadSeq) return;
     setStatus("changes: " + err.message, true);
   }
 }
 
+export function setHubLens(lens) {
+  activeLens = lens === "logs" ? "logs" : lens === "git" ? "git" : "changes";
+  const cPane = $("hubLensChanges");
+  const lPane = $("hubLensLogs");
+  if (cPane) cPane.hidden = activeLens === "logs";
+  if (lPane) lPane.hidden = activeLens !== "logs";
+  const tC = $("hubTabChanges");
+  const tG = $("hubTabGit");
+  const tL = $("hubTabLogs");
+  if (tC) { tC.classList.toggle("is-active", activeLens === "changes"); tC.setAttribute("aria-selected", String(activeLens === "changes")); }
+  if (tG) { tG.classList.toggle("is-active", activeLens === "git"); tG.setAttribute("aria-selected", String(activeLens === "git")); }
+  if (tL) { tL.classList.toggle("is-active", activeLens === "logs"); tL.setAttribute("aria-selected", String(activeLens === "logs")); }
+
+  if (activeLens === "logs") {
+    if (ctx.openLogsLens) ctx.openLogsLens();
+  } else {
+    if (ctx.closeLogsStream) ctx.closeLogsStream();
+    mobileView = activeLens === "git" ? "rail" : "files";
+    syncMobileView();
+    if (!gitState.commits.length && !mcpChanges.length) {
+      loadChanges();
+    } else {
+      renderAllChanges();
+    }
+  }
+}
+
+export async function openHubModal(lens = "changes") {
+  const modal = $("activityHistoryModal");
+  if (!modal) return;
+  if (lens === "changes" && unreadCount > 0) {
+    lastChangesGroup = "mcp";
+    selectedGroupId = "mcp";
+    selectedFileIdx = 0;
+  }
+  if (!modal.open) modal.showModal();
+  setHubLens(lens);
+  if (lens === "changes" && unreadCount > 0) {
+    setUnreadCount(0);
+  }
+}
+
+export async function openChangesModal() {
+  return openHubModal("changes");
+}
+
+export async function jumpToMcpFileDiff(path) {
+  if (!path) return;
+  lastChangesGroup = "mcp";
+  selectedGroupId = "mcp";
+  mcpOpFilter = "all";
+  mobileView = "diff";
+  const modal = $("activityHistoryModal");
+  if (modal && !modal.open) modal.showModal();
+  await loadChanges();
+  const idx = mcpChanges.findIndex((c) => c.path === path);
+  selectedFileIdx = idx >= 0 ? idx : 0;
+  setHubLens("changes");
+}
+
 export function notifyWorkspaceChangeEvent(ev) {
   if (!ev || !ev.path) return;
-  if (ev.op === "write") {
-    recentFileBadges.set(ev.path, "M");
-  } else if (ev.op === "delete") {
-    recentFileBadges.delete(ev.path);
-  } else if ((ev.op === "rename" || ev.op === "move") && (ev.from || ev.oldPath)) {
+  if (ev.op === "write") recentFileBadges.set(ev.path, "M");
+  else if (ev.op === "delete") recentFileBadges.delete(ev.path);
+  else if ((ev.op === "rename" || ev.op === "move") && (ev.from || ev.oldPath)) {
     recentFileBadges.delete(ev.from || ev.oldPath);
     recentFileBadges.set(ev.path, "M");
-  } else if (ev.op === "copy") {
-    recentFileBadges.set(ev.path, "M");
-  }
+  } else if (ev.op === "copy") recentFileBadges.set(ev.path, "M");
 
-  const modal = $("changesModal");
-  if (modal && modal.open) {
-    clearTimeout(changesRefreshTimer);
-    changesRefreshTimer = setTimeout(() => {
-      changesRefreshTimer = null;
+  const modal = $("activityHistoryModal");
+  if (modal && modal.open && activeLens === "changes") {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      refreshTimer = null;
       loadChanges();
-    }, 250);
+    }, 300);
   } else {
     setUnreadCount(unreadCount + 1);
   }
 }
 
 export function resetChanges() {
-  allChanges = [];
-  changesList = [];
-  selectedId = null;
-  selectedDetail = null;
+  mcpChanges = [];
+  commitFilesCache.clear();
   recentFileBadges.clear();
+  selectedFileIdx = 0;
   unreadCount = loadUnreadCount();
   updateUnreadBadge();
-  const split = $("changesSplit");
-  if (split) split.classList.remove("has-selection");
-  const modal = $("changesModal");
-  if (modal && modal.open) {
-    loadChanges();
-  } else {
-    updateFilterChips();
-    renderTimeline();
-    renderDiffView(null);
-  }
-}
-
-export async function openChangesModal() {
-  const modal = $("changesModal");
-  if (!modal) return;
-  searchQuery = "";
-  const input = $("changesFilterInput");
-  if (input) input.value = "";
-  setChangesSearchOpen(false, false);
-  if (!modal.open) modal.showModal();
-  await loadChanges();
+  const modal = $("activityHistoryModal");
+  if (modal && modal.open) loadChanges();
 }
 
 export function bindChanges() {
   unreadCount = loadUnreadCount();
   updateUnreadBadge();
-  const btnOpen = $("btnChanges");
-  const btnClose = $("btnCloseChanges");
-  const modal = $("changesModal");
-  const btnRefresh = $("btnChangesRefresh");
-  const btnClear = $("btnChangesClear");
-  const btnBack = $("btnChangesBack");
+
+  const modal = $("activityHistoryModal");
+  const btnOpen = $("btnActivityHistory");
+  const btnClose = $("btnCloseHub");
+  const btnRefresh = $("btnHubRefresh");
+  const btnBackRail = $("btnHubBackToRail");
+  const btnBackFiles = $("btnHubBackToFiles");
   const btnCopy = $("btnChangesCopy");
   const btnOpenFile = $("btnChangesOpen");
+  const searchInput = $("hubRailSearch");
 
-  if (btnOpen) btnOpen.addEventListener("click", openChangesModal);
+  if (btnOpen) btnOpen.addEventListener("click", () => openHubModal("changes"));
   if (btnClose && modal) btnClose.addEventListener("click", () => modal.close());
-  if (btnRefresh) btnRefresh.addEventListener("click", loadChanges);
-  if (btnBack) {
-    btnBack.addEventListener("click", () => {
-      const split = $("changesSplit");
-      if (split) split.classList.remove("has-selection");
+  if (modal) {
+    modal.addEventListener("close", () => {
+      if (ctx.closeLogsStream) ctx.closeLogsStream();
     });
   }
-  if (btnClear) {
-    btnClear.addEventListener("click", async () => {
-      const ok = await uiConfirm("Clear all recorded code change history?", { title: "Clear Changes" });
-      if (!ok) return;
-      try {
-        await api("/changes", { method: "DELETE" });
-        allChanges = [];
-        changesList = [];
-        selectedId = null;
-        selectedDetail = null;
-        recentFileBadges.clear();
-        setUnreadCount(0);
-        updateFilterChips();
-        renderTimeline();
-        renderDiffView(null);
-        setStatus("change history cleared");
-      } catch (err) {
-        setStatus("changes: " + err.message, true);
+  if (btnRefresh) {
+    btnRefresh.addEventListener("click", () => {
+      if (activeLens === "logs") {
+        if (ctx.openLogsLens) ctx.openLogsLens();
+      } else {
+        loadChanges();
       }
     });
   }
+  if (btnBackRail) btnBackRail.addEventListener("click", () => { mobileView = "rail"; syncMobileView(); });
+  if (btnBackFiles) btnBackFiles.addEventListener("click", () => { mobileView = "files"; syncMobileView(); });
+
   if (btnCopy) {
     btnCopy.addEventListener("click", async () => {
-      if (!selectedDetail || !selectedDetail.diff) return;
+      if (!currentDiffText) return;
       try {
-        await copyToClipboard(selectedDetail.diff);
+        await copyToClipboard(currentDiffText);
         setStatus("diff copied to clipboard");
       } catch (_) {
         setStatus("failed to copy diff", true);
@@ -527,49 +851,73 @@ export function bindChanges() {
   }
   if (btnOpenFile) {
     btnOpenFile.addEventListener("click", async () => {
-      if (!selectedDetail || !selectedDetail.path) return;
+      if (!currentDiffPath) return;
       if (modal && modal.open) modal.close();
-      if (ctx.openFile) await ctx.openFile(selectedDetail.path);
+      if (ctx.openFile) await ctx.openFile(currentDiffPath);
+    });
+  }
+  if (searchInput) {
+    searchInput.addEventListener("input", (ev) => {
+      railQuery = ev.target.value;
+      renderRail();
     });
   }
 
-  const btnSearchToggle = $("btnChangesSearchToggle");
-  const filterInput = $("changesFilterInput");
-  if (btnSearchToggle) {
-    btnSearchToggle.addEventListener("click", () => {
-      if (searchOpen && !searchQuery.trim()) setChangesSearchOpen(false, false);
-      else setChangesSearchOpen(true, true);
+  document.querySelectorAll("[data-hub-lens]").forEach((btn) => {
+    btn.addEventListener("click", () => setHubLens(btn.dataset.hubLens));
+  });
+  document.querySelectorAll("[data-change-source]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const src = btn.dataset.changeSource || "working";
+      lastChangesGroup = src;
+      selectGroup(src, false);
     });
-  }
-  if (filterInput) {
-    filterInput.addEventListener("input", (ev) => {
-      searchQuery = ev.target.value;
-      applyChangesFilter();
+  });
+  document.querySelectorAll("[data-diff-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      diffMode = btn.dataset.diffMode || "unified";
+      document.querySelectorAll("[data-diff-mode]").forEach((b) => b.classList.toggle("is-active", b === btn));
+      const grp = getSelectedGroup();
+      const files = getFilesForGroup(grp);
+      loadSelectedFileDiff(grp, files[selectedFileIdx]);
     });
-    filterInput.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape") {
-        if (searchQuery) {
-          searchQuery = "";
-          ev.target.value = "";
-          applyChangesFilter();
-        }
-        setChangesSearchOpen(false, false);
-      }
-    });
-    filterInput.addEventListener("blur", () => {
-      if (!searchQuery.trim()) setChangesSearchOpen(false, false);
-    });
-  }
-
+  });
   document.querySelectorAll(".changes-chip").forEach((chip) => {
     chip.addEventListener("click", () => {
-      document.querySelectorAll(".changes-chip").forEach((c) => {
-        const active = c === chip;
-        c.classList.toggle("is-active", active);
-        c.setAttribute("aria-selected", active ? "true" : "false");
-      });
-      activeFilter = chip.dataset.changeFilter || "all";
-      applyChangesFilter();
+      mcpOpFilter = chip.dataset.changeFilter || "all";
+      selectedFileIdx = 0;
+      document.querySelectorAll(".changes-chip").forEach((c) => c.classList.toggle("is-active", c === chip));
+      renderFilesAndLoadDiff(getSelectedGroup());
     });
+  });
+
+  // Keyboard shortcuts when the unified modal is open
+  document.addEventListener("keydown", (ev) => {
+    if (!modal || !modal.open) return;
+    const tag = (ev.target && ev.target.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    if (ev.key === "1") setHubLens("changes");
+    else if (ev.key === "2") setHubLens("git");
+    else if (ev.key === "3") setHubLens("logs");
+    else if (ev.key === "/") {
+      ev.preventDefault();
+      const target = activeLens === "logs" ? $("logsSearch") : $("hubRailSearch");
+      if (target) target.focus();
+    } else if (ev.key === "u" && activeLens !== "logs") {
+      diffMode = diffMode === "unified" ? "split" : "unified";
+      document.querySelectorAll("[data-diff-mode]").forEach((b) => b.classList.toggle("is-active", b.dataset.diffMode === diffMode));
+      const grp = getSelectedGroup();
+      loadSelectedFileDiff(grp, getFilesForGroup(grp)[selectedFileIdx]);
+    } else if (ev.key === "c" && activeLens !== "logs" && currentDiffText) {
+      if (btnCopy) btnCopy.click();
+    } else if (ev.key === "p" && activeLens === "logs") {
+      const btnPause = $("btnLogsPause");
+      if (btnPause) btnPause.click();
+    } else if ((ev.key === "j" || ev.key === "k") && activeLens === "git") {
+      const commits = gitState.commits.map((c) => "commit:" + c.hash);
+      const idx = commits.indexOf(selectedGroupId);
+      const next = ev.key === "j" ? Math.min(commits.length - 1, idx + 1) : Math.max(0, idx - 1);
+      if (next !== idx && commits[next]) selectGroup(commits[next], false);
+    }
   });
 }

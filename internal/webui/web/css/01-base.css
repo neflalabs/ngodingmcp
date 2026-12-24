@@ -332,3 +332,4 @@ input:focus, textarea:focus { border-color: var(--focus-border); }
   white-space: nowrap;
 }
 .editor-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.hidden { display: none !important; }

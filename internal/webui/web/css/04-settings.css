@@ -429,6 +429,11 @@ progress.stats-bar::-moz-progress-bar {
   font-weight: 600;
   white-space: nowrap;
 }
+.yolo-badge.hidden,
+.yolo-box.hidden,
+.yolo-error.hidden {
+  display: none;
+}
 .yolo-badge-stop {
   padding: 2px 8px;
   border-radius: 999px;

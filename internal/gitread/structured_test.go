@@ -1,0 +1,117 @@
+package gitread
+
+import (
+	"context"
+	"strings"
+	"testing"
+)
+
+func TestStatusSummaryWorkingAndStaged(t *testing.T) {
+	g, root := newGit(t)
+	gitOut(t, root, "init", "-q", "-b", "main")
+	write(t, root, "a.txt", "one\n")
+	write(t, root, "b.txt", "two\n")
+	write(t, root, ".env", "SECRET=1\n")
+	commitAll(t, root, "init")
+
+	// Stage a change to a.txt, modify b.txt without staging, add untracked c.txt,
+	// and modify .env (must stay excluded).
+	write(t, root, "a.txt", "one staged\n")
+	gitOut(t, root, "add", "a.txt")
+	write(t, root, "b.txt", "two working\n")
+	write(t, root, "c.txt", "new untracked\n")
+	write(t, root, ".env", "SECRET=changed\n")
+
+	sum, err := g.StatusSummary(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sum.IsRepo || sum.Branch != "main" {
+		t.Fatalf("unexpected header: %+v", sum)
+	}
+	if len(sum.Staged) != 1 || sum.Staged[0].Path != "a.txt" || sum.Staged[0].Flag != "M" {
+		t.Fatalf("unexpected staged: %+v", sum.Staged)
+	}
+	if len(sum.Working) != 2 {
+		t.Fatalf("unexpected working: %+v", sum.Working)
+	}
+	for _, e := range append(sum.Working, sum.Staged...) {
+		if strings.Contains(e.Path, ".env") {
+			t.Fatalf("sensitive file leaked in StatusSummary: %+v", e)
+		}
+	}
+}
+
+func TestLogEntriesSpecialCharactersAndPathFilter(t *testing.T) {
+	g, root := newGit(t)
+	gitOut(t, root, "init", "-q")
+	write(t, root, "a.txt", "1\n")
+	commitAll(t, root, `feat: pipe | quote "x" & colon: ok`)
+	write(t, root, "b.txt", "2\n")
+	commitAll(t, root, "chore: touch b")
+
+	entries, truncated, err := g.LogEntries(context.Background(), LogOptions{Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if truncated {
+		t.Fatal("unexpected truncation")
+	}
+	if len(entries) != 2 {
+		t.Fatalf("got %d entries, want 2", len(entries))
+	}
+	if entries[1].Subject != `feat: pipe | quote "x" & colon: ok` {
+		t.Fatalf("subject corrupted: %q", entries[1].Subject)
+	}
+	if entries[0].Hash == "" || entries[0].ShortHash == "" || entries[0].ISO == "" {
+		t.Fatalf("missing commit metadata: %+v", entries[0])
+	}
+
+	onlyA, _, err := g.LogEntries(context.Background(), LogOptions{Path: "a.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(onlyA) != 1 || onlyA[0].Subject != `feat: pipe | quote "x" & colon: ok` {
+		t.Fatalf("unexpected path-filtered log: %+v", onlyA)
+	}
+}
+
+func TestShowSummaryAndPerFileDiff(t *testing.T) {
+	g, root := newGit(t)
+	gitOut(t, root, "init", "-q")
+	write(t, root, "a.txt", "hello\n")
+	write(t, root, ".env", "TOKEN=secret\n")
+	commitAll(t, root, "init")
+
+	write(t, root, "a.txt", "hello\nworld\n")
+	write(t, root, ".env", "TOKEN=changed\n")
+	commitAll(t, root, "update files")
+
+	summary, err := g.Show(context.Background(), "HEAD", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Commit.Subject != "update files" {
+		t.Fatalf("unexpected commit: %+v", summary.Commit)
+	}
+	if len(summary.Files) != 1 || summary.Files[0].Path != "a.txt" {
+		t.Fatalf("expected only a.txt (excluding .env), got: %+v", summary.Files)
+	}
+	if summary.Files[0].Added != 1 || summary.Files[0].Removed != 0 {
+		t.Fatalf("unexpected numstat: %+v", summary.Files[0])
+	}
+
+	fileShow, err := g.Show(context.Background(), "HEAD", "a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(fileShow.Diff, "+world") {
+		t.Fatalf("expected +world in diff:\n%s", fileShow.Diff)
+	}
+
+	for _, badRef := range []string{"--all", "HEAD..HEAD~1", "-x"} {
+		if _, err := g.Show(context.Background(), badRef, ""); err == nil {
+			t.Fatalf("Show accepted invalid ref %q", badRef)
+		}
+	}
+}

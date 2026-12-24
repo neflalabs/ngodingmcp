@@ -75,8 +75,8 @@ import {
   refreshActiveSessions,
   bindWorkspaceListeners,
 } from "./workspaces.js";
-import { bindLogsListeners, closeLogsStream } from "./logs.js";
-import { bindChanges, notifyWorkspaceChangeEvent, resetChanges } from "./changes.js";
+import { bindLogsListeners, closeLogsStream, openLogsLens } from "./logs.js";
+import { bindChanges, notifyWorkspaceChangeEvent, resetChanges, openHubModal, jumpToMcpFileDiff } from "./changes.js";
 import { bindUIDialog, uiAlert, uiConfirm, uiPrompt } from "./dialog.js";
 
 // Wire cross-module callbacks once before any listener or init code runs.
@@ -113,6 +113,10 @@ Object.assign(ctx, {
   loadWorkspaces,
   connectWorkspaceEvents,
   resetChanges,
+  openHubModal,
+  jumpToMcpFileDiff,
+  openLogsLens,
+  closeLogsStream,
   getOpenTabs: () => openTabs,
 });
 

@@ -11,9 +11,9 @@ UI tertanam langsung di binary Go (tanpa build frontend terpisah):
 - File tree, editor dengan syntax highlight, serta global search & replace.
 - **Preview Markdown & Mermaid:** file Markdown (`.md`, `.markdown`, `.mdown`, `.mkd`) dibuka dalam mode **Preview** lengkap dengan render diagram Mermaid; tombol **Edit / Preview** ada di toolbar editor. Klik hasil search dengan nomor baris tetap membuka mode Edit.
 - Buat, rename, copy, move, dan hapus file; simpan dengan `Ctrl+S`.
-- **Modal Changes & Stats:** riwayat unified diff dengan badge unread persisten per workspace sampai diff dibuka, plus statistik workspace.
+- **Modal Activity & History:** hub terpadu yang menggabungkan **Changes & Git** (log diff sesi MCP + riwayat Git read-only untuk working tree, staged changes, dan commit history dengan mode diff Unified/Split serta drill-down mobile 3 langkah) dan **Activity & Logs** (stream SSE live dengan metrik, filter, redaksi rahasia, dan tautan **`View Diff →`** dari log mutasi file MCP). Shortcut keyboard: `1`/`2`, `j`/`k`, `/`, `u`, `c`, `p`. Plus modal **Stats** workspace.
 - Dark/light theme, ikon SVG outline seragam, sidebar collapsible (`Ctrl+B`), responsif penuh (breakpoint ≤720px dan ≤480px), dialog modal kustom (tanpa `alert`/`confirm`/`prompt`), dan versi build di status bar.
-- Log aktivitas & koneksi real-time, serta viewer log proses dengan tombol stop/restart (lihat [run-and-processes.id.md](run-and-processes.id.md)).
+- Viewer log proses dengan tombol stop/restart (lihat [run-and-processes.id.md](run-and-processes.id.md)).
 - Badge countdown mode YOLO sementara di topbar dengan tombol **Stop**.
 - **⚙ Settings (4 tab):** **General & Auth**, **Commands & Tier**, **Tools & Security**, **Network & OAuth**: mengatur `addr`, `token` (dimask; tombol mata memanggil `POST /api/settings/reveal-token` dengan `Cache-Control: no-store`), `clientTokens` (isolasi sesi saja; tanpa scope per token), `run.enabled`, `run.tier`, `run.customAllow`, `run.customDeny`, `allowSensitive` (langsung berlaku), `allowDownload`, `disableTools`, `publicUrl`, `trustedProxies`, dan `oauth`.
 - Aset statis di-bundle server-side dan di-cache dengan ETag/gzip (`/static/style.css`, `/static/hljs.bundle.js`).
@@ -54,6 +54,10 @@ Semua endpoint `/api/*` wajib autentikasi (`401` tanpa kredensial; `clientTokens
 | `POST /api/restart` | Jadwalkan restart service systemd |
 | `GET /api/logs`, `GET /api/logs/stream` | Riwayat dan stream SSE log aktivitas & koneksi |
 | `GET /api/changes` | Riwayat diff |
+| `GET /api/git/status` | Ringkasan status Git read-only (branch aktif, file working & staged) |
+| `GET /api/git/log?limit=50&path=` | Riwayat commit Git read-only (`limit` 1–200, filter path opsional) |
+| `GET /api/git/show/{ref}?path=` | Metadata & daftar file commit Git read-only, atau diff per file |
+| `GET /api/git/diff?staged=true\|false&path=` | Diff Git read-only untuk working tree atau staged |
 | `GET /api/workspaces`, `POST /api/workspaces` | Daftar / tambah workspace |
 | `PUT /api/workspaces/{name}`, `DELETE /api/workspaces/{name}` | Ubah / hapus entri workspace |
 | `POST /api/workspaces/{name}/activate` | Pindah workspace aktif (opsional `{"stopProcesses": true}`) |

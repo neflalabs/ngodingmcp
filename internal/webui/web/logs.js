@@ -1,7 +1,7 @@
 // logs.js — Activity & Connection Logs modal backed by GET /api/logs and
 // SSE stream GET /api/logs/stream.
 
-import { $, api } from "./core.js";
+import { $, api, ctx } from "./core.js";
 
 const MAX_ENTRIES = 300;
 
@@ -59,6 +59,7 @@ function matchesFilter(entry) {
   const lvl = normalizeLevel(entry.level);
   if (logState.filter === "mcp" && cat !== "mcp") return false;
   if (logState.filter === "oauth" && cat !== "oauth") return false;
+  if (logState.filter === "http" && cat !== "http") return false;
   if (logState.filter === "errors" && lvl !== "warn" && lvl !== "error") return false;
 
   const q = logState.query;
@@ -120,6 +121,28 @@ function createBadge(text, className) {
   span.textContent = text;
   return span;
 }
+
+function updateLogsStats() {
+  const evEl = $("logsStatEvents");
+  const mcpEl = $("logsStatMcp");
+  const warnEl = $("logsStatWarn");
+  const errEl = $("logsStatErr");
+  const errCount = logState.entries.filter((e) => normalizeLevel(e.level) === "error").length;
+  if (evEl) evEl.textContent = String(logState.entries.length);
+  if (mcpEl) mcpEl.textContent = String(logState.entries.filter((e) => (e.category || "").toLowerCase() === "mcp").length);
+  if (warnEl) warnEl.textContent = String(logState.entries.filter((e) => normalizeLevel(e.level) === "warn").length);
+  if (errEl) errEl.textContent = String(errCount);
+  const pill = $("hubLogsBadge");
+  if (pill) {
+    pill.classList.toggle("hidden", errCount <= 0);
+    pill.textContent = errCount > 99 ? "99+" : String(errCount);
+  }
+}
+
+const MUTATION_TOOLS = new Set([
+  "write_file", "edit_file", "replace_lines", "replace_text",
+  "insert_text", "delete_lines", "apply_patch", "delete_path",
+]);
 
 function buildRow(entry) {
   const lvl = normalizeLevel(entry.level);
@@ -195,6 +218,17 @@ function buildRow(entry) {
       detail.textContent = String(attrs);
     }
     row.append(detail);
+    if (cat === "mcp" && attrs.path && (!attrs.tool || MUTATION_TOOLS.has(String(attrs.tool)))) {
+      const jump = document.createElement("button");
+      jump.type = "button";
+      jump.className = "log-jump-btn";
+      jump.textContent = `View Diff → ${attrs.path}`;
+      jump.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (ctx.jumpToMcpFileDiff) ctx.jumpToMcpFileDiff(String(attrs.path));
+      });
+      row.append(jump);
+    }
     main.addEventListener("click", () => {
       row.classList.toggle("is-expanded");
     });
@@ -204,6 +238,7 @@ function buildRow(entry) {
 }
 
 function renderLogs() {
+  updateLogsStats();
   const list = $("logsList");
   if (!list) return;
   const follow = $("logsFollow") ? $("logsFollow").checked : true;
@@ -267,6 +302,7 @@ function connectLogsStream() {
     }
     if (!data || data.op === "hello") return;
     const added = addEntry(data);
+    if (added) updateLogsStats();
     if (added && !logState.paused) {
       appendRowIfVisible(data);
     }
@@ -279,13 +315,12 @@ function connectLogsStream() {
 
 let logsOpenSeq = 0;
 
-async function openLogsModal() {
+export async function openLogsLens() {
   const seq = ++logsOpenSeq;
-  const modal = $("logsModal");
-  if (!modal) return;
-  modal.showModal();
+  const modal = $("activityHistoryModal");
+  if (!modal || !modal.open) return;
 
-  // Reset dot when user opens the logs modal.
+  // Reset dot when user opens the logs lens.
   logState.statusLevel = "ok";
   updateStatusDot();
 
@@ -312,16 +347,9 @@ async function openLogsModal() {
 }
 
 export function bindLogsListeners() {
-  const btnOpen = $("btnLogs");
-  const btnClose = $("btnCloseLogs");
-  const modal = $("logsModal");
   const search = $("logsSearch");
   const btnPause = $("btnLogsPause");
   const btnClear = $("btnLogsClear");
-
-  if (btnOpen) btnOpen.addEventListener("click", openLogsModal);
-  if (btnClose && modal) btnClose.addEventListener("click", () => modal.close());
-  if (modal) modal.addEventListener("close", closeLogsStream);
 
   document.querySelectorAll("[data-log-filter]").forEach((chip) => {
     chip.addEventListener("click", () => {
@@ -350,8 +378,12 @@ export function bindLogsListeners() {
   if (btnPause) {
     btnPause.addEventListener("click", () => {
       logState.paused = !logState.paused;
-      btnPause.textContent = logState.paused ? "resume" : "pause";
+      btnPause.textContent = logState.paused ? "Resume" : "Pause";
       btnPause.classList.toggle("is-active", logState.paused);
+      const dot = $("hubLiveDot");
+      const lbl = $("hubLiveLabel");
+      if (dot) dot.classList.toggle("is-paused", logState.paused);
+      if (lbl) lbl.textContent = logState.paused ? "Paused" : "Live";
       if (!logState.paused) renderLogs();
     });
   }
