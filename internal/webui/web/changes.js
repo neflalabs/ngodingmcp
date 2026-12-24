@@ -1188,9 +1188,9 @@ export function bindChanges() {
     const tag = (ev.target && ev.target.tagName ? ev.target.tagName : "").toUpperCase();
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (ev.target && ev.target.isContentEditable)) return;
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-    if (ev.key === "1") setHubLens("changes");
-    else if (ev.key === "2") setHubLens("git");
-    else if (ev.key === "3") setHubLens("logs");
+    if (ev.key === "1") { setHubLens("changes"); const t = $("hubTabChanges"); if (t) t.focus({ preventScroll: true }); }
+    else if (ev.key === "2") { setHubLens("git"); const t = $("hubTabGit"); if (t) t.focus({ preventScroll: true }); }
+    else if (ev.key === "3") { setHubLens("logs"); const t = $("hubTabLogs"); if (t) t.focus({ preventScroll: true }); }
     else if (ev.key === "/") {
       ev.preventDefault();
       const target = activeLens === "logs" ? $("logsSearch") : $("hubRailSearch");

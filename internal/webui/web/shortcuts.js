@@ -161,10 +161,11 @@ function isDialogOpen(id) {
   return Boolean(el && el.open);
 }
 
-function openModalButton(btnId) {
+function openModalButton(btnId, { focus = false } = {}) {
   const btn = $(btnId);
   if (btn && !btn.disabled && !btn.classList.contains("hidden")) {
     btn.click();
+    if (focus) btn.focus({ preventScroll: true });
     return true;
   }
   return false;
@@ -177,17 +178,28 @@ function ensureSidebarOpen() {
   }
 }
 
+let chordStatusActive = false;
+
 function clearChord() {
   chordPending = false;
   if (chordTimer) {
     clearTimeout(chordTimer);
     chordTimer = null;
   }
+  if (chordStatusActive) {
+    chordStatusActive = false;
+    const statusEl = $("status");
+    if (statusEl && statusEl.textContent === "shortcut: g …") {
+      setStatus("ready");
+    }
+  }
 }
 
 function armChord() {
   clearChord();
   chordPending = true;
+  chordStatusActive = true;
+  setStatus("shortcut: g …");
   chordTimer = setTimeout(clearChord, CHORD_TIMEOUT_MS);
 }
 
@@ -389,7 +401,16 @@ function handleWorkspacesModalKey(ev) {
     const tabMap = { "1": "wsTabList", "2": "wsTabForm", "3": "wsTabRoots", "4": "wsTabStats" };
     if (tabMap[ev.key]) {
       ev.preventDefault();
-      return openModalButton(tabMap[ev.key]);
+      return openModalButton(tabMap[ev.key], { focus: true });
+    }
+    if ((ev.key === "ArrowRight" || ev.key === "ArrowLeft") && ev.target && ev.target.classList && ev.target.classList.contains("ws-tab")) {
+      const ids = ["wsTabList", "wsTabForm", "wsTabRoots", "wsTabStats"];
+      const idx = ids.indexOf(ev.target.id);
+      if (idx !== -1) {
+        ev.preventDefault();
+        const nextIdx = (idx + (ev.key === "ArrowRight" ? 1 : -1) + ids.length) % ids.length;
+        return openModalButton(ids[nextIdx], { focus: true });
+      }
     }
     if (ev.key === "/") {
       ev.preventDefault();
@@ -434,6 +455,7 @@ function handleSettingsModalKey(ev) {
       if (tabs[idx]) {
         ev.preventDefault();
         tabs[idx].click();
+        tabs[idx].focus({ preventScroll: true });
         return true;
       }
     }
@@ -720,7 +742,6 @@ export function bindShortcuts({ openTabs = [], openFile, closeTab } = {}) {
 
     if (ev.key === "g") {
       armChord();
-      setStatus("shortcut: g …");
       return;
     }
     if (ev.key === "/") {
