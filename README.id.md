@@ -1,5 +1,7 @@
 <div align="center">
 
+![Maskot NgodingMCP](docs/assets/ngodingmcp-mascot.svg)
+
 # NgodingMCP
 
 **MCP server berbasis Go dengan guardrail eksekusi 2-layer dan Web UI yang bersih.**

@@ -113,6 +113,14 @@ export function syncMarkdownView() {
 
   if (showPreview) {
     previewEl.innerHTML = renderMarkdown(editor.value);
+    const ws = getActiveWorkspace();
+    previewEl.querySelectorAll("img[src]").forEach((img) => {
+      const rawSrc = img.getAttribute("src") || "";
+      if (!rawSrc || /^(?:https?:|data:|\/)/i.test(rawSrc)) return;
+      const target = resolveRelativePath(state.currentPath, rawSrc);
+      if (!target) return;
+      img.src = "/api/raw?path=" + encodeURIComponent(target) + (ws ? "&ws=" + encodeURIComponent(ws) : "");
+    });
     previewEl.classList.remove("hidden");
     if (stack) stack.classList.add("hidden");
     editor.classList.add("hidden");

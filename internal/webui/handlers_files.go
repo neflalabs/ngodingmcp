@@ -114,6 +114,9 @@ func (u *UI) handleGetRawFile(w http.ResponseWriter, r *http.Request) {
 	switch strings.ToLower(filepath.Ext(rel)) {
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".avif", ".ico":
 		// Safe raster images may render inline for the Web UI preview.
+	case ".svg":
+		// Sandboxed SVGs are safe to render inline inside <img> (no scripts/fetches allowed).
+		w.Header().Set("Content-Type", "image/svg+xml")
 	default:
 		disp := mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(rel)})
 		if disp == "" {

@@ -1,5 +1,7 @@
 <div align="center">
 
+![NgodingMCP Mascot](docs/assets/ngodingmcp-mascot.svg)
+
 # NgodingMCP
 
 **A Go-based MCP server with 2-layer command guardrails and a clean Web UI.**

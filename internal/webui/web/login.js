@@ -55,6 +55,16 @@
   // sempat terlihat sebelum navigasi.
   const form = document.getElementById("loginForm");
   const submit = document.getElementById("btnSignIn");
+  const flashbangEl = document.getElementById("loginFlashbang");
+  const LOGIN_FLASHBANG_KEY = "ngodingmcp-login-flashbang";
+  const FLASHBANG_DURATION_MS = 1850;
+  function isLoginFlashbangEnabled() {
+    try {
+      return localStorage.getItem(LOGIN_FLASHBANG_KEY) !== "0";
+    } catch (_) {
+      return true;
+    }
+  }
   let triggerBurst = () => {};
   let playSuccessFlow = (cb) => cb();
   let setLoginVisualState = () => {};
@@ -634,15 +644,25 @@
     };
 
     playSuccessFlow = (cb) => {
-      if (reducedMotion || document.hidden) {
+      if (reducedMotion || document.hidden || !isLoginFlashbangEnabled()) {
         cb();
         return;
       }
       visualState = "success";
       successProgress = 0;
-      successDoneCb = cb;
-      burst = 0.6;
+      successDoneCb = null;
+      burst = 1;
       startLoop();
+
+      if (flashbangEl) {
+        document.body.classList.add("is-logging-in");
+        flashbangEl.classList.remove("is-active");
+        void flashbangEl.offsetWidth;
+        flashbangEl.classList.add("is-active");
+        setTimeout(cb, FLASHBANG_DURATION_MS);
+        return;
+      }
+      successDoneCb = cb;
     };
 
     window.addEventListener("resize", resize);

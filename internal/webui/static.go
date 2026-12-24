@@ -300,7 +300,7 @@ func (u *UI) serveFile(w http.ResponseWriter, name string) {
 	}
 	v := getStaticMeta().version
 	page := string(data)
-	for _, asset := range []string{"/static/style.css", "/static/favicon.svg", "/static/icons.js", "/static/theme.js", "/static/hljs.bundle.js", "/static/app.js", "/static/login.js"} {
+	for _, asset := range []string{"/static/style.css", "/static/favicon.svg", "/static/ngodingmcp-mascot.svg", "/static/icons.js", "/static/theme.js", "/static/hljs.bundle.js", "/static/app.js", "/static/login.js"} {
 		page = strings.ReplaceAll(page, `"`+asset+`"`, `"`+asset+`?v=`+v+`"`)
 	}
 	if name == "login.html" {

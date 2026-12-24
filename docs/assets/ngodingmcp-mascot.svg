@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title desc">
+  <title id="title">NgodingMCP Branding Icon</title>
+  <desc id="desc">A cute chubby Go Gopher mascot with sparkling eyes holding the NgodingMCP >_&lt; icon.</desc>
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="44%" r="52%">
+      <stop offset="0%" stop-color="#5eead4" stop-opacity="0.22"/>
+      <stop offset="65%" stop-color="#00add8" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#0f1115" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gopherBody" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#5be0f4"/>
+      <stop offset="52%" stop-color="#2ec0e0"/>
+      <stop offset="100%" stop-color="#1ca0c0"/>
+    </linearGradient>
+    <linearGradient id="bellyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f7fdff" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#dcf2f9" stop-opacity="0.88"/>
+    </linearGradient>
+    <linearGradient id="iconFrame" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1b222b"/>
+      <stop offset="100%" stop-color="#0f1115"/>
+    </linearGradient>
+    <filter id="iconShadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#04070a" flood-opacity="0.45"/>
+    </filter>
+    <filter id="softGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="2.2" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Subtle ambient glow (transparent outside) -->
+  <circle cx="128" cy="128" r="112" fill="url(#bgGlow)"/>
+
+  <!-- Ground shadow -->
+  <ellipse cx="128" cy="231" rx="74" ry="11" fill="#04070a" opacity="0.26"/>
+
+  <!-- Tiny teal sparkles beside the mascot -->
+  <g fill="#5eead4" opacity="0.9">
+    <path d="M214 68 l2.8 6.8 6.8 2.8 -6.8 2.8 -2.8 6.8 -2.8 -6.8 -6.8 -2.8 6.8 -2.8 z"/>
+    <path d="M40 94 l1.9 4.6 4.6 1.9 -4.6 1.9 -1.9 4.6 -1.9 -4.6 -4.6 -1.9 4.6 -1.9 z" opacity="0.72"/>
+  </g>
+
+  <!-- Ears (rounder, slightly tilted behind head) -->
+  <g stroke="#133a46" stroke-width="5" stroke-linejoin="round">
+    <circle cx="66" cy="59" r="22.5" fill="#2ec0e0"/>
+    <circle cx="66" cy="59" r="11.5" fill="#184e5c" stroke="none"/>
+    <circle cx="63" cy="56" r="3.5" fill="#7be8f7" opacity="0.35" stroke="none"/>
+
+    <circle cx="190" cy="59" r="22.5" fill="#2ec0e0"/>
+    <circle cx="190" cy="59" r="11.5" fill="#184e5c" stroke="none"/>
+    <circle cx="193" cy="56" r="3.5" fill="#7be8f7" opacity="0.35" stroke="none"/>
+  </g>
+
+  <!-- Chubby feet with tiny toe lines -->
+  <g fill="#f5e2d3" stroke="#133a46" stroke-width="4.8" stroke-linejoin="round">
+    <ellipse cx="87" cy="221" rx="22" ry="11.5" transform="rotate(-7 87 221)"/>
+    <path d="M77 219 v5 M84 218 v6" fill="none" stroke="#133a46" stroke-width="2.4" stroke-linecap="round"/>
+    <ellipse cx="169" cy="221" rx="22" ry="11.5" transform="rotate(7 169 221)"/>
+    <path d="M172 218 v6 M179 219 v5" fill="none" stroke="#133a46" stroke-width="2.4" stroke-linecap="round"/>
+  </g>
+
+  <!-- Main Gopher body (softer, chubbier cheeks & plush silhouette) -->
+  <path d="M52 118
+           C50 56, 82 34, 128 34
+           C174 34, 206 56, 204 118
+           C206 142, 211 164, 208 184
+           C205 212, 178 224, 128 224
+           C78 224, 51 212, 48 184
+           C45 164, 50 142, 52 118 Z"
+        fill="url(#gopherBody)" stroke="#133a46" stroke-width="5.2" stroke-linejoin="round"/>
+
+  <!-- Cute soft head tuft -->
+  <path d="M116 38 C120 26, 130 24, 132 35 C135 28, 144 30, 141 39"
+        fill="#5be0f4" stroke="#133a46" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Soft head gloss highlight -->
+  <ellipse cx="128" cy="57" rx="44" ry="13" fill="#ffffff" opacity="0.22"/>
+
+  <!-- Fluffy belly patch -->
+  <ellipse cx="128" cy="181" rx="52" ry="37" fill="url(#bellyGrad)" opacity="0.52"/>
+
+  <!-- Rosy blush cheeks -->
+  <g>
+    <ellipse cx="72" cy="112" rx="13.5" ry="7.8" fill="#f9a8d4" opacity="0.62"/>
+    <ellipse cx="184" cy="112" rx="13.5" ry="7.8" fill="#f9a8d4" opacity="0.62"/>
+    <path d="M67 110 l-2.5 4.5 M73 110 l-2.5 4.5" stroke="#ec4899" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+    <path d="M181 110 l-2.5 4.5 M187 110 l-2.5 4.5" stroke="#ec4899" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+  </g>
+
+  <!-- Big sparkling eyes (classic Go Gopher charm, extra cute!) -->
+  <g>
+    <!-- Left eye -->
+    <circle cx="96" cy="83" r="22.5" fill="#ffffff" stroke="#133a46" stroke-width="4.5"/>
+    <circle cx="101.5" cy="83.5" r="11" fill="#0f1115"/>
+    <circle cx="106" cy="78.5" r="4.2" fill="#ffffff"/>
+    <circle cx="96.5" cy="88.5" r="1.9" fill="#ffffff" opacity="0.9"/>
+
+    <!-- Right eye -->
+    <circle cx="159" cy="81" r="23.5" fill="#ffffff" stroke="#133a46" stroke-width="4.5"/>
+    <circle cx="154" cy="82" r="11.5" fill="#0f1115"/>
+    <circle cx="158.5" cy="77" r="4.4" fill="#ffffff"/>
+    <circle cx="149" cy="87" r="2" fill="#ffffff" opacity="0.9"/>
+  </g>
+
+  <!-- Plump snout, happy smile & iconic buck teeth -->
+  <g>
+    <!-- Cute rounded buck teeth -->
+    <rect x="114" y="116" width="13" height="20.5" rx="5.5" fill="#ffffff" stroke="#133a46" stroke-width="3.6"/>
+    <rect x="129" y="116" width="13" height="20.5" rx="5.5" fill="#ffffff" stroke="#133a46" stroke-width="3.6"/>
+    <!-- Subtle tooth shine -->
+    <rect x="117" y="122" width="3" height="8" rx="1.5" fill="#e0f2fe" opacity="0.9"/>
+    <rect x="132" y="122" width="3" height="8" rx="1.5" fill="#e0f2fe" opacity="0.9"/>
+
+    <!-- Chubby snout / cheeks -->
+    <path d="M95 109 C95 96, 161 96, 161 109 C161 121, 148 125, 128 123 C108 125, 95 121, 95 109 Z"
+          fill="#f7e8da" stroke="#133a46" stroke-width="4.2" stroke-linejoin="round"/>
+    <!-- Tiny cute nose -->
+    <ellipse cx="128" cy="103" rx="11" ry="7.2" fill="#18222a"/>
+    <ellipse cx="124.5" cy="100.5" rx="4" ry="2.1" fill="#ffffff" opacity="0.45"/>
+  </g>
+
+  <!-- NgodingMCP Icon held lower by the Gopher (>_< motif) -->
+  <g transform="translate(128 184) rotate(-4)" filter="url(#iconShadow)">
+    <rect x="-39" y="-39" width="78" height="78" rx="18" fill="url(#iconFrame)" stroke="#5eead4" stroke-width="2.5" stroke-opacity="0.78"/>
+    <rect x="-33" y="-33" width="66" height="66" rx="13" fill="none" stroke="#ffffff" stroke-width="1" stroke-opacity="0.06"/>
+    <g transform="translate(-39 -39) scale(1.21875)" filter="url(#softGlow)">
+      <path d="M10 22l10 10-10 10" fill="none" stroke="#5eead4" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M25 43h14" fill="none" stroke="#5eead4" stroke-width="5.5" stroke-linecap="round"/>
+      <path d="M54 22l-10 10 10 10" fill="none" stroke="#5eead4" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+
+  <!-- Cute chubby arms & paws hugging the sides of the icon -->
+  <g fill="#f5e2d3" stroke="#133a46" stroke-width="4.6" stroke-linejoin="round">
+    <!-- Left arm & paw -->
+    <path d="M49 161 C44 176, 58 190, 86 188 C95 187, 99 180, 97 173 C95 166, 86 164, 78 166" fill="url(#gopherBody)"/>
+    <ellipse cx="90" cy="179" rx="13.5" ry="11" transform="rotate(-12 90 179)"/>
+    <path d="M86 174 v9 M92 173 v10" fill="none" stroke="#133a46" stroke-width="2.5" stroke-linecap="round"/>
+
+    <!-- Right arm & paw -->
+    <path d="M207 159 C212 174, 198 188, 170 184 C161 183, 157 176, 159 169 C161 162, 170 160, 178 162" fill="url(#gopherBody)"/>
+    <ellipse cx="166" cy="175" rx="13.5" ry="11" transform="rotate(10 166 175)"/>
+    <path d="M164 169 v10 M170 170 v9" fill="none" stroke="#133a46" stroke-width="2.5" stroke-linecap="round"/>
+  </g>
+</svg>

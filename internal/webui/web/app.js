@@ -598,6 +598,13 @@ async function openSettingsModal() {
     if ($("settingsNewClientToken")) $("settingsNewClientToken").value = "";
     setTokenInputVisible("settingsNewClientToken", "btnToggleNewClientToken", false);
     $("settingsRun").checked = !!s.runEnabled;
+    if ($("settingsLoginFlashbang")) {
+      try {
+        $("settingsLoginFlashbang").checked = localStorage.getItem("ngodingmcp-login-flashbang") !== "0";
+      } catch (_) {
+        $("settingsLoginFlashbang").checked = true;
+      }
+    }
     $("settingsSensitive").checked = !!s.allowSensitive;
     if ($("settingsLockScripts")) $("settingsLockScripts").checked = !!s.lockScripts;
     $("settingsDownload").checked = !!s.allowDownload;
@@ -647,6 +654,13 @@ async function saveSettings() {
   const oauth = $("settingsOAuth").checked;
   const addr = $("settingsAddr").value.trim();
   const token = $("settingsToken").value.trim();
+  if ($("settingsLoginFlashbang")) {
+    try {
+      localStorage.setItem("ngodingmcp-login-flashbang", $("settingsLoginFlashbang").checked ? "1" : "0");
+    } catch (_) {
+      // Ignore storage errors (e.g. private browsing restrictions).
+    }
+  }
   const runEnabled = $("settingsRun").checked;
   const allowSensitive = $("settingsSensitive").checked;
   const lockScripts = $("settingsLockScripts") ? $("settingsLockScripts").checked : false;
