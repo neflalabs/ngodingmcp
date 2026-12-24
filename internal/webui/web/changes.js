@@ -199,6 +199,10 @@ function updateSourceTabs() {
     staged: gitState.staged.length,
     mcp: mcpChanges.length,
   };
+  if (lastChangesGroup === "staged" && counts.staged === 0) {
+    lastChangesGroup = gitState.isRepo ? "working" : "mcp";
+    if (selectedGroupId === "staged") selectedGroupId = lastChangesGroup;
+  }
   const cW = $("srcCountWorking");
   const cS = $("srcCountStaged");
   const cM = $("srcCountMcp");
@@ -207,6 +211,8 @@ function updateSourceTabs() {
   if (cM) cM.textContent = String(counts.mcp);
   document.querySelectorAll("[data-change-source]").forEach((btn) => {
     const key = btn.dataset.changeSource;
+    const hideStaged = key === "staged" && counts.staged === 0;
+    btn.classList.toggle("hidden", hideStaged);
     const active = key === lastChangesGroup;
     btn.classList.toggle("is-active", active);
     btn.classList.toggle("is-empty", (counts[key] || 0) === 0 && !active);
