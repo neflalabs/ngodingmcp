@@ -15,11 +15,16 @@ type StatusEntry struct {
 
 // StatusSummary is the structured result of `git status --porcelain=v1 -b`.
 type StatusSummary struct {
-	IsRepo    bool          `json:"isRepo"`
-	Branch    string        `json:"branch"`
-	Working   []StatusEntry `json:"working"`
-	Staged    []StatusEntry `json:"staged"`
-	Truncated bool          `json:"truncated,omitempty"`
+	IsRepo       bool          `json:"isRepo"`
+	Branch       string        `json:"branch"`
+	Upstream     string        `json:"upstream,omitempty"`
+	Ahead        int           `json:"ahead,omitempty"`
+	Behind       int           `json:"behind,omitempty"`
+	UpstreamGone bool          `json:"upstreamGone,omitempty"`
+	Detached     bool          `json:"detached,omitempty"`
+	Working      []StatusEntry `json:"working"`
+	Staged       []StatusEntry `json:"staged"`
+	Truncated    bool          `json:"truncated,omitempty"`
 }
 
 // CommitEntry represents one commit parsed safely from NUL/US-delimited log output.
@@ -31,6 +36,7 @@ type CommitEntry struct {
 	Author    string `json:"author"`
 	Subject   string `json:"subject"`
 	Body      string `json:"body,omitempty"`
+	Unpushed  bool   `json:"unpushed,omitempty"`
 }
 
 // CommitFile describes one file modified by a commit.
@@ -82,7 +88,13 @@ func parseStatusSummary(raw string, truncated bool) StatusSummary {
 			continue
 		}
 		if strings.HasPrefix(rec, "## ") {
-			out.Branch = parseBranchHeader(strings.TrimPrefix(rec, "## "))
+			branch, upstream, ahead, behind, gone, detached := parseBranchHeader(strings.TrimPrefix(rec, "## "))
+			out.Branch = branch
+			out.Upstream = upstream
+			out.Ahead = ahead
+			out.Behind = behind
+			out.UpstreamGone = gone
+			out.Detached = detached
 			continue
 		}
 		if len(rec) < 4 {
@@ -98,7 +110,7 @@ func parseStatusSummary(raw string, truncated bool) StatusSummary {
 		}
 
 		if x == '?' && y == '?' {
-			out.Working = append(out.Working, StatusEntry{Path: path, Flag: "A"})
+			out.Working = append(out.Working, StatusEntry{Path: path, Flag: "?"})
 			continue
 		}
 		if x != ' ' && x != '!' {
@@ -119,21 +131,62 @@ func parseStatusSummary(raw string, truncated bool) StatusSummary {
 	return out
 }
 
-func parseBranchHeader(h string) string {
+type branchInfo struct {
+	branch   string
+	upstream string
+	ahead    int
+	behind   int
+	gone     bool
+	detached bool
+}
+
+func parseBranchHeader(h string) (branch, upstream string, ahead, behind int, gone, detached bool) {
+	info := parseBranchInfo(h)
+	return info.branch, info.upstream, info.ahead, info.behind, info.gone, info.detached
+}
+
+func parseBranchInfo(h string) branchInfo {
 	h = strings.TrimSpace(h)
-	if idx := strings.Index(h, "No commits yet on "); idx == 0 {
-		return strings.TrimSpace(strings.TrimPrefix(h, "No commits yet on "))
+	if strings.HasPrefix(h, "No commits yet on ") {
+		return branchInfo{branch: strings.TrimSpace(strings.TrimPrefix(h, "No commits yet on "))}
 	}
-	if idx := strings.Index(h, "Initial commit on "); idx == 0 {
-		return strings.TrimSpace(strings.TrimPrefix(h, "Initial commit on "))
-	}
-	if idx := strings.Index(h, "..."); idx != -1 {
-		h = h[:idx]
+	if strings.HasPrefix(h, "Initial commit on ") {
+		return branchInfo{branch: strings.TrimSpace(strings.TrimPrefix(h, "Initial commit on "))}
 	}
 	if strings.HasPrefix(h, "HEAD ") {
-		return "HEAD"
+		return branchInfo{branch: "HEAD", detached: true}
 	}
-	return strings.TrimSpace(h)
+
+	info := branchInfo{}
+	if idx := strings.Index(h, "..."); idx != -1 {
+		info.branch = strings.TrimSpace(h[:idx])
+		rest := strings.TrimSpace(h[idx+3:])
+		if bStart := strings.Index(rest, " ["); bStart != -1 && strings.HasSuffix(rest, "]") {
+			info.upstream = strings.TrimSpace(rest[:bStart])
+			track := strings.TrimSpace(rest[bStart+2 : len(rest)-1])
+			for _, part := range strings.Split(track, ",") {
+				part = strings.TrimSpace(part)
+				switch {
+				case part == "gone":
+					info.gone = true
+				case strings.HasPrefix(part, "ahead "):
+					if n, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(part, "ahead "))); err == nil && n > 0 {
+						info.ahead = n
+					}
+				case strings.HasPrefix(part, "behind "):
+					if n, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(part, "behind "))); err == nil && n > 0 {
+						info.behind = n
+					}
+				}
+			}
+		} else {
+			info.upstream = rest
+		}
+		return info
+	}
+
+	info.branch = h
+	return info
 }
 
 func normalizeStatusFlag(b byte) string {
@@ -173,11 +226,37 @@ func (g *Git) LogEntries(ctx context.Context, o LogOptions) ([]CommitEntry, bool
 	if err != nil {
 		return nil, false, err
 	}
-	res, err := g.run(ctx, args, paths)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	logCtx, cancel := context.WithTimeout(ctx, g.timeout)
+	defer cancel()
+	bin, err := g.prepareRepo(logCtx)
 	if err != nil {
 		return nil, false, err
 	}
-	return parseCommitEntries(res.Output, o.Body), res.Truncated, nil
+	res, err := g.runPrepared(logCtx, bin, args, paths)
+	if err != nil {
+		return nil, false, err
+	}
+	entries := parseCommitEntries(res.Output, o.Body)
+	if len(entries) > 0 {
+		// Mark commits ahead of the configured upstream. Ignore errors (no upstream / detached HEAD).
+		if revRes, revErr := g.runPrepared(logCtx, bin, []string{"rev-list", "-n", strconv.Itoa(limit), "@{u}..HEAD"}, nil); revErr == nil {
+			unpushed := make(map[string]bool)
+			for _, line := range strings.Split(revRes.Output, "\n") {
+				if h := strings.TrimSpace(line); h != "" {
+					unpushed[h] = true
+				}
+			}
+			for i := range entries {
+				if unpushed[entries[i].Hash] {
+					entries[i].Unpushed = true
+				}
+			}
+		}
+	}
+	return entries, res.Truncated, nil
 }
 
 func parseCommitEntries(raw string, includeBody bool) []CommitEntry {

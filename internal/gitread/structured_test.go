@@ -35,6 +35,15 @@ func TestStatusSummaryWorkingAndStaged(t *testing.T) {
 	if len(sum.Working) != 2 {
 		t.Fatalf("unexpected working: %+v", sum.Working)
 	}
+	var sawUntracked bool
+	for _, e := range sum.Working {
+		if e.Path == "c.txt" && e.Flag == "?" {
+			sawUntracked = true
+		}
+	}
+	if !sawUntracked {
+		t.Fatalf("expected untracked c.txt with flag '?', got: %+v", sum.Working)
+	}
 	for _, e := range append(sum.Working, sum.Staged...) {
 		if strings.Contains(e.Path, ".env") {
 			t.Fatalf("sensitive file leaked in StatusSummary: %+v", e)
@@ -113,5 +122,73 @@ func TestShowSummaryAndPerFileDiff(t *testing.T) {
 		if _, err := g.Show(context.Background(), badRef, ""); err == nil {
 			t.Fatalf("Show accepted invalid ref %q", badRef)
 		}
+	}
+}
+
+func TestParseBranchInfo(t *testing.T) {
+	cases := []struct {
+		in       string
+		branch   string
+		upstream string
+		ahead    int
+		behind   int
+		gone     bool
+		detached bool
+	}{
+		{"main", "main", "", 0, 0, false, false},
+		{"main...origin/main", "main", "origin/main", 0, 0, false, false},
+		{"main...origin/main [ahead 3]", "main", "origin/main", 3, 0, false, false},
+		{"main...origin/main [behind 2]", "main", "origin/main", 0, 2, false, false},
+		{"feat/x...origin/feat/x [ahead 2, behind 5]", "feat/x", "origin/feat/x", 2, 5, false, false},
+		{"old...origin/old [gone]", "old", "origin/old", 0, 0, true, false},
+		{"HEAD (no branch)", "HEAD", "", 0, 0, false, true},
+		{"No commits yet on main", "main", "", 0, 0, false, false},
+	}
+	for _, tc := range cases {
+		got := parseBranchInfo(tc.in)
+		if got.branch != tc.branch || got.upstream != tc.upstream || got.ahead != tc.ahead || got.behind != tc.behind || got.gone != tc.gone || got.detached != tc.detached {
+			t.Errorf("parseBranchInfo(%q) = %+v, want %+v", tc.in, got, tc)
+		}
+	}
+}
+
+func TestStatusAndLogUnpushedAheadOfUpstream(t *testing.T) {
+	g, root := newGit(t)
+	remote := t.TempDir()
+	gitOut(t, remote, "init", "--bare", "-q", "-b", "main")
+
+	gitOut(t, root, "init", "-q", "-b", "main")
+	gitOut(t, root, "remote", "add", "origin", remote)
+	write(t, root, "a.txt", "v1\n")
+	commitAll(t, root, "pushed commit")
+	pushedHash := strings.TrimSpace(gitOut(t, root, "rev-parse", "HEAD"))
+	gitOut(t, root, "update-ref", "refs/remotes/origin/main", pushedHash)
+	gitOut(t, root, "config", "branch.main.remote", "origin")
+	gitOut(t, root, "config", "branch.main.merge", "refs/heads/main")
+
+	// Create a local commit without pushing.
+	write(t, root, "b.txt", "v2\n")
+	commitAll(t, root, "unpushed commit")
+
+	sum, err := g.StatusSummary(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Upstream != "origin/main" || sum.Ahead != 1 || sum.Behind != 0 || sum.UpstreamGone || sum.Detached {
+		t.Fatalf("unexpected tracking summary: %+v", sum)
+	}
+
+	entries, _, err := g.LogEntries(context.Background(), LogOptions{Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("got %d entries, want 2", len(entries))
+	}
+	if !entries[0].Unpushed || entries[0].Subject != "unpushed commit" {
+		t.Fatalf("expected newest commit to be unpushed: %+v", entries[0])
+	}
+	if entries[1].Unpushed || entries[1].Subject != "pushed commit" {
+		t.Fatalf("expected older commit to be pushed: %+v", entries[1])
 	}
 }

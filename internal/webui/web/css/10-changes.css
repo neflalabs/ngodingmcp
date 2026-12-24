@@ -108,6 +108,52 @@
   color: var(--text);
 }
 
+.hub-ctx-chip.is-detached #hubBranchLabel {
+  color: var(--warning);
+}
+
+.hub-branch-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.hub-sync-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  background: var(--bg-3);
+  color: var(--muted);
+}
+
+.hub-sync-pill.is-ahead {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.hub-sync-pill.is-behind {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 16%, transparent);
+}
+
+.hub-sync-pill.is-gone {
+  color: var(--diff-rem);
+  background: color-mix(in srgb, var(--diff-rem) 14%, transparent);
+}
+
+.hub-sync-pill.is-detached {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+}
+
+.hub-sync-pill.is-no-upstream {
+  color: var(--muted);
+}
+
 .hub-live-dot {
   width: 6px;
   height: 6px;
@@ -358,6 +404,25 @@
   background: var(--accent);
 }
 
+.rail-commit-row.is-unpushed .rail-commit-dot {
+  background: var(--warning);
+}
+
+.rail-unpushed-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 15%, transparent);
+  vertical-align: middle;
+}
+
 .rail-non-git {
   margin: 6px 2px;
   padding: 9px;
@@ -532,6 +597,8 @@
 .flag-MV { color: var(--accent-2); }
 .flag-C { color: var(--accent); }
 .flag-B { color: var(--muted); }
+.flag-untracked { color: var(--muted); }
+.flag-U { color: var(--diff-rem); }
 
 .changes-file-info { flex: 1; min-width: 0; }
 

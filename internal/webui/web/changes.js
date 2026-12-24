@@ -63,7 +63,19 @@ let mcpOpFilter = "all";
 let mobileView = "files"; // "rail" | "files" | "diff"
 
 let mcpChanges = [];
-let gitState = { isRepo: false, reason: "", branch: "", working: [], staged: [], commits: [] };
+let gitState = {
+  isRepo: false,
+  reason: "",
+  branch: "",
+  upstream: "",
+  ahead: 0,
+  behind: 0,
+  upstreamGone: false,
+  detached: false,
+  working: [],
+  staged: [],
+  commits: [],
+};
 let commitFilesCache = new Map(); // hash -> { commit, files }
 let currentDiffText = "";
 let currentDiffPath = "";
@@ -102,10 +114,16 @@ function updateUnreadBadge() {
   }
   const pill = $("hubChangesBadge");
   if (pill) {
-    const count = gitState.isRepo ? (gitState.working.length || unreadCount) : unreadCount;
+    const gitPending = gitState.working.length + gitState.staged.length;
+    const count = gitState.isRepo ? (gitPending || unreadCount) : unreadCount;
     pill.classList.toggle("hidden", count <= 0);
     pill.textContent = count > 99 ? "99+" : String(count);
   }
+}
+
+function flagClass(flag) {
+  if (flag === "?") return "untracked";
+  return flag || "M";
 }
 
 function updateHeaderContext() {
@@ -114,11 +132,51 @@ function updateHeaderContext() {
   const bChip = $("hubBranchChip");
   const bSep = $("hubBranchSep");
   const bLbl = $("hubBranchLabel");
+  const bSync = $("hubBranchSync");
   if (bChip && bLbl && bSep) {
     const show = gitState.isRepo && !!gitState.branch;
     bChip.hidden = !show;
     bSep.hidden = !show;
-    if (show) bLbl.textContent = gitState.branch;
+    bChip.classList.toggle("is-detached", show && !!gitState.detached);
+    if (show) {
+      bLbl.textContent = gitState.branch;
+      const tipParts = [gitState.detached ? "Detached HEAD" : `Branch: ${gitState.branch}`];
+      if (gitState.upstream) tipParts.push(`Upstream: ${gitState.upstream}`);
+      if (bSync) {
+        bSync.textContent = "";
+        const badges = [];
+        if (gitState.detached) {
+          badges.push({ text: "detached", cls: "is-detached", title: "HEAD is detached (not on a branch)" });
+        } else if (gitState.upstreamGone) {
+          badges.push({ text: "gone", cls: "is-gone", title: `Upstream ${gitState.upstream || "branch"} no longer exists on remote` });
+          tipParts.push("upstream gone");
+        } else if (!gitState.upstream) {
+          badges.push({ text: "no upstream", cls: "is-no-upstream", title: "No upstream tracking branch configured" });
+          tipParts.push("no upstream tracking branch");
+        } else {
+          if (gitState.ahead > 0) {
+            badges.push({ text: `↑${gitState.ahead}`, cls: "is-ahead", title: `${gitState.ahead} unpushed commit${gitState.ahead === 1 ? "" : "s"} ahead of ${gitState.upstream}` });
+            tipParts.push(`${gitState.ahead} ahead (unpushed)`);
+          }
+          if (gitState.behind > 0) {
+            badges.push({ text: `↓${gitState.behind}`, cls: "is-behind", title: `${gitState.behind} commit${gitState.behind === 1 ? "" : "s"} behind ${gitState.upstream}` });
+            tipParts.push(`${gitState.behind} behind`);
+          }
+        }
+        for (const b of badges) {
+          const span = document.createElement("span");
+          span.className = `hub-sync-pill ${b.cls}`;
+          span.textContent = b.text;
+          span.title = b.title;
+          bSync.appendChild(span);
+        }
+        bSync.hidden = badges.length === 0;
+      }
+      bChip.title = tipParts.join(" · ");
+    } else if (bSync) {
+      bSync.textContent = "";
+      bSync.hidden = true;
+    }
   }
 }
 
@@ -197,7 +255,7 @@ function renderMetaSummaryCard(file) {
   const headLeft = document.createElement("div");
   headLeft.className = "changes-meta-head-left";
   const flag = document.createElement("span");
-  flag.className = `changes-flag flag-${file.flag || "M"}`;
+  flag.className = `changes-flag flag-${flagClass(file.flag)}`;
   flag.textContent = file.flag || "M";
   const titleWrap = document.createElement("div");
   const title = document.createElement("div");
@@ -396,7 +454,9 @@ function renderRail() {
     const gid = "commit:" + c.hash;
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "rail-item rail-commit-row" + (gid === selectedGroupId ? " is-selected" : "");
+    btn.className = "rail-item rail-commit-row"
+      + (gid === selectedGroupId ? " is-selected" : "")
+      + (c.unpushed ? " is-unpushed" : "");
     const dot = document.createElement("span");
     dot.className = "rail-commit-dot";
     const body = document.createElement("span");
@@ -407,7 +467,18 @@ function renderRail() {
     title.title = c.subject || c.hash;
     const meta = document.createElement("div");
     meta.className = "rail-item-meta";
-    meta.textContent = [c.shortHash, c.author, c.date || formatRelTime(c.iso)].filter(Boolean).join(" · ");
+    const metaText = document.createElement("span");
+    metaText.textContent = [c.shortHash, c.author, c.date || formatRelTime(c.iso)].filter(Boolean).join(" · ");
+    meta.appendChild(metaText);
+    if (c.unpushed) {
+      const badge = document.createElement("span");
+      badge.className = "rail-unpushed-pill";
+      badge.textContent = "unpushed";
+      badge.title = gitState.upstream
+        ? `Not yet pushed to ${gitState.upstream}`
+        : "Not yet pushed to remote";
+      meta.appendChild(badge);
+    }
     body.append(title, meta);
     btn.append(dot, body);
     btn.addEventListener("click", () => selectGroup(gid, true));
@@ -703,7 +774,7 @@ function renderFilesAndLoadDiff(group) {
     btn.type = "button";
     btn.className = "changes-file-row" + (idx === selectedFileIdx ? " is-selected" : "");
     const flag = document.createElement("span");
-    flag.className = `changes-flag flag-${f.flag || "M"}`;
+    flag.className = `changes-flag flag-${flagClass(f.flag)}`;
     flag.textContent = f.flag || "M";
     const info = document.createElement("span");
     info.className = "changes-file-info";
@@ -898,6 +969,11 @@ export async function loadChanges() {
       isRepo,
       reason: (statusRes && statusRes.reason) || "",
       branch: (statusRes && statusRes.branch) || "",
+      upstream: (statusRes && statusRes.upstream) || "",
+      ahead: (statusRes && Number(statusRes.ahead)) || 0,
+      behind: (statusRes && Number(statusRes.behind)) || 0,
+      upstreamGone: Boolean(statusRes && statusRes.upstreamGone),
+      detached: Boolean(statusRes && statusRes.detached),
       working: (statusRes && Array.isArray(statusRes.working) ? statusRes.working : []),
       staged: (statusRes && Array.isArray(statusRes.staged) ? statusRes.staged : []),
       commits: isRepo && logRes && Array.isArray(logRes.entries) ? logRes.entries : [],
