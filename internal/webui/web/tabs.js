@@ -341,12 +341,18 @@ export function renderTabs() {
     });
     el.append(name, close);
     el.addEventListener("keydown", (e) => {
+      if (e.target !== el) return;
       if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         e.preventDefault();
         const idx = openTabs.findIndex((x) => x.path === t.path);
         const nextIdx = (idx + (e.key === "ArrowRight" ? 1 : -1) + openTabs.length) % openTabs.length;
         const target = openTabs[nextIdx];
-        if (target && target.path !== state.currentPath) ctx.openFile(target.path);
+        if (target && target.path !== state.currentPath) {
+          Promise.resolve(ctx.openFile(target.path)).then(() => {
+            const active = bar.querySelector('.tab[aria-selected="true"]');
+            if (active) active.focus();
+          });
+        }
       } else if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
         if (t.path !== state.currentPath) ctx.openFile(t.path);

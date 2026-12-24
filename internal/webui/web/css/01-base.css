@@ -35,12 +35,12 @@
   --danger-hover-bg: #3b1818;
   --danger-hover-border: #6b2828;
   --danger-border: #4a2323;
-  --focus-border: #3c5566;
+  --focus-border: #38bdf8;
   --dirty-border: #6b5518;
   --node-text: #b7c1cf;
   --active-bg: #173240;
   --active-text: #e6f6ff;
-  --line-number: #4b5563;
+  --line-number: #7a8594;
   --banner-err-bg: #251e1e;
   --banner-err-border: #4a2929;
   --banner-err-text: #fca5a5;
@@ -86,12 +86,12 @@
   --danger-hover-bg: #f6e0df;
   --danger-hover-border: #dfa8a6;
   --danger-border: #ecc8c6;
-  --focus-border: #7fa7cf;
+  --focus-border: #3b6ea5;
   --dirty-border: #d9a066;
   --node-text: #3d4147;
   --active-bg: #dfe9f2;
   --active-text: #1f3447;
-  --line-number: #a19c93;
+  --line-number: #6f6a62;
   --banner-err-bg: #fbf0ef;
   --banner-err-border: #ecc8c6;
   --banner-err-text: #9c3b3b;
@@ -155,12 +155,19 @@ input, textarea {
   background: var(--bg-2);
   border: 1px solid var(--border);
   border-radius: 7px;
-  outline: none;
 }
 input:focus, textarea:focus { border-color: var(--focus-border); }
 :focus-visible {
   outline: 2px solid var(--accent-2);
   outline-offset: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 .topbar {

@@ -2,8 +2,12 @@ package procman
 
 import (
 	"fmt"
+	"os"
 	"sort"
 	"strings"
+
+	"ngodingmcp/internal/gitutil"
+	"ngodingmcp/internal/runner"
 )
 
 func normalizeEnv(env map[string]string) (map[string]string, error) {
@@ -49,4 +53,13 @@ func copyEnv(env map[string]string) map[string]string {
 		out[k] = v
 	}
 	return out
+}
+
+func commandEnv(env map[string]string) []string {
+	out := append(gitutil.SanitizeEnv(runner.CleanEnv(os.Environ())),
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_ALLOW_PROTOCOL=https:ssh",
+		"GIT_PROTOCOL_FROM_USER=0",
+	)
+	return append(out, envPairs(env)...)
 }

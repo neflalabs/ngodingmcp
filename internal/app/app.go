@@ -138,6 +138,15 @@ func New(cfg Config) (*Server, error) {
 	authn := auth.New(token, sessionCookie)
 	authn.SetAuthMode(cfg.AuthMode)
 	authn.SetUIReadOnly(cfg.UIReadOnly)
+	trustedInput := cfg.TrustedProxies
+	if len(trustedInput) == 0 {
+		trustedInput = []string{"loopback"}
+	}
+	if nets, terr := oauth.ParseTrustedProxies(trustedInput); terr == nil {
+		authn.SetTrustedProxies(nets)
+	} else {
+		logger.Warn("trusted proxies ignored for auth throttling", "err", terr)
+	}
 	keysPath := cfg.KeysFile
 	if keysPath == "" {
 		if p, kerr := auth.DefaultKeysPath(); kerr == nil {
@@ -314,6 +323,7 @@ func New(cfg Config) (*Server, error) {
 			// without Origin/Sec-Fetch-Site headers are unaffected.
 			Handler:           http.NewCrossOriginProtection().Handler(securityHeaders(oauth.GuardHost(logRequests(logger, syncAuthTokens(mux))))),
 			ReadHeaderTimeout: 10 * time.Second,
+			ReadTimeout:       30 * time.Second,
 			IdleTimeout:       120 * time.Second,
 		},
 	}, nil

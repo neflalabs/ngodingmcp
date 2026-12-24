@@ -137,6 +137,7 @@ func (m *Model) helpLine() string {
 		{"[ctrl+r] restart", key("[ctrl+r]", "restart")},
 		{"[ctrl+o] open UI", key("[ctrl+o]", "open UI")},
 		{"[ctrl+x] stop processes", key("[ctrl+x]", "stop processes")},
+		{"[ctrl+l] clear logs", key("[ctrl+l]", "clear logs")},
 		{"[ctrl+t] show token", key("[ctrl+t]", "show token")},
 		{"[tab] next field", key("[tab]", "next field")},
 		{"[ctrl+q] quit", key("[ctrl+q]", "quit")},

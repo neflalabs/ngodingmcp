@@ -35,7 +35,20 @@ func withSessionID(ctx context.Context, id string) context.Context {
 // resource_metadata challenge so MCP clients can discover and use OAuth.
 func (s *Server) MCP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hasCred := auth.ExtractBearerToken(r) != "" || r.Header.Get("X-API-Key") != ""
+		if hasCred && s.auth != nil && s.auth.HeaderThrottled(r) {
+			s.tooManyRequests(w)
+			return
+		}
 		outcome, sessionID, principal := s.acceptMCP(r)
+		if hasCred && s.auth != nil {
+			if outcome == mcpAccepted {
+				s.auth.ClearHeaderFailures(r)
+			} else if s.auth.RecordHeaderFailure(r) {
+				s.tooManyRequests(w)
+				return
+			}
+		}
 		switch outcome {
 		case mcpAccepted:
 			ctx := r.Context()
@@ -52,6 +65,12 @@ func (s *Server) MCP(next http.Handler) http.Handler {
 			s.unauthorized(w, r, "", "")
 		}
 	})
+}
+
+func (s *Server) tooManyRequests(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusTooManyRequests)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": "too many failed authentication attempts; try again in a minute"})
 }
 
 type mcpOutcome int

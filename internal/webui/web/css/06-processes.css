@@ -297,7 +297,6 @@
   background: var(--bg-2);
   border: 1px solid var(--border);
   border-radius: 7px;
-  outline: none;
 }
 .ws-toolbar.search-open .ws-filter { display: block; }
 .ws-filter:focus { border-color: var(--focus-border); }
@@ -558,7 +557,6 @@
   background: var(--bg-2);
   border: 1px solid var(--border);
   border-radius: 7px;
-  outline: none;
 }
 .ws-form textarea {
   font-family: var(--mono);
@@ -658,7 +656,6 @@
   background: var(--bg-2);
   border: 1px solid var(--border);
   border-radius: 7px;
-  outline: none;
 }
 .ws-roots-add input:focus { border-color: var(--focus-border); }
 .ws-roots-add button {

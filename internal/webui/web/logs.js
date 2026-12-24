@@ -13,6 +13,7 @@ const logState = {
   paused: false,
   source: null,
   statusLevel: "ok", // ok | warn | error
+  loadError: "",
 };
 
 function formatTime(iso) {
@@ -244,6 +245,13 @@ function renderLogs() {
   const follow = $("logsFollow") ? $("logsFollow").checked : true;
 
   list.textContent = "";
+  if (logState.loadError && logState.entries.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "logs-empty";
+    empty.textContent = `Failed to load logs: ${logState.loadError}`;
+    list.append(empty);
+    return;
+  }
   const visible = logState.entries.filter(matchesFilter);
   if (visible.length === 0) {
     const empty = document.createElement("div");
@@ -288,10 +296,29 @@ export function closeLogsStream() {
   }
 }
 
+let lastLogsAuthProbe = 0;
+
+async function resyncLogsFromServer() {
+  try {
+    const data = await api("/logs?limit=200");
+    logState.entries = [];
+    logState.seenSeqs.clear();
+    if (data && Array.isArray(data.entries)) {
+      for (const e of data.entries) addEntry(e);
+    }
+    logState.loadError = "";
+    updateLogsStats();
+    renderLogs();
+  } catch (_) {
+    // Keep the existing entries; the stream will retry.
+  }
+}
+
 function connectLogsStream() {
   closeLogsStream();
   const src = new EventSource("/api/logs/stream");
   logState.source = src;
+  let openedBefore = false;
 
   src.onmessage = (ev) => {
     let data;
@@ -310,10 +337,21 @@ function connectLogsStream() {
   src.onopen = () => {
     const empty = $("logsStatus");
     if (empty && empty.textContent === "Reconnecting…") empty.textContent = "";
+    if (openedBefore) resyncLogsFromServer();
+    openedBefore = true;
   };
   src.onerror = () => {
     const empty = $("logsStatus");
     if (empty) empty.textContent = "Reconnecting…";
+    const now = Date.now();
+    if (now - lastLogsAuthProbe > 10000) {
+      lastLogsAuthProbe = now;
+      fetch("/api/info", { credentials: "same-origin" })
+        .then((res) => {
+          if (res.status === 401) window.location.assign("/login");
+        })
+        .catch(() => {});
+    }
   };
 }
 
@@ -327,6 +365,7 @@ export async function openLogsLens() {
   // Reset dot when user opens the logs lens.
   logState.statusLevel = "ok";
   updateStatusDot();
+  logState.loadError = "";
 
   try {
     const data = await api("/logs?limit=200");
@@ -336,14 +375,7 @@ export async function openLogsLens() {
     }
   } catch (err) {
     if (seq !== logsOpenSeq) return;
-    const list = $("logsList");
-    if (list) {
-      list.textContent = "";
-      const empty = document.createElement("div");
-      empty.className = "logs-empty";
-      empty.textContent = `Failed to load logs: ${err.message}`;
-      list.append(empty);
-    }
+    logState.loadError = err.message || "request failed";
   }
   if (seq !== logsOpenSeq || !modal.open) return;
   renderLogs();

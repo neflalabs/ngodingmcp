@@ -348,6 +348,8 @@ function clampSidebarWidth(width) {
 export function setSidebarWidth(width, remember = true) {
   const clamped = clampSidebarWidth(width);
   $("layout").style.setProperty("--sidebar-width", `${clamped}px`);
+  const resizer = $("sidebarResizer");
+  if (resizer) resizer.setAttribute("aria-valuenow", String(clamped));
   if (remember) {
     try {
       localStorage.setItem(SIDEBAR_WIDTH_KEY, String(clamped));
@@ -430,6 +432,18 @@ export function initSidebar() {
     resizer.addEventListener("pointercancel", endResize);
     resizer.addEventListener("dblclick", () => {
       setSidebarWidth(SIDEBAR_DEFAULT_WIDTH, true);
+    });
+    resizer.addEventListener("keydown", (ev) => {
+      if (isMobileViewport() || $("layout").classList.contains("sidebar-collapsed")) return;
+      const current = parseInt($("layout").style.getPropertyValue("--sidebar-width"), 10) || SIDEBAR_DEFAULT_WIDTH;
+      let next = current;
+      if (ev.key === "ArrowLeft") next = current - 16;
+      else if (ev.key === "ArrowRight") next = current + 16;
+      else if (ev.key === "Home") next = SIDEBAR_MIN_WIDTH;
+      else if (ev.key === "End") next = SIDEBAR_MAX_WIDTH;
+      else return;
+      ev.preventDefault();
+      setSidebarWidth(next, true);
     });
   }
   requestAnimationFrame(() => {

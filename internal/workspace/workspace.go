@@ -344,6 +344,22 @@ func lineStartOffset(content string, line int) int {
 	return -1
 }
 
+func lineStartOffsetBytes(data []byte, line int) int {
+	if line <= 1 {
+		return 0
+	}
+	cur := 1
+	for i, b := range data {
+		if b == '\n' {
+			cur++
+			if cur == line {
+				return i + 1
+			}
+		}
+	}
+	return -1
+}
+
 func looksBinary(data []byte) bool {
 	probe := data
 	if len(probe) > 8192 {
@@ -376,33 +392,41 @@ func (w *Workspace) OpenRead(rel string) (*os.File, os.FileInfo, error) {
 }
 
 func (w *Workspace) readAll(rel string) (string, string, error) {
-	full, err := w.resolve(rel)
+	full, data, err := w.readAllBytes(rel)
 	if err != nil {
 		return "", "", err
+	}
+	return full, string(data), nil
+}
+
+func (w *Workspace) readAllBytes(rel string) (string, []byte, error) {
+	full, err := w.resolve(rel)
+	if err != nil {
+		return "", nil, err
 	}
 	info, err := os.Stat(full)
 	if err != nil {
-		return "", "", err
+		return "", nil, err
 	}
 	if info.IsDir() {
-		return "", "", ErrIsDir
+		return "", nil, ErrIsDir
 	}
 	// Enforce the limit while reading: the file may have grown (or been
 	// swapped for a bigger one) since the Stat above.
 	f, err := os.Open(full)
 	if err != nil {
-		return "", "", err
+		return "", nil, err
 	}
 	data, err := io.ReadAll(io.LimitReader(f, w.MaxRead()+1))
 	_ = f.Close()
 	if err != nil {
-		return "", "", err
+		return "", nil, err
 	}
 	if int64(len(data)) > w.MaxRead() {
-		return "", "", fmt.Errorf("%w: file exceeds limit %d bytes", ErrTooLarge, w.MaxRead())
+		return "", nil, fmt.Errorf("%w: file exceeds limit %d bytes", ErrTooLarge, w.MaxRead())
 	}
 	if looksBinary(data) {
-		return "", "", ErrBinary
+		return "", nil, ErrBinary
 	}
-	return full, string(data), nil
+	return full, data, nil
 }

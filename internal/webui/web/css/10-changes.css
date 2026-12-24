@@ -288,7 +288,6 @@
 }
 
 .hub-search-box input:focus {
-  outline: none;
   border-color: var(--focus-border);
 }
 
@@ -872,6 +871,7 @@
   border-collapse: collapse;
   table-layout: fixed;
 }
+.diff-split-table { min-width: 560px; }
 
 .diff-num {
   width: 42px;
@@ -1106,7 +1106,7 @@
   color: var(--text);
 }
 
-.hub-mobile-back { display: none; }
+.hub-mobile-back { display: none; white-space: nowrap; flex-shrink: 0; }
 
 /* File tree indicators */
 .tree-badge {
@@ -1178,6 +1178,22 @@
     min-height: 0;
   }
   .hub-mobile-back { display: inline-flex; }
+  .changes-diff-toolbar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .changes-diff-path-wrap {
+    width: 100%;
+  }
+  .changes-diff-actions {
+    width: 100%;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  #btnChangesCopy {
+    margin-left: auto;
+  }
   .changes-workbench[data-lens="changes"] #btnHubBackToRail { display: none; }
   .changes-workbench[data-mobile-view="rail"] .changes-inspector { display: none; }
   .changes-workbench[data-mobile-view="files"] .changes-rail,

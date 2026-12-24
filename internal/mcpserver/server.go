@@ -130,10 +130,10 @@ func RegisterTools(s *mcp.Server, ws Workspace, opts Options) {
 
 	// Opt-in tools: registered only when the matching option is set.
 	if opts.Runner != nil {
-		addRunCommand(s, opts.Runner, opts.Processes, namespace) // run_command
+		addRunCommand(s, ws, opts.Runner, opts.Processes, namespace) // run_command
 	}
 	if opts.Processes != nil {
-		addProcessTools(s, opts.Processes) // start_process, list_processes, process_logs, stop_process, restart_process, stop_all_processes
+		addProcessTools(s, ws, opts.Processes) // process + sysproc
 	}
 	if opts.Downloader != nil {
 		addDownloadFile(s, ws, opts.Downloader) // download_file

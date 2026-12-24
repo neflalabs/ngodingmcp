@@ -31,12 +31,13 @@ export async function renderDir(parent, dir, token = treeLoadToken) {
   if (token !== treeLoadToken) return;
   for (const entry of data.entries) {
     const li = document.createElement("li");
-    li.setAttribute("role", "treeitem");
-    if (entry.isDir) {
-      li.setAttribute("aria-expanded", state.expandedDirs.has(entry.path) ? "true" : "false");
-    }
+    li.setAttribute("role", "none");
     const row = document.createElement("div");
     row.className = "node " + (entry.isDir ? "dir" : "file");
+    row.setAttribute("role", "treeitem");
+    if (entry.isDir) {
+      row.setAttribute("aria-expanded", state.expandedDirs.has(entry.path) ? "true" : "false");
+    }
     row.tabIndex = 0;
     row.title = entry.path;
 
@@ -134,6 +135,7 @@ export async function renderDir(parent, dir, token = treeLoadToken) {
         }
         children.hidden = !children.hidden;
         row.classList.toggle("open", !children.hidden);
+        row.setAttribute("aria-expanded", String(!children.hidden));
         if (children.hidden) {
           state.expandedDirs.delete(entry.path);
         } else {

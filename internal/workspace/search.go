@@ -120,8 +120,10 @@ func clipAroundMatch(re *regexp.Regexp, line string, max int) string {
 }
 
 // searchLines matches re against each logical line, preserving the
-// strings.Split semantics for empty files and trailing newlines.
-func searchLines(re *regexp.Regexp, relpath string, data []byte, budget int) []Match {
+// strings.Split semantics for empty files and trailing newlines. When skip is
+// non-nil, that many leading matches are counted and discarded without
+// copying or clipping their text.
+func searchLines(re *regexp.Regexp, relpath string, data []byte, budget int, skip *int) []Match {
 	if budget <= 0 {
 		return nil
 	}
@@ -140,8 +142,12 @@ func searchLines(re *regexp.Regexp, relpath string, data []byte, budget int) []M
 			rest = rest[idx+1:]
 		}
 		if re.Match(line) {
-			text := string(bytes.TrimRight(line, "\r"))
-			kept = append(kept, Match{Path: relpath, Line: lineNum, Text: clipAroundMatch(re, text, MaxMatchTextBytes)})
+			if skip != nil && *skip > 0 {
+				*skip--
+			} else {
+				text := string(bytes.TrimRight(line, "\r"))
+				kept = append(kept, Match{Path: relpath, Line: lineNum, Text: clipAroundMatch(re, text, MaxMatchTextBytes)})
+			}
 		}
 		if idx < 0 {
 			break
@@ -201,7 +207,7 @@ type fileMatchResult struct {
 
 // searchIndex collects matches from the cached index; the caller has already
 // checked that the search covers the whole workspace.
-func searchIndex(idx *indexSnapshot, re, globRe *regexp.Regexp, matchFullPath, allowPrefilter bool, max int) []Match {
+func searchIndex(idx *indexSnapshot, re, globRe *regexp.Regexp, matchFullPath, allowPrefilter bool, max int, skip *int) []Match {
 	var matches []Match
 	for _, cf := range idx.files {
 		if len(matches) >= max {
@@ -217,7 +223,7 @@ func searchIndex(idx *indexSnapshot, re, globRe *regexp.Regexp, matchFullPath, a
 		if allowPrefilter && !re.Match(cf.data) {
 			continue
 		}
-		matches = append(matches, searchLines(re, cf.rel, cf.data, max-len(matches))...)
+		matches = append(matches, searchLines(re, cf.rel, cf.data, max-len(matches), skip)...)
 	}
 	return matches
 }
@@ -239,6 +245,24 @@ func collectMatches(results []fileMatchResult, max int) []Match {
 // SearchText searches for pattern (a Go regular expression) inside rel,
 // optionally filtering paths with a glob.
 func (w *Workspace) SearchText(rel, pattern, glob string, maxResults int) ([]Match, error) {
+	return w.searchText(rel, pattern, glob, maxResults, 0)
+}
+
+func (w *Workspace) scanFileMatches(re *regexp.Regexp, p string, allowPrefilter bool, budget int, skip *int) []Match {
+	data, _, put, ok := w.readForBulkPooled(p)
+	if !ok {
+		return nil
+	}
+	if put != nil {
+		defer put()
+	}
+	if allowPrefilter && !re.Match(data) {
+		return nil
+	}
+	return searchLines(re, w.relPath(p), data, budget, skip)
+}
+
+func (w *Workspace) searchText(rel, pattern, glob string, maxResults, offset int) ([]Match, error) {
 	re, globRe, matchFullPath, err := prepareSearch(pattern, glob)
 	if err != nil {
 		return nil, err
@@ -253,9 +277,10 @@ func (w *Workspace) SearchText(rel, pattern, glob string, maxResults int) ([]Mat
 	// re.Match(data) is only a valid shortcut when ^/$ cannot be line anchors.
 	allowPrefilter := !strings.ContainsAny(pattern, "^$") &&
 		!strings.Contains(pattern, `\A`) && !strings.Contains(pattern, `\z`)
+	skip := offset
 	if rel == "" || rel == "." {
 		if idx, idxErr := w.getIndex(); idxErr == nil {
-			res := searchIndex(idx, re, globRe, matchFullPath, allowPrefilter, maxResults)
+			res := searchIndex(idx, re, globRe, matchFullPath, allowPrefilter, maxResults, &skip)
 			if len(idx.overflow) == 0 || len(res) >= maxResults {
 				return res, nil
 			}
@@ -269,18 +294,19 @@ func (w *Workspace) SearchText(rel, pattern, glob string, maxResults int) ([]Mat
 				return res, nil
 			}
 			rem := maxResults - len(res)
+			if skip > 0 {
+				for _, p := range overflowFiles {
+					if rem <= 0 {
+						break
+					}
+					kept := w.scanFileMatches(re, p, allowPrefilter, rem, &skip)
+					res = append(res, kept...)
+					rem -= len(kept)
+				}
+				return res, nil
+			}
 			mapped := mapFilesUntil(overflowFiles, rem, func(p string, budget int) (fileMatchResult, int) {
-				data, _, put, ok := w.readForBulkPooled(p)
-				if !ok {
-					return fileMatchResult{}, 0
-				}
-				if put != nil {
-					defer put()
-				}
-				if allowPrefilter && !re.Match(data) {
-					return fileMatchResult{}, 0
-				}
-				kept := searchLines(re, w.relPath(p), data, budget)
+				kept := w.scanFileMatches(re, p, allowPrefilter, budget, nil)
 				return fileMatchResult{matches: kept}, len(kept)
 			})
 			return append(res, collectMatches(mapped, rem)...), nil
@@ -290,18 +316,19 @@ func (w *Workspace) SearchText(rel, pattern, glob string, maxResults int) ([]Mat
 	if err != nil {
 		return nil, err
 	}
+	if skip > 0 {
+		res := make([]Match, 0, maxResults)
+		for _, p := range files {
+			if len(res) >= maxResults {
+				break
+			}
+			kept := w.scanFileMatches(re, p, allowPrefilter, maxResults-len(res), &skip)
+			res = append(res, kept...)
+		}
+		return res, nil
+	}
 	results := mapFilesUntil(files, maxResults, func(p string, budget int) (fileMatchResult, int) {
-		data, _, put, ok := w.readForBulkPooled(p)
-		if !ok {
-			return fileMatchResult{}, 0
-		}
-		if put != nil {
-			defer put()
-		}
-		if allowPrefilter && !re.Match(data) {
-			return fileMatchResult{}, 0
-		}
-		kept := searchLines(re, w.relPath(p), data, budget)
+		kept := w.scanFileMatches(re, p, allowPrefilter, budget, nil)
 		return fileMatchResult{matches: kept}, len(kept)
 	})
 	return collectMatches(results, maxResults), nil
@@ -322,23 +349,19 @@ func (w *Workspace) SearchTextWithOptions(rel, pattern, glob string, opts Search
 	} else if offset > maxSearchOffset {
 		offset = maxSearchOffset
 	}
-	all, err := w.SearchText(rel, pattern, glob, offset+limit+1)
+	keptMatches, err := w.searchText(rel, pattern, glob, limit+1, offset)
 	if err != nil {
 		return SearchResult{}, err
 	}
-	if offset >= len(all) {
-		return SearchResult{}, nil
+	truncated := len(keptMatches) > limit
+	if truncated {
+		keptMatches = keptMatches[:limit]
 	}
-	end := offset + limit
-	truncated := false
 	nextOffset := 0
-	if len(all) > end {
-		truncated = true
-		nextOffset = end
-	} else {
-		end = len(all)
+	if truncated {
+		nextOffset = offset + limit
 	}
-	kept := append([]Match(nil), all[offset:end]...)
+	kept := append([]Match(nil), keptMatches...)
 	if opts.Context > 0 {
 		w.attachContextLines(kept, opts.Context)
 	}

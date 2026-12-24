@@ -256,6 +256,7 @@ export function insertEditorText(text, selStart, selEnd) {
   if (!inserted) {
     editor.setRangeText(text, selStart, selEnd, "end");
     ctx.markDirty();
+    ctx.syncCurrentTab();
   }
 }
 
@@ -268,10 +269,15 @@ export function bindEditorListeners() {
   editor.addEventListener("input", () => {
     refreshHighlight();
     ctx.markDirty();
+    ctx.syncCurrentTab();
   });
   editor.addEventListener("click", updateCursor);
   editor.addEventListener("keyup", updateCursor);
   editor.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") {
+      editor.blur();
+      return;
+    }
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {
       ev.preventDefault();
       saveFile();

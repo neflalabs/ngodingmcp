@@ -23,10 +23,16 @@ func TestThemeAssetsServedAndLinked(t *testing.T) {
 		t.Fatalf("GET /static/theme.js = %d", rec.Code)
 	}
 	js := rec.Body.String()
-	for _, want := range []string{"prefers-color-scheme", "localStorage", "data-theme-toggle"} {
+	for _, want := range []string{"prefers-color-scheme", "localStorage", "removeItem", "data-theme-toggle", `"system"`, `"monitor"`} {
 		if !strings.Contains(js, want) {
 			t.Errorf("theme.js missing %q", want)
 		}
+	}
+
+	rec = httptest.NewRecorder()
+	ui.Static().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/icons.js", nil))
+	if !strings.Contains(rec.Body.String(), "monitor:") {
+		t.Error("icons.js missing monitor icon")
 	}
 
 	rec = httptest.NewRecorder()

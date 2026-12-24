@@ -81,6 +81,8 @@ func TestHelperProcess(t *testing.T) {
 		wd, _ := os.Getwd()
 		fmt.Printf("cwd=%s\n", wd)
 		fmt.Printf("PORT=%s\n", os.Getenv("PORT"))
+		fmt.Printf("GIT_ALLOW_PROTOCOL=%s\n", os.Getenv("GIT_ALLOW_PROTOCOL"))
+		fmt.Printf("GIT_PROTOCOL_FROM_USER=%s\n", os.Getenv("GIT_PROTOCOL_FROM_USER"))
 		os.Exit(0)
 	case "listen":
 		port := os.Getenv("PORT")
@@ -366,6 +368,11 @@ func TestStartCwdAndEnv(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "PORT=4567") {
 		t.Errorf("logs missing PORT: %s", out.String())
+	}
+	for _, want := range []string{"GIT_ALLOW_PROTOCOL=https:ssh", "GIT_PROTOCOL_FROM_USER=0"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("logs missing %s: %s", want, out.String())
+		}
 	}
 }
 

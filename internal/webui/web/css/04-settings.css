@@ -247,7 +247,7 @@
   transition: border-color 0.15s, background 0.15s;
 }
 .upload-drop.over,
-.upload-drop:focus-visible { border-color: var(--accent); background: var(--bg-3); outline: none; }
+.upload-drop:focus-visible { border-color: var(--accent); background: var(--bg-3); }
 .upload-drop input[type="file"] { display: none; }
 .upload-hint { margin-top: 6px; font-size: 12px; }
 .upload-list { list-style: none; margin: 10px 0 0; padding: 0; max-height: 160px; overflow-y: auto; }

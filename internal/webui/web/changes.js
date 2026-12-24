@@ -585,7 +585,7 @@ function renderDiffContent(file, rawDiff, emptyMsg) {
     return;
   }
 
-  const useSplit = diffMode === "split" && window.innerWidth > 720;
+  const useSplit = diffMode === "split";
   const table = document.createElement("table");
   table.className = useSplit ? "diff-split-table" : "diff-table";
   const colgroup = document.createElement("colgroup");
@@ -738,6 +738,7 @@ function renderInspectorHeader(group) {
 }
 
 function renderFilesAndLoadDiff(group) {
+  diffLoadSeq++;
   const opBox = $("hubMcpOpFilters");
   if (opBox) opBox.classList.toggle("hidden", !group || group.kind !== "mcp");
 
@@ -761,11 +762,26 @@ function renderFilesAndLoadDiff(group) {
 
   listEl.textContent = "";
   if (!files.length) {
+    let filesMsg = "No changes in this group.";
+    let diffMsg = "No changes to display.";
+    if (group && group.kind === "commit") {
+      const cached = group.commit ? commitFilesCache.get(group.commit.hash) : null;
+      if (cached && cached.error) {
+        filesMsg = "Failed to load commit files: " + cached.error;
+        diffMsg = "Commit files could not be loaded.";
+      } else if (cached) {
+        filesMsg = "No files in commit.";
+        diffMsg = "No files in commit.";
+      } else {
+        filesMsg = "Loading files…";
+        diffMsg = "Loading commit details…";
+      }
+    }
     const empty = document.createElement("div");
     empty.className = "logs-empty";
-    empty.textContent = group && group.kind === "commit" ? "Loading files…" : "No changes in this group.";
+    empty.textContent = filesMsg;
     listEl.appendChild(empty);
-    renderDiffContent(null, "", group && group.kind === "commit" ? "Loading commit details…" : "No changes to display.");
+    renderDiffContent(null, "", diffMsg);
     return;
   }
 
@@ -889,8 +905,9 @@ async function ensureCommitFiles(commit) {
   if (!commit || commitFilesCache.has(commit.hash)) return;
   try {
     const res = await api(`/git/show/${encodeURIComponent(commit.hash)}`);
-    commitFilesCache.set(commit.hash, { commit: res.commit || commit, files: res.files || [] });
+    commitFilesCache.set(commit.hash, { commit: res.commit || commit, files: res.files || [], error: "" });
   } catch (err) {
+    commitFilesCache.set(commit.hash, { commit, files: [], error: err.message || "unknown error" });
     setStatus("git show: " + err.message, true);
   }
 }
@@ -971,12 +988,22 @@ async function clearMcpHistory() {
 export async function loadChanges() {
   const seq = ++hubLoadSeq;
   try {
-    const [chgRes, statusRes, logRes] = await Promise.all([
-      api("/changes?limit=100").catch(() => ({ changes: [] })),
-      api("/git/status").catch(() => ({ isRepo: false, reason: "not_repo" })),
-      api("/git/log?limit=50").catch(() => ({ isRepo: false, entries: [] })),
+    const [chgR, statusR, logR] = await Promise.allSettled([
+      api("/changes?limit=100"),
+      api("/git/status"),
+      api("/git/log?limit=50"),
     ]);
     if (seq !== hubLoadSeq) return;
+    const failures = [];
+    const settle = (r, fallback, label) => {
+      if (r.status === "fulfilled") return r.value;
+      failures.push(label + ": " + ((r.reason && r.reason.message) || "request failed"));
+      return fallback;
+    };
+    const chgRes = settle(chgR, { changes: [] }, "changes");
+    const statusRes = settle(statusR, { isRepo: false, reason: "not_repo" }, "git status");
+    const logRes = settle(logR, { isRepo: false, entries: [] }, "git log");
+    if (failures.length) setStatus("changes: " + failures.join("; "), true);
     mcpChanges = Array.isArray(chgRes.changes) ? chgRes.changes : [];
     const isRepo = Boolean(statusRes && statusRes.isRepo);
     gitState = {
@@ -1058,13 +1085,14 @@ export async function jumpToMcpFileDiff(path) {
   lastChangesGroup = "mcp";
   selectedGroupId = "mcp";
   mcpOpFilter = "all";
-  mobileView = "diff";
   const modal = $("activityHistoryModal");
   if (modal && !modal.open) modal.showModal();
   await loadChanges();
   const idx = mcpChanges.findIndex((c) => c.path === path);
   selectedFileIdx = idx >= 0 ? idx : 0;
   setHubLens("changes");
+  mobileView = "diff";
+  syncMobileView();
 }
 
 export function notifyWorkspaceChangeEvent(ev) {
@@ -1202,6 +1230,7 @@ export function bindChanges() {
     const tag = (ev.target && ev.target.tagName ? ev.target.tagName : "").toUpperCase();
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (ev.target && ev.target.isContentEditable)) return;
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (ev.key === "Enter" && (tag === "BUTTON" || tag === "A")) return;
     if (ev.key === "1") { setHubLens("changes"); const t = $("hubTabChanges"); if (t) t.focus({ preventScroll: true }); }
     else if (ev.key === "2") { setHubLens("git"); const t = $("hubTabGit"); if (t) t.focus({ preventScroll: true }); }
     else if (ev.key === "3") { setHubLens("logs"); const t = $("hubTabLogs"); if (t) t.focus({ preventScroll: true }); }
@@ -1211,7 +1240,7 @@ export function bindChanges() {
       if (target) target.focus();
     } else if (ev.key === "r") {
       ev.preventDefault();
-      const btnRefresh = $("hubRefresh");
+      const btnRefresh = $("btnHubRefresh");
       if (btnRefresh) btnRefresh.click();
       else loadChanges();
     } else if (ev.key === "u" && activeLens !== "logs") {

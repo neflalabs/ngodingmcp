@@ -624,7 +624,7 @@ export function renderWorkspaces() {
   const warn = $("wsProcWarn");
   if (d.runningProcesses && d.runningProcesses.length) {
     warn.textContent = "Running background processes (" + d.runningProcesses.join(", ") +
-      ") belong to the current workspace and will be stopped when you switch.";
+      ") belong to the current workspace and keep running in the background.";
     warn.classList.remove("hidden");
   } else {
     warn.classList.add("hidden");
@@ -744,16 +744,26 @@ async function deleteWorkspace(name) {
 
 async function switchWorkspace(name) {
   if (wsState.busy) return;
-  if (state.dirty && !(await uiConfirm("You have unsaved changes in " + state.currentPath + ". Discard them and switch?", {
-    danger: true,
-    okLabel: "Discard",
-  }))) return;
+  const dirtyTabs = (ctx.getOpenTabs ? ctx.getOpenTabs() : []).filter((t) => t && t.dirty);
+  if (state.dirty || dirtyTabs.length > 0) {
+    const names = dirtyTabs.map((t) => t.path).filter(Boolean);
+    const message = names.length
+      ? "You have unsaved changes in " + names.join(", ") + ". Discard them and switch?"
+      : "You have unsaved changes in " + state.currentPath + ". Discard them and switch?";
+    if (!(await uiConfirm(message, {
+      danger: true,
+      okLabel: "Discard",
+    }))) return;
+  }
+  const previousWorkspace = getActiveWorkspace();
   wsState.busy = true;
   renderWorkspaces();
   setStatus("switching to " + name + "…");
   try {
     setActiveWorkspace(name);
-    // Clear the old workspace's view state for this tab only.
+    await loadWorkspaces();
+    // Clear the old workspace's view state for this tab only after the server
+    // accepted the workspace change.
     searchResults.classList.add("hidden");
     searchResults.innerHTML = "";
     $("uploadDir").value = "";
@@ -762,7 +772,6 @@ async function switchWorkspace(name) {
     ctx.resetChanges();
     state.expandedDirs.clear();
     state.lastSeq = 0;
-    await loadWorkspaces();
     renderWorkspaces();
     ctx.connectWorkspaceEvents();
     await ctx.loadTree();
@@ -770,6 +779,7 @@ async function switchWorkspace(name) {
     setStatus("workspace: " + name);
     $("workspacesModal").close();
   } catch (err) {
+    setActiveWorkspace(previousWorkspace);
     setStatus(err.message, true);
     await uiAlert(err.message, { title: "Workspace" });
   } finally {

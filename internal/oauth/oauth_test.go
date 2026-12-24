@@ -1249,3 +1249,27 @@ func TestConsentRequiresTokenWhenClientTokensConfigured(t *testing.T) {
 		t.Fatalf("no code issued after valid token")
 	}
 }
+
+func TestMCPThrottlesFailedAuth(t *testing.T) {
+	s := newTestServer(t)
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	h := s.MCP(next)
+	for i := 1; i <= 5; i++ {
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/mcp", nil)
+		req.Header.Set("Authorization", "Bearer wrong-token")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Result().StatusCode != http.StatusUnauthorized {
+			t.Fatalf("attempt %d status = %d, want 401", i, rec.Result().StatusCode)
+		}
+	}
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/mcp", nil)
+	req.Header.Set("Authorization", "Bearer wrong-token")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Result().StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("throttled status = %d, want 429", rec.Result().StatusCode)
+	}
+}

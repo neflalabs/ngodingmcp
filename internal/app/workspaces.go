@@ -40,7 +40,12 @@ type configStore interface {
 // packageConfigStore delegates to the config package used by the CLI and TUI.
 type packageConfigStore struct{}
 
-func (packageConfigStore) Load() config.Config { return config.Load() }
+func (packageConfigStore) Load() config.Config {
+	if c, err := config.LoadReadOnly(); err == nil {
+		return c
+	}
+	return config.Load()
+}
 func (packageConfigStore) Update(fn func(*config.Config)) error {
 	return config.Update(fn)
 }

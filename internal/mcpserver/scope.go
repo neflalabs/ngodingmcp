@@ -88,7 +88,7 @@ func toolScopeForCall(toolName string, args json.RawMessage) auth.Scope {
 		switch parseToolAction(args) {
 		case "list", "logs":
 			return auth.ScopeRead
-		case "start", "stop", "restart", "stop_all":
+		case "start", "stop", "restart", "stop_all", "wait":
 			return auth.ScopeRun
 		default:
 			return auth.ScopeAdmin
@@ -119,6 +119,19 @@ func ScopeMiddleware() mcp.Middleware {
 func scopeMiddleware(requirePrincipal bool) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if strings.HasPrefix(method, "resources/") {
+				p, ok := auth.PrincipalFrom(ctx)
+				if !ok {
+					if requirePrincipal {
+						return nil, fmt.Errorf("%w: missing principal", auth.ErrInsufficientScope)
+					}
+					return next(ctx, method, req)
+				}
+				if !p.Has(auth.ScopeRead) {
+					return nil, fmt.Errorf("%w: %s requires %s", auth.ErrInsufficientScope, method, auth.ScopeRead)
+				}
+				return next(ctx, method, req)
+			}
 			if method != "tools/call" {
 				return next(ctx, method, req)
 			}

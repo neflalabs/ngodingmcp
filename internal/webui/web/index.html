@@ -29,7 +29,7 @@
   <div class="root" id="rootPath" title="workspace root">…</div>
   <div class="top-actions">
     <div id="yoloBadge" class="yolo-badge hidden" role="status" aria-live="polite">
-      <span class="yolo-badge-text">YOLO <strong id="yoloCountdown">00:00</strong></span>
+      <span class="yolo-badge-text">YOLO <strong id="yoloCountdown" aria-live="off">00:00</strong></span>
       <button id="btnYoloDisableHeader" class="yolo-badge-stop" type="button" title="Disable YOLO mode">Stop</button>
     </div>
     <button id="btnSettings" class="ghost" type="button" title="Server settings (Alt+, / g s)" aria-keyshortcuts="Alt+,"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="btn-label">Settings</span></button>
@@ -53,7 +53,7 @@
       <input id="globInput" placeholder="glob filter (e.g. *.go)" autocomplete="off" aria-label="Glob filter">
     </div>
     <div id="searchResults" class="search-results hidden"></div>
-    <ul id="tree" class="tree"></ul>
+    <ul id="tree" class="tree" role="tree" aria-label="Workspace files"></ul>
     <section class="proc-panel hidden" id="procPanel">
       <div class="proc-head">
         <span>Processes</span>
@@ -66,7 +66,7 @@
       <ul id="procList" class="proc-list"></ul>
     </section>
   </aside>
-  <div id="sidebarResizer" class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize sidebar (double-click to reset)"></div>
+  <div id="sidebarResizer" class="sidebar-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize sidebar" aria-valuemin="180" aria-valuemax="520" aria-valuenow="300" title="Drag to resize sidebar (double-click to reset)"></div>
 
   <section class="editor-pane">
     <div id="tabBar" class="tab-bar hidden" role="tablist"></div>
@@ -91,12 +91,12 @@
       </div>
     </div>
     <div class="editor-container">
-      <div id="lineNumbers" class="line-numbers">1</div>
+      <div id="lineNumbers" class="line-numbers" aria-hidden="true">1</div>
       <div id="editorStack" class="editor-stack">
         <pre id="editorHighlight" class="editor-highlight" aria-hidden="true"><code id="editorHighlightCode"></code></pre>
-        <textarea id="editor" spellcheck="false" placeholder="Select a file on the left to start editing…" disabled></textarea>
+        <textarea id="editor" aria-label="File editor" spellcheck="false" placeholder="Select a file on the left to start editing…" disabled></textarea>
       </div>
-      <div id="mdPreview" class="md-preview hidden" aria-label="Markdown preview"></div>
+      <div id="mdPreview" class="md-preview hidden" role="document" tabindex="0" aria-label="Markdown preview"></div>
       <div id="imagePreview" class="image-preview hidden" aria-label="Image preview">
         <img id="imagePreviewImg" alt="" />
         <div id="imagePreviewMeta" class="image-preview-meta"></div>
@@ -257,11 +257,11 @@
                   <span class="changes-src-tag hidden" id="hubDiffSrcTag"></span>
                 </div>
                 <div class="changes-diff-actions">
-                  <div class="hub-segmented hub-hide-mobile" id="hubDiffModeToggle" role="group" aria-label="Diff view mode">
+                  <div class="hub-segmented" id="hubDiffModeToggle" role="group" aria-label="Diff view mode">
                     <button type="button" class="hub-seg-btn is-active" data-diff-mode="unified">Unified</button>
                     <button type="button" class="hub-seg-btn" data-diff-mode="split">Split</button>
                   </div>
-                  <button type="button" id="btnChangesOpen" class="ghost hub-hide-mobile hidden" title="Open file in editor (o / Enter)" aria-keyshortcuts="o Enter">Open file</button>
+                  <button type="button" id="btnChangesOpen" class="ghost hidden" title="Open file in editor (o / Enter)" aria-keyshortcuts="o Enter">Open file</button>
                   <button type="button" id="btnChangesCopy" class="ghost hidden">Copy diff</button>
                 </div>
               </div>
@@ -657,7 +657,7 @@
 </dialog>
 
 <!-- Prompt / Confirm / Alert UI (menggantikan dialog native browser) -->
-<dialog id="uiDialog" class="modal ui-dialog" aria-labelledby="uiDialogTitle">
+<dialog id="uiDialog" class="modal ui-dialog" aria-labelledby="uiDialogTitle" aria-describedby="uiDialogMessage">
   <div class="modal-content">
     <div class="modal-header">
       <h3 id="uiDialogTitle">Confirm</h3>
@@ -665,7 +665,7 @@
     </div>
     <div class="modal-body">
       <p id="uiDialogMessage" class="ui-dialog-message"></p>
-      <input id="uiDialogInput" class="ui-dialog-input hidden" type="text" spellcheck="false" autocomplete="off">
+      <input id="uiDialogInput" class="ui-dialog-input hidden" type="text" spellcheck="false" autocomplete="off" aria-labelledby="uiDialogMessage">
     </div>
     <div class="modal-actions">
       <button id="uiDialogCancel" type="button" class="ghost">Cancel</button>

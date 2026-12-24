@@ -1,47 +1,59 @@
 "use strict";
 
 // Light/dark theme. Loaded in <head> so the theme applies before first paint.
-// Without a saved choice the page follows the system preference
-// (prefers-color-scheme) and keeps following it live; clicking a
-// [data-theme-toggle] button saves an explicit choice in localStorage.
+// Cycles system → light → dark via [data-theme-toggle].
+// In system mode no key is stored in localStorage and the page follows
+// prefers-color-scheme live; light/dark save an explicit choice.
 (function () {
   const KEY = "ngodingmcp-theme";
+  const ORDER = ["system", "light", "dark"];
+  const ICONS = { system: "monitor", light: "sun", dark: "moon" };
+  const FALLBACK = { system: "◐", light: "☀", dark: "☾" };
+  const LABELS = { system: "System", light: "Light", dark: "Dark" };
   const media = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
+  let memMode = null;
 
   function saved() {
     try {
       const v = localStorage.getItem(KEY);
       return v === "light" || v === "dark" ? v : null;
     } catch (_) {
-      return null; // storage blocked: just follow the system
+      return memMode; // storage blocked: keep in-memory choice for this page view
     }
   }
 
-  function current() {
-    return saved() || (media && media.matches ? "light" : "dark");
+  function mode() {
+    return saved() || "system";
+  }
+
+  function resolve(m) {
+    return m === "system" ? (media && media.matches ? "light" : "dark") : m;
   }
 
   function apply() {
-    const theme = current();
+    const m = mode();
+    const theme = resolve(m);
+    const next = ORDER[(ORDER.indexOf(m) + 1) % ORDER.length];
     document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.themeMode = m;
     document.querySelectorAll("[data-theme-toggle]").forEach((btn) => {
-      const next = theme === "dark" ? "light" : "dark";
-      const name = theme === "dark" ? "sun" : "moon";
-      if (window.NGIcon) btn.innerHTML = window.NGIcon.html(name);
-      else btn.textContent = name === "sun" ? "☀" : "☾";
-      btn.title = "Switch to " + next + " mode";
+      const icon = ICONS[m];
+      if (window.NGIcon) btn.innerHTML = window.NGIcon.html(icon);
+      else btn.textContent = FALLBACK[m];
+      const current = m === "system" ? LABELS[m] + " (" + theme + ")" : LABELS[m];
+      btn.title = "Theme: " + current + " — switch to " + next;
       btn.setAttribute("aria-label", btn.title);
     });
   }
 
   function toggle() {
-    const next = current() === "dark" ? "light" : "dark";
+    const next = ORDER[(ORDER.indexOf(mode()) + 1) % ORDER.length];
     try {
-      localStorage.setItem(KEY, next);
+      if (next === "system") localStorage.removeItem(KEY);
+      else localStorage.setItem(KEY, next);
+      memMode = null;
     } catch (_) {
-      // Not persisted, but still switch for this page view.
-      document.documentElement.dataset.theme = next;
-      return;
+      memMode = next === "system" ? null : next;
     }
     apply();
   }

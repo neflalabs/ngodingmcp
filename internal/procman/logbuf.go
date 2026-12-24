@@ -30,6 +30,7 @@ type logBuffer struct {
 	mu       sync.Mutex
 	maxBytes int
 	lines    []LogLine
+	start    int
 	partial  []byte
 	nextSeq  int64
 	bytes    int
@@ -78,19 +79,19 @@ func (b *logBuffer) addLineLocked(line string) {
 	b.nextSeq++
 	b.lines = append(b.lines, LogLine{Seq: b.nextSeq, Time: time.Now(), Text: line})
 	b.bytes += len(line) + 1
-	evicted := 0
-	for b.bytes > b.maxBytes && evicted < len(b.lines)-1 {
-		b.bytes -= len(b.lines[evicted].Text) + 1
-		b.lines[evicted] = LogLine{}
-		evicted++
+	for b.bytes > b.maxBytes && len(b.lines)-b.start > 1 {
+		b.bytes -= len(b.lines[b.start].Text) + 1
+		b.lines[b.start] = LogLine{}
+		b.start++
 		b.dropped = true
 	}
-	if evicted > 0 {
-		remaining := copy(b.lines, b.lines[evicted:])
-		for i := remaining; i < len(b.lines); i++ {
+	if b.start > 1024 && b.start*2 >= len(b.lines) {
+		n := copy(b.lines, b.lines[b.start:])
+		for i := n; i < len(b.lines); i++ {
 			b.lines[i] = LogLine{}
 		}
-		b.lines = b.lines[:remaining]
+		b.lines = b.lines[:n]
+		b.start = 0
 	}
 }
 
@@ -112,7 +113,7 @@ func (b *logBuffer) Text() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	var sb strings.Builder
-	for i, line := range b.lines {
+	for i, line := range b.lines[b.start:] {
 		if i > 0 {
 			sb.WriteByte('\n')
 		}
@@ -130,7 +131,7 @@ func (b *logBuffer) Text() string {
 func (b *logBuffer) Match(re *regexp.Regexp) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	for _, line := range b.lines {
+	for _, line := range b.lines[b.start:] {
 		if re.MatchString(line.Text) {
 			return true
 		}
@@ -143,19 +144,20 @@ func (b *logBuffer) Read(tailLines int, afterSeq int64) LogsResult {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
+	active := b.lines[b.start:]
 	var out []LogLine
 	truncated := false
 	if afterSeq <= 0 {
 		start := 0
-		if tailLines > 0 && len(b.lines) > tailLines {
-			start = len(b.lines) - tailLines
+		if tailLines > 0 && len(active) > tailLines {
+			start = len(active) - tailLines
 		}
-		out = append(out, b.lines[start:]...)
+		out = append(out, active[start:]...)
 	} else {
-		if len(b.lines) > 0 && b.lines[0].Seq > afterSeq+1 {
+		if len(active) > 0 && active[0].Seq > afterSeq+1 {
 			truncated = true
 		}
-		for _, line := range b.lines {
+		for _, line := range active {
 			if line.Seq > afterSeq {
 				out = append(out, line)
 			}

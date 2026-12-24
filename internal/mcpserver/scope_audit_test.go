@@ -140,3 +140,32 @@ func TestScopeAndAuditMiddleware(t *testing.T) {
 		t.Fatalf("git_remote(bogus) expected ScopeAdmin requirement, got %v", err)
 	}
 }
+
+func TestResourceReadRequiresReadScope(t *testing.T) {
+	root := t.TempDir()
+	ws, err := workspace.New(root, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ws.WriteFile("AGENTS.md", "# Guide\n"); err != nil {
+		t.Fatal(err)
+	}
+	s := mcpserver.NewWithOptions(ws, "test", mcpserver.Options{})
+	runCtx := auth.WithPrincipal(context.Background(), auth.Principal{
+		ID: "key:run", Name: "runner", Method: "api_key",
+		Scopes: map[auth.Scope]bool{auth.ScopeRun: true},
+	})
+	serverT, clientT := mcp.NewInMemoryTransports()
+	if _, err := s.Connect(runCtx, serverT, nil); err != nil {
+		t.Fatal(err)
+	}
+	client := mcp.NewClient(&mcp.Implementation{Name: "run-client", Version: "1.0.0"}, nil)
+	session, err := client.Connect(runCtx, clientT, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	if _, err := session.ReadResource(runCtx, &mcp.ReadResourceParams{URI: "ngodingmcp://agents"}); err == nil || !strings.Contains(err.Error(), auth.ErrInsufficientScope.Error()) {
+		t.Fatalf("resource read with run-only scope: err = %v, want insufficient_scope", err)
+	}
+}

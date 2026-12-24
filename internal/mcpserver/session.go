@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -177,19 +178,21 @@ func SessionMiddleware(resolver SessionResolver) mcp.Middleware {
 }
 
 func extractWorkspaceArg(raw json.RawMessage) (name string, stripped json.RawMessage, found bool) {
+	if !bytes.Contains(raw, []byte(`"workspace"`)) {
+		return "", raw, false
+	}
+	var probe struct {
+		Workspace string `json:"workspace"`
+	}
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return "", raw, false
+	}
+	name = strings.TrimSpace(probe.Workspace)
+	if name == "" {
+		return "", raw, false
+	}
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &m); err != nil {
-		return "", raw, false
-	}
-	v, ok := m["workspace"]
-	if !ok {
-		return "", raw, false
-	}
-	if err := json.Unmarshal(v, &name); err != nil {
-		return "", raw, false
-	}
-	name = strings.TrimSpace(name)
-	if name == "" {
 		return "", raw, false
 	}
 	delete(m, "workspace")

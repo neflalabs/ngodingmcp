@@ -47,6 +47,7 @@ function buildProcItem(p) {
   li.tabIndex = 0;
   li.addEventListener("click", () => openProcLogs(p.name));
   li.addEventListener("keydown", (ev) => {
+    if (ev.target !== li) return;
     if (ev.key === "Enter" || ev.key === " ") {
       ev.preventDefault();
       openProcLogs(p.name);

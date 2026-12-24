@@ -93,11 +93,11 @@ func activityMiddleware(logger *slog.Logger, namespace string) mcp.Middleware {
 			res, err := next(ctx, method, req)
 
 			name, target := "unknown", ""
-			var parsedArgs map[string]any
+			var parsedArgs activityArgs
 			if r, ok := req.(*mcp.CallToolRequest); ok && r.Params != nil {
 				name = mayamcpapi.SanitizeTarget(r.Params.Name)
 				parsedArgs = parseActivityArgs(r.Params.Arguments)
-				target = activityTargetFromMap(parsedArgs)
+				target = parsedArgs.target()
 			}
 			ok, detail := activityOutcomeWith(res, err, namespace)
 			line := ActivityLine(name, target, ok, detail, time.Since(started))
@@ -119,7 +119,7 @@ func activityMiddleware(logger *slog.Logger, namespace string) mcp.Middleware {
 			if detail != "" {
 				attrs = append(attrs, "detail", detail)
 			}
-			if summary := activityArgsSummaryFromMap(parsedArgs); len(summary) > 0 {
+			if summary := parsedArgs.summary(); len(summary) > 0 {
 				attrs = append(attrs, "args", summary)
 			}
 			if size, measured := mayamcpapi.MeasureActivity(res); measured {
@@ -196,102 +196,186 @@ func metaNumber(v any) (int, bool) {
 // source_url only the host is kept: signed URLs carry a token in the query.
 // A git remote url is never logged; git_remote shows only the remote name.
 func activityTarget(raw json.RawMessage) string {
-	return activityTargetFromMap(parseActivityArgs(raw))
+	a := parseActivityArgs(raw)
+	return a.target()
 }
 
-func parseActivityArgs(raw json.RawMessage) map[string]any {
-	if len(raw) == 0 {
+type activityString string
+
+func (s *activityString) UnmarshalJSON(b []byte) error {
+	if len(b) == 0 || b[0] != '"' {
 		return nil
 	}
-	var args map[string]any
-	if json.Unmarshal(raw, &args) != nil {
+	var v string
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*s = activityString(v)
+	return nil
+}
+
+type activityLoose struct {
+	str string
+	val any
+}
+
+func (l *activityLoose) UnmarshalJSON(b []byte) error {
+	if len(b) == 0 || string(b) == "null" {
 		return nil
+	}
+	if b[0] == '"' {
+		var s string
+		if err := json.Unmarshal(b, &s); err != nil {
+			return err
+		}
+		l.str, l.val = s, s
+		return nil
+	}
+	return json.Unmarshal(b, &l.val)
+}
+
+type activityArgs struct {
+	Command   activityString  `json:"command"`
+	Args      json.RawMessage `json:"args"`
+	SourceURL activityString  `json:"source_url"`
+	Path      activityString  `json:"path"`
+	From      activityLoose   `json:"from"`
+	To        activityLoose   `json:"to"`
+	Name      activityString  `json:"name"`
+	Ref       activityString  `json:"ref"`
+	Remote    activityLoose   `json:"remote"`
+	Pattern   activityString  `json:"pattern"`
+	Paths     json.RawMessage `json:"paths"`
+
+	Offset       any `json:"offset"`
+	Limit        any `json:"limit"`
+	Line         any `json:"line"`
+	Depth        any `json:"depth"`
+	MaxEntries   any `json:"max_entries"`
+	MaxResults   any `json:"max_results"`
+	MaxFiles     any `json:"max_files"`
+	Glob         any `json:"glob"`
+	Branch       any `json:"branch"`
+	RemoteBranch any `json:"remote_branch"`
+	DryRun       any `json:"dry_run"`
+	Recursive    any `json:"recursive"`
+	All          any `json:"all"`
+	Staged       any `json:"staged"`
+	Stat         any `json:"stat"`
+	Full         any `json:"full"`
+	ReplaceAll   any `json:"replace_all"`
+	FFOnly       any `json:"ff_only"`
+	Switch       any `json:"switch"`
+	Body         any `json:"body"`
+	TailLines    any `json:"tail_lines"`
+}
+
+func parseActivityArgs(raw json.RawMessage) activityArgs {
+	var args activityArgs
+	if len(raw) == 0 {
+		return args
+	}
+	if json.Unmarshal(raw, &args) != nil {
+		return activityArgs{}
 	}
 	return args
 }
 
-func activityTargetFromMap(args map[string]any) string {
-	if len(args) == 0 {
-		return ""
+func rawValue(raw json.RawMessage) any {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
 	}
-	str := func(k string) string {
-		s, _ := args[k].(string)
-		return s
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return nil
 	}
+	return v
+}
 
+func (a *activityArgs) hasPaths() bool {
+	return len(a.Paths) > 0 && string(a.Paths) != "null"
+}
+
+func (a *activityArgs) target() string {
 	var target string
 	switch {
-	case str("command") != "":
+	case a.Command != "":
 		// Command arguments may carry secrets (tokens, passwords) that must
 		// never reach the activity log; keep only argv[0] and the count.
-		fields := strings.Fields(str("command"))
+		fields := strings.Fields(string(a.Command))
 		extraCount := 0
 		if len(fields) > 0 {
 			target = fields[0]
 			extraCount += len(fields) - 1
 		}
-		if extra, ok := args["args"].([]any); ok {
+		if extra, ok := rawValue(a.Args).([]any); ok {
 			extraCount += len(extra)
 		}
 		if extraCount > 0 {
 			target += fmt.Sprintf(" (+%d args)", extraCount)
 		}
-	case str("source_url") != "":
-		target = urlHost(str("source_url")) + " → " + str("path")
-	case str("from") != "" || str("to") != "":
-		target = str("from") + " → " + str("to")
-	case str("path") != "":
-		target = str("path")
-	case str("name") != "":
-		target = str("name")
-	case str("ref") != "":
-		target = str("ref")
-	case str("remote") != "":
-		target = str("remote")
-	case args["paths"] != nil:
-		if ps, ok := args["paths"].([]any); ok && len(ps) > 0 {
+	case a.SourceURL != "":
+		target = urlHost(string(a.SourceURL)) + " → " + string(a.Path)
+	case a.From.str != "" || a.To.str != "":
+		target = a.From.str + " → " + a.To.str
+	case a.Path != "":
+		target = string(a.Path)
+	case a.Name != "":
+		target = string(a.Name)
+	case a.Ref != "":
+		target = string(a.Ref)
+	case a.Remote.str != "":
+		target = a.Remote.str
+	case a.hasPaths():
+		if ps, ok := rawValue(a.Paths).([]any); ok && len(ps) > 0 {
 			first, _ := ps[0].(string)
 			target = first
 			if len(ps) > 1 {
 				target += fmt.Sprintf(" (+%d)", len(ps)-1)
 			}
 		}
-	case str("pattern") != "":
-		target = fmt.Sprintf("pattern(len=%d)", len(str("pattern")))
+	case a.Pattern != "":
+		target = fmt.Sprintf("pattern(len=%d)", len(string(a.Pattern)))
 	}
 	return mayamcpapi.SanitizeTarget(target)
 }
 
-// activityArgsSummaryFromMap extracts a small map of strictly non-sensitive
-// arguments so the Logs view can show what a tool call was doing (e.g. line
-// range, glob filter, branch) without leaking file contents or secrets.
-func activityArgsSummaryFromMap(args map[string]any) map[string]any {
-	if len(args) == 0 {
-		return nil
+// summary extracts a small map of strictly non-sensitive arguments so the
+// Logs view can show what a tool call was doing (e.g. line range, glob filter,
+// branch) without leaking file contents or secrets.
+func (a *activityArgs) summary() map[string]any {
+	entries := []struct {
+		k string
+		v any
+	}{
+		{"offset", a.Offset}, {"limit", a.Limit}, {"from", a.From.val}, {"to", a.To.val},
+		{"line", a.Line}, {"depth", a.Depth}, {"max_entries", a.MaxEntries},
+		{"max_results", a.MaxResults}, {"max_files", a.MaxFiles}, {"glob", a.Glob},
+		{"branch", a.Branch}, {"remote", a.Remote.val}, {"remote_branch", a.RemoteBranch},
+		{"dry_run", a.DryRun}, {"recursive", a.Recursive}, {"all", a.All},
+		{"staged", a.Staged}, {"stat", a.Stat}, {"full", a.Full},
+		{"replace_all", a.ReplaceAll}, {"ff_only", a.FFOnly}, {"switch", a.Switch},
+		{"body", a.Body}, {"tail_lines", a.TailLines},
 	}
-	out := make(map[string]any)
-	for _, k := range []string{
-		"offset", "limit", "from", "to", "line",
-		"depth", "max_entries", "max_results", "max_files",
-		"glob", "branch", "remote", "remote_branch",
-		"dry_run", "recursive", "all", "staged", "stat", "full",
-		"replace_all", "ff_only", "switch", "body", "tail_lines",
-	} {
-		v, ok := args[k]
-		if !ok || v == nil {
+	var out map[string]any
+	for _, e := range entries {
+		if e.v == nil {
 			continue
 		}
-		if s, isStr := v.(string); isStr {
+		if s, isStr := e.v.(string); isStr {
 			if s == "" {
 				continue
 			}
-			out[k] = mayamcpapi.SanitizeTarget(s)
+			if out == nil {
+				out = make(map[string]any)
+			}
+			out[e.k] = mayamcpapi.SanitizeTarget(s)
 		} else {
-			out[k] = v
+			if out == nil {
+				out = make(map[string]any)
+			}
+			out[e.k] = e.v
 		}
-	}
-	if len(out) == 0 {
-		return nil
 	}
 	return out
 }

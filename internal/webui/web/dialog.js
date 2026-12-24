@@ -37,6 +37,7 @@ function show(kind, message, options = {}) {
     input.classList.toggle("hidden", !wantsInput);
     input.value = wantsInput ? String(options.value ?? "") : "";
     input.placeholder = options.placeholder || "";
+    input.setAttribute("aria-label", options.title || (kind === "prompt" ? "Input" : "Value"));
     const ok = $("uiDialogOk");
     ok.textContent = options.okLabel || "OK";
     ok.classList.toggle("danger", !!options.danger);

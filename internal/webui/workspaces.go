@@ -236,6 +236,14 @@ func (u *UI) handleWorkspaces(w http.ResponseWriter, r *http.Request) {
 		for i := range list.Workspaces {
 			list.Workspaces[i].Path = filepath.Base(list.Workspaces[i].Path)
 		}
+		if len(list.ActiveSessions) > 0 {
+			sessions := make([]ActiveSessionItem, len(list.ActiveSessions))
+			for i, s := range list.ActiveSessions {
+				s.Root = filepath.Base(s.Root)
+				sessions[i] = s
+			}
+			list.ActiveSessions = sessions
+		}
 	}
 	writeJSON(w, http.StatusOK, list)
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -32,17 +33,21 @@ var ErrHashMismatch = errors.New("file hash mismatch")
 // plenty for change detection and much cheaper to repeat in a header than the
 // full digest.
 func contentHash(content string) string {
-	sum := sha256.Sum256([]byte(content))
+	return hashBytes([]byte(content))
+}
+
+func hashBytes(data []byte) string {
+	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:8])
 }
 
 // FileHash returns the short SHA-256 digest of rel, matching ReadResult.Hash.
 func (w *Workspace) FileHash(rel string) (string, error) {
-	_, content, err := w.readAll(rel)
+	_, data, err := w.readAllBytes(rel)
 	if err != nil {
 		return "", err
 	}
-	return contentHash(content), nil
+	return hashBytes(data), nil
 }
 
 // CheckHash verifies that rel's current digest matches expected. An empty
@@ -64,11 +69,12 @@ func (w *Workspace) CheckHash(rel, expected string) error {
 
 // ReadFile reads a file, optionally slicing by 1-based line offset/limit.
 func (w *Workspace) ReadFile(rel string, offset, limit int) (ReadResult, error) {
-	full, content, err := w.readAll(rel)
+	full, data, err := w.readAllBytes(rel)
 	if err != nil {
 		return ReadResult{}, err
 	}
-	total := countLines(content)
+	total := countLinesBytes(data)
+	hash := hashBytes(data)
 	if offset < 1 {
 		offset = 1
 	}
@@ -79,27 +85,27 @@ func (w *Workspace) ReadFile(rel string, offset, limit int) (ReadResult, error) 
 			StartLine:  offset,
 			EndLine:    offset - 1,
 			TotalLines: total,
-			Size:       int64(len(content)),
-			Hash:       contentHash(content),
+			Size:       int64(len(data)),
+			Hash:       hash,
 		}, nil
 	}
 	endLine := total
 	if limit > 0 && offset+limit-1 < total {
 		endLine = offset + limit - 1
 	}
-	start := lineStartOffset(content, offset)
-	end := lineStartOffset(content, endLine+1)
+	start := lineStartOffsetBytes(data, offset)
+	end := lineStartOffsetBytes(data, endLine+1)
 	if end == -1 {
-		end = len(content)
+		end = len(data)
 	}
 	return ReadResult{
 		Path:       w.relPath(full),
-		Content:    content[start:end],
+		Content:    string(data[start:end]),
 		StartLine:  offset,
 		EndLine:    endLine,
 		TotalLines: total,
-		Size:       int64(len(content)),
-		Hash:       contentHash(content),
+		Size:       int64(len(data)),
+		Hash:       hash,
 	}, nil
 }
 
@@ -374,10 +380,30 @@ func NumberLines(content string, startLine int) string {
 		return ""
 	}
 	trimmed := strings.TrimSuffix(content, "\n")
-	lines := strings.Split(trimmed, "\n")
 	var b strings.Builder
-	for i, line := range lines {
-		fmt.Fprintf(&b, "%6d\t%s\n", startLine+i, line)
+	b.Grow(len(content) + (countLines(content))*8)
+	var num [20]byte
+	lineNo := startLine
+	lineStart := 0
+	for {
+		i := strings.IndexByte(trimmed[lineStart:], '\n')
+		end := len(trimmed)
+		if i >= 0 {
+			end = lineStart + i
+		}
+		digits := strconv.AppendInt(num[:0], int64(lineNo), 10)
+		for pad := 6 - len(digits); pad > 0; pad-- {
+			b.WriteByte(' ')
+		}
+		b.Write(digits)
+		b.WriteByte('\t')
+		b.WriteString(trimmed[lineStart:end])
+		b.WriteByte('\n')
+		if i < 0 {
+			break
+		}
+		lineNo++
+		lineStart = end + 1
 	}
 	return b.String()
 }

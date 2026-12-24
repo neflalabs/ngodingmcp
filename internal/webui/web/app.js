@@ -133,13 +133,16 @@ let eventSource = null;
 function handleWorkspaceEvent(ev) {
   if (!ev || typeof ev !== "object") return;
   if (ev.op === "hello") {
-    if (state.lastSeq > 0 && ev.seq > state.lastSeq) {
+    const serverSeq = Number(ev.seq) || 0;
+    const reset = state.lastSeq > 0 && serverSeq < state.lastSeq;
+    const missed = state.lastSeq > 0 && serverSeq > state.lastSeq;
+    if (reset || missed) {
       scheduleTreeRefresh();
       scheduleStatsRefresh();
       notifyWorkspaceChangeEvent({ op: "git" });
       if (state.currentPath) checkActiveFileAfterEvent("modified", state.currentPath);
     }
-    state.lastSeq = Math.max(state.lastSeq, ev.seq || state.lastSeq);
+    state.lastSeq = serverSeq || state.lastSeq;
     // Refetch session state after a reconnect in case events were missed.
     refreshActiveSessions();
     return;
@@ -858,7 +861,8 @@ document.querySelectorAll("dialog.modal").forEach((dialog) => {
 window.addEventListener("beforeunload", (ev) => {
   if (eventSource) eventSource.close();
   closeLogsStream();
-  if (state.dirty) {
+  const tabs = ctx.getOpenTabs ? ctx.getOpenTabs() : [];
+  if (state.dirty || tabs.some((t) => t && t.dirty)) {
     ev.preventDefault();
     ev.returnValue = "";
   }

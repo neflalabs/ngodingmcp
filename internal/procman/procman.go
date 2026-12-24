@@ -7,9 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"ngodingmcp/internal/gitutil"
 	"ngodingmcp/internal/runner"
-	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -282,10 +280,10 @@ func (m *Manager) StartWithOptions(opts StartOptions) (Info, error) {
 		done:         make(chan struct{}),
 		onChange:     m.saveState,
 	}
-	cmd := exec.Command(opts.Argv[0], opts.Argv[1:]...)
+	execArgv := runner.HardenGitArgv(opts.Argv)
+	cmd := exec.Command(execArgv[0], execArgv[1:]...)
 	cmd.Dir = dir
-	cmd.Env = append(gitutil.SanitizeEnv(runner.CleanEnv(os.Environ())), "GIT_TERMINAL_PROMPT=0")
-	cmd.Env = append(cmd.Env, envPairs(env)...)
+	cmd.Env = commandEnv(env)
 	prepareCmd(cmd)
 	cmd.Stdout = p.logs
 	cmd.Stderr = p.logs

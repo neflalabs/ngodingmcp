@@ -113,6 +113,10 @@
             errorEl.textContent =
               res.status === 429
                 ? "Too many failed logins. Try again in a minute."
+                : res.status >= 500
+                ? "Server error while signing in. Try again."
+                : res.status === 400
+                ? "Invalid request. Reload the page and try again."
                 : "Invalid token. Try again.";
             errorEl.classList.remove("visible");
             void errorEl.offsetWidth;
@@ -650,19 +654,19 @@
       }
       visualState = "success";
       successProgress = 0;
-      successDoneCb = null;
-      burst = 1;
+      burst = 0.6;
+      successDoneCb = () => {
+        if (flashbangEl && isLoginFlashbangEnabled()) {
+          document.body.classList.add("is-logging-in");
+          flashbangEl.classList.remove("is-active");
+          void flashbangEl.offsetWidth;
+          flashbangEl.classList.add("is-active");
+          setTimeout(cb, FLASHBANG_DURATION_MS);
+          return;
+        }
+        cb();
+      };
       startLoop();
-
-      if (flashbangEl) {
-        document.body.classList.add("is-logging-in");
-        flashbangEl.classList.remove("is-active");
-        void flashbangEl.offsetWidth;
-        flashbangEl.classList.add("is-active");
-        setTimeout(cb, FLASHBANG_DURATION_MS);
-        return;
-      }
-      successDoneCb = cb;
     };
 
     window.addEventListener("resize", resize);

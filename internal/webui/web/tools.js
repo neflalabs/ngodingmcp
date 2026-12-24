@@ -29,6 +29,8 @@ export async function runSearch() {
       for (const m of data.matches) {
         const row = document.createElement("div");
         row.className = "hit";
+        row.setAttribute("role", "button");
+        row.tabIndex = -1;
         row.title = `${m.path}:${m.line}`;
         const b = document.createElement("b");
         b.textContent = `${m.path}:${m.line}`;
@@ -41,7 +43,11 @@ export async function runSearch() {
     searchResults.classList.remove("hidden");
     setStatus(`${data.matches.length} match(es)`);
   } catch (err) {
-    if (seq === searchSeq) setStatus(err.message, true);
+    if (seq === searchSeq) {
+      searchResults.classList.add("hidden");
+      searchResults.textContent = "";
+      setStatus(err.message, true);
+    }
   }
 }
 
@@ -249,6 +255,13 @@ export async function executeSearchReplace(dryRun) {
   if (!pattern) {
     await uiAlert("Pattern is required", { title: "Search & Replace" });
     return;
+  }
+  if (!dryRun && state.dirty) {
+    const ok = await uiConfirm("You have unsaved changes in " + state.currentPath + ". Execute replace and reload from disk?", {
+      danger: true,
+      okLabel: "Replace",
+    });
+    if (!ok) return;
   }
 
   resDiv.classList.remove("hidden");

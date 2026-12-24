@@ -26,7 +26,7 @@ type runCommandArgs struct {
 	AutoBackground *bool    `json:"auto_background,omitempty" jsonschema:"promote long-running commands to a background process after the soft timeout (default true when process manager is enabled)"`
 }
 
-func addRunCommand(s *mcp.Server, run *runner.Runner, mgr *procman.Manager, namespace string) {
+func addRunCommand(s *mcp.Server, ws Workspace, run *runner.Runner, mgr *procman.Manager, namespace string) {
 	desc := "Run an allowlisted command in the workspace root (no shell); output is compacted by default, full=true for everything. "
 	if mgr != nil {
 		desc += "If a command runs past the soft timeout (20s), it is automatically promoted to a background process instead of being killed; monitor it with process(action=\"wait\"|\"logs\"). "
@@ -83,6 +83,7 @@ func addRunCommand(s *mcp.Server, run *runner.Runner, mgr *procman.Manager, name
 			}, procman.DefaultAutoPromoteTimeout)
 			if err == nil {
 				if epRes.Promoted {
+					epRes.Info = publicProcessInfo(ctx, resolveWorkspace(ctx, ws), epRes.Info)
 					result := textResult(formatPromotedResult(epRes, procman.DefaultAutoPromoteTimeout, processControlAllowed(activeMgr)))
 					result.Meta = promotedMetaWith(namespace, epRes.Info)
 					return result, nil, nil

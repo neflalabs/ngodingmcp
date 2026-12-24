@@ -10,11 +10,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/procman"
 	"ngodingmcp/internal/runner"
 )
@@ -58,8 +60,41 @@ func processControlAllowed(mgr *procman.Manager) bool {
 	return mgr.Tier() == "" || runner.AllowProcessControl(mgr.Tier())
 }
 
+func publicProcessInfo(ctx context.Context, ws Workspace, info procman.Info) procman.Info {
+	if ws == nil {
+		return info
+	}
+	if p, ok := auth.PrincipalFrom(ctx); ok && p.Has(auth.ScopeAdmin) {
+		return info
+	}
+	root := ws.Root()
+	if info.Dir != "" {
+		if rel, err := filepath.Rel(root, info.Dir); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			info.Dir = filepath.ToSlash(rel)
+		} else {
+			info.Dir = ""
+		}
+	}
+	if len(info.Argv) > 0 {
+		argv := append([]string(nil), info.Argv...)
+		for i, a := range argv {
+			if filepath.IsAbs(a) {
+				if rel, err := filepath.Rel(root, a); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+					argv[i] = filepath.ToSlash(rel)
+				} else {
+					argv[i] = filepath.Base(a)
+				}
+			} else {
+				argv[i] = ws.ScrubPaths(a)
+			}
+		}
+		info.Argv = argv
+	}
+	return info
+}
+
 // addProcessTools registers the consolidated process and sysproc tools backed by mgr.
-func addProcessTools(s *mcp.Server, mgr *procman.Manager) {
+func addProcessTools(s *mcp.Server, ws Workspace, mgr *procman.Manager) {
 	allowControl := processControlAllowed(mgr)
 	desc := "Manage background processes (no shell). action: start, list, logs, wait"
 	if allowControl {
@@ -83,6 +118,7 @@ func addProcessTools(s *mcp.Server, mgr *procman.Manager) {
 		Annotations: ann,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in processArgs) (*mcp.CallToolResult, any, error) {
 		activeMgr := resolveProcesses(ctx, mgr)
+		activeWS := resolveWorkspace(ctx, ws)
 		switch strings.ToLower(strings.TrimSpace(in.Action)) {
 		case "start":
 			argv := append(strings.Fields(in.Command), in.Args...)
@@ -108,6 +144,7 @@ func addProcessTools(s *mcp.Server, mgr *procman.Manager) {
 				}
 				return nil, nil, err
 			}
+			info = publicProcessInfo(ctx, activeWS, info)
 			text := fmt.Sprintf("started %s (pid %d): %s", info.Name, info.PID, info.ArgvString())
 			if info.Dir != "" {
 				text += "\ncwd: " + info.Dir
@@ -116,6 +153,9 @@ func addProcessTools(s *mcp.Server, mgr *procman.Manager) {
 			return textResult(text), processInfoOut{Info: info}, nil
 		case "list":
 			procs := activeMgr.List()
+			for i := range procs {
+				procs[i] = publicProcessInfo(ctx, activeWS, procs[i])
+			}
 			var b strings.Builder
 			if len(procs) == 0 {
 				b.WriteString("no processes\n")
@@ -136,6 +176,7 @@ func addProcessTools(s *mcp.Server, mgr *procman.Manager) {
 			if err != nil {
 				return nil, nil, err
 			}
+			info = publicProcessInfo(ctx, activeWS, info)
 			timestamps := in.Timestamps == nil || *in.Timestamps
 			var b strings.Builder
 			fmt.Fprintf(&b, "%s (%s, pid %d, %s)\n", info.Name, processStatus(info), info.PID, formatDuration(info.DurationMS))
@@ -163,6 +204,7 @@ func addProcessTools(s *mcp.Server, mgr *procman.Manager) {
 			if err != nil {
 				return nil, nil, err
 			}
+			info = publicProcessInfo(ctx, activeWS, info)
 			if !done {
 				// Token-efficient status line: never re-dump logs while running.
 				res := textResult(fmt.Sprintf("still running: %s (pid: %d, elapsed: %s)", info.Name, info.PID, formatDuration(info.DurationMS)))
@@ -208,6 +250,7 @@ func addProcessTools(s *mcp.Server, mgr *procman.Manager) {
 			if err != nil {
 				return nil, nil, err
 			}
+			info = publicProcessInfo(ctx, activeWS, info)
 			return textResult(fmt.Sprintf("%s %s", info.Name, stopState(info, wait))), processInfoOut{Info: info}, nil
 		case "restart":
 			if !processControlAllowed(activeMgr) {
@@ -217,12 +260,16 @@ func addProcessTools(s *mcp.Server, mgr *procman.Manager) {
 			if err != nil {
 				return nil, nil, err
 			}
+			info = publicProcessInfo(ctx, activeWS, info)
 			return textResult(fmt.Sprintf("restarted %s (pid %d): %s", info.Name, info.PID, info.ArgvString())), processInfoOut{Info: info}, nil
 		case "stop_all":
 			if !processControlAllowed(activeMgr) {
 				return nil, nil, fmt.Errorf("process action=stop_all requires tier ops")
 			}
 			procs := activeMgr.StopAll(ctx, seconds(in.TimeoutSeconds))
+			for i := range procs {
+				procs[i] = publicProcessInfo(ctx, activeWS, procs[i])
+			}
 			running := 0
 			for _, p := range procs {
 				if p.Running {

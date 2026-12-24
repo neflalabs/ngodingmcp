@@ -294,7 +294,7 @@ export function toggleShortcutsHelp() {
 function getTreeRows() {
   const tree = $("tree");
   if (!tree) return [];
-  return Array.from(tree.querySelectorAll("li.node, li.tree-item, [data-path]")).filter((el) => {
+  return Array.from(tree.querySelectorAll(".node")).filter((el) => {
     return el.offsetParent !== null;
   });
 }
@@ -302,7 +302,7 @@ function getTreeRows() {
 function getSearchResultRows() {
   const box = $("searchResults");
   if (!box || box.classList.contains("hidden")) return [];
-  return Array.from(box.querySelectorAll(".search-item, li, button")).filter((el) => el.offsetParent !== null);
+  return Array.from(box.querySelectorAll(".hit")).filter((el) => el.offsetParent !== null);
 }
 
 function focusRelativeRow(rows, currentEl, delta) {
@@ -320,9 +320,10 @@ function focusRelativeRow(rows, currentEl, delta) {
 function handleTreeKey(ev) {
   const tree = $("tree");
   if (!tree || !tree.contains(ev.target)) return false;
+  if (ev.target.closest("button, a, input, textarea, select")) return false;
   const rows = getTreeRows();
   if (!rows.length) return false;
-  const cur = ev.target.closest("li.node, li.tree-item, [data-path]") || rows[0];
+  const cur = ev.target.closest(".node") || rows[0];
 
   if (ev.key === "ArrowDown" || (!ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key === "j")) {
     ev.preventDefault();
@@ -341,7 +342,7 @@ function handleTreeKey(ev) {
     const isDir = cur.dataset.type === "dir" || cur.classList.contains("dir");
     if (isDir) {
       ev.preventDefault();
-      if (!cur.classList.contains("expanded") && !cur.classList.contains("open")) {
+      if (!cur.classList.contains("open")) {
         cur.click();
       } else {
         focusRelativeRow(rows, cur, 1);
@@ -351,7 +352,7 @@ function handleTreeKey(ev) {
   }
   if (ev.key === "ArrowLeft") {
     const isDir = cur.dataset.type === "dir" || cur.classList.contains("dir");
-    if (isDir && (cur.classList.contains("expanded") || cur.classList.contains("open"))) {
+    if (isDir && cur.classList.contains("open")) {
       ev.preventDefault();
       cur.click();
       return true;
@@ -391,7 +392,7 @@ function handleSearchResultsKey(ev) {
     }
     return focusRelativeRow(rows, ev.target, -1);
   }
-  if (ev.key === "Enter" && box.contains(ev.target)) {
+  if ((ev.key === "Enter" || ev.key === " ") && box.contains(ev.target)) {
     ev.preventDefault();
     ev.target.click();
     return true;

@@ -26,6 +26,9 @@ func TestAPIAuthorizationScopesAndClientToken(t *testing.T) {
 			Workspaces: []WorkspaceItem{
 				{Name: "proj", Path: "/secret/host/path/proj", Active: true},
 			},
+			ActiveSessions: []ActiveSessionItem{
+				{ShortID: "s1", Root: "/secret/host/path/proj"},
+			},
 		},
 	})
 	api := ui.API()
@@ -115,6 +118,9 @@ func TestAPIAuthorizationScopesAndClientToken(t *testing.T) {
 	if len(gotList.Workspaces) != 1 || gotList.Workspaces[0].Path != "proj" {
 		t.Fatalf("readOnly Workspaces = %+v, want path %q", gotList.Workspaces, "proj")
 	}
+	if len(gotList.ActiveSessions) != 1 || gotList.ActiveSessions[0].Root != "proj" {
+		t.Fatalf("readOnly ActiveSessions = %+v, want root %q", gotList.ActiveSessions, "proj")
+	}
 
 	// Admin UI session still sees full host paths.
 	rec = httptest.NewRecorder()
@@ -130,6 +136,9 @@ func TestAPIAuthorizationScopesAndClientToken(t *testing.T) {
 	}
 	if gotList.ActiveRoot != "/secret/host/path/proj" || len(gotList.WorkspaceRoots) != 1 {
 		t.Fatalf("admin GET /workspaces unexpectedly redacted: %+v", gotList)
+	}
+	if len(gotList.ActiveSessions) != 1 || gotList.ActiveSessions[0].Root != "/secret/host/path/proj" {
+		t.Fatalf("admin ActiveSessions unexpectedly redacted: %+v", gotList.ActiveSessions)
 	}
 
 	// Client token: always forbidden on /api/*.
