@@ -791,12 +791,12 @@
       "idempotentHint": false,
       "readOnlyHint": false
     },
-    "description": "Manage background processes (no shell). action: start, list, logs, stop, restart or stop_all. Allowed prefixes: go test, go vet. Exact commands (no extra args): bun run dev. ",
+    "description": "Manage background processes (no shell). action: start, list, logs, wait, stop, restart or stop_all. Allowed prefixes: go test, go vet. Exact commands (no extra args): bun run dev. ",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
         "action": {
-          "description": "start, list, logs, stop, restart or stop_all",
+          "description": "start, list, logs, wait, stop, restart or stop_all",
           "type": "string"
         },
         "after_seq": {
@@ -828,8 +828,12 @@
           "description": "env vars: PORT, HOST, HOSTNAME, NODE_ENV, BUN_ENV, CI (start)",
           "type": "object"
         },
+        "full": {
+          "description": "return the complete output instead of the compact default (wait)",
+          "type": "boolean"
+        },
         "name": {
-          "description": "process name (start/logs/stop/restart)",
+          "description": "process name (start/logs/wait/stop/restart)",
           "type": "string"
         },
         "tail_lines": {
@@ -837,7 +841,7 @@
           "type": "integer"
         },
         "timeout_seconds": {
-          "description": "timeout in seconds (start/stop/restart/stop_all)",
+          "description": "timeout in seconds (start/wait/stop/restart/stop_all; wait defaults to 25s, max 45s)",
           "type": "integer"
         },
         "timestamps": {
@@ -1125,7 +1129,7 @@
       "idempotentHint": false,
       "readOnlyHint": false
     },
-    "description": "Run an allowlisted command in the workspace root (no shell); output is compacted by default, full=true for everything. Allowed prefixes: go test, go vet. Exact commands (no extra args): bun run dev. ",
+    "description": "Run an allowlisted command in the workspace root (no shell); output is compacted by default, full=true for everything. If a command runs past the soft timeout (20s), it is automatically promoted to a background process instead of being killed; monitor it with process(action=\"wait\"|\"logs\"). Allowed prefixes: go test, go vet. Exact commands (no extra args): bun run dev. ",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1137,6 +1141,13 @@
           "type": [
             "null",
             "array"
+          ]
+        },
+        "auto_background": {
+          "description": "promote long-running commands to a background process after the soft timeout (default true when process manager is enabled)",
+          "type": [
+            "null",
+            "boolean"
           ]
         },
         "command": {

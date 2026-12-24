@@ -106,6 +106,27 @@ func (b *logBuffer) Dropped() bool {
 	return b.dropped
 }
 
+// Text returns all retained lines joined with newlines, including any
+// unterminated trailing partial line.
+func (b *logBuffer) Text() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var sb strings.Builder
+	for i, line := range b.lines {
+		if i > 0 {
+			sb.WriteByte('\n')
+		}
+		sb.WriteString(line.Text)
+	}
+	if len(b.partial) > 0 {
+		if sb.Len() > 0 {
+			sb.WriteByte('\n')
+		}
+		sb.WriteString(sanitizeLine(string(b.partial)))
+	}
+	return sb.String()
+}
+
 func (b *logBuffer) Match(re *regexp.Regexp) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()

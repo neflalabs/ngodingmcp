@@ -20,19 +20,20 @@ import (
 )
 
 type processArgs struct {
-	Action         string            `json:"action" jsonschema:"start, list, logs, stop, restart or stop_all"`
-	Name           string            `json:"name,omitempty" jsonschema:"process name (start/logs/stop/restart)"`
+	Action         string            `json:"action" jsonschema:"start, list, logs, wait, stop, restart or stop_all"`
+	Name           string            `json:"name,omitempty" jsonschema:"process name (start/logs/wait/stop/restart)"`
 	Command        string            `json:"command,omitempty" jsonschema:"allowlisted command, e.g. \"bun run dev\" (start)"`
 	Args           []string          `json:"args,omitempty" jsonschema:"additional command arguments (start)"`
 	Cwd            string            `json:"cwd,omitempty" jsonschema:"working directory relative to workspace root (start)"`
 	Env            map[string]string `json:"env,omitempty" jsonschema:"env vars: PORT, HOST, HOSTNAME, NODE_ENV, BUN_ENV, CI (start)"`
 	WaitForLog     string            `json:"wait_for_log,omitempty" jsonschema:"regex output must match before start returns (start)"`
 	WaitForPort    int               `json:"wait_for_port,omitempty" jsonschema:"TCP port that must accept connections (start)"`
-	TimeoutSeconds int               `json:"timeout_seconds,omitempty" jsonschema:"timeout in seconds (start/stop/restart/stop_all)"`
+	TimeoutSeconds int               `json:"timeout_seconds,omitempty" jsonschema:"timeout in seconds (start/wait/stop/restart/stop_all; wait defaults to 25s, max 45s)"`
 	TailLines      int               `json:"tail_lines,omitempty" jsonschema:"trailing lines when after_seq is 0, default 100 (logs)"`
 	AfterSeq       int64             `json:"after_seq,omitempty" jsonschema:"nextSeq from previous logs call (logs)"`
 	Timestamps     *bool             `json:"timestamps,omitempty" jsonschema:"prefix log lines with time, default true (logs)"`
 	Wait           *bool             `json:"wait,omitempty" jsonschema:"wait for exit, default true (stop)"`
+	Full           bool              `json:"full,omitempty" jsonschema:"return the complete output instead of the compact default (wait)"`
 }
 
 type processInfoOut struct {
@@ -60,7 +61,7 @@ func processControlAllowed(mgr *procman.Manager) bool {
 // addProcessTools registers the consolidated process and sysproc tools backed by mgr.
 func addProcessTools(s *mcp.Server, mgr *procman.Manager) {
 	allowControl := processControlAllowed(mgr)
-	desc := "Manage background processes (no shell). action: start, list, logs"
+	desc := "Manage background processes (no shell). action: start, list, logs, wait"
 	if allowControl {
 		desc += ", stop, restart or stop_all"
 	}
@@ -157,6 +158,47 @@ func addProcessTools(s *mcp.Server, mgr *procman.Manager) {
 				Truncated: logs.Truncated,
 				Dropped:   logs.Dropped,
 			}, nil
+		case "wait":
+			info, done, err := activeMgr.Wait(ctx, in.Name, seconds(in.TimeoutSeconds))
+			if err != nil {
+				return nil, nil, err
+			}
+			if !done {
+				// Token-efficient status line: never re-dump logs while running.
+				res := textResult(fmt.Sprintf("still running: %s (pid: %d, elapsed: %s)", info.Name, info.PID, formatDuration(info.DurationMS)))
+				res.Meta = mcp.Meta{defaultMetaNamespace + "/running": true}
+				return res, processInfoOut{Info: info}, nil
+			}
+			_, logs, err := activeMgr.Logs(in.Name, 200, 0)
+			if err != nil {
+				return nil, nil, err
+			}
+			raw := formatLogLines(logs, false)
+			output, compacted := raw, false
+			if !in.Full {
+				output, compacted = compactRunOutput(info.Argv, raw)
+			}
+			var b strings.Builder
+			fmt.Fprintf(&b, "%s (exited, exit code: %d, duration: %s)\n", info.Name, info.ExitCode, formatDuration(info.DurationMS))
+			if output != "" {
+				b.WriteString("\n")
+				b.WriteString(output)
+				if !strings.HasSuffix(output, "\n") {
+					b.WriteString("\n")
+				}
+			}
+			if compacted {
+				b.WriteString("[compact output; set full=true for the complete transcript]\n")
+			}
+			if logs.Dropped {
+				b.WriteString("[output truncated]\n")
+			}
+			res := textResult(b.String())
+			res.Meta = mcp.Meta{
+				defaultMetaNamespace + "/running":  false,
+				defaultMetaNamespace + "/exitCode": info.ExitCode,
+			}
+			return res, processInfoOut{Info: info}, nil
 		case "stop":
 			if !processControlAllowed(activeMgr) {
 				return nil, nil, fmt.Errorf("process action=stop requires tier ops")
@@ -190,9 +232,9 @@ func addProcessTools(s *mcp.Server, mgr *procman.Manager) {
 			return textResult(fmt.Sprintf("stopped processes; %d still running", running)), listProcessesOut{Processes: procs}, nil
 		default:
 			if processControlAllowed(activeMgr) {
-				return nil, nil, fmt.Errorf("unknown action %q; use start, list, logs, stop, restart or stop_all", in.Action)
+				return nil, nil, fmt.Errorf("unknown action %q; use start, list, logs, wait, stop, restart or stop_all", in.Action)
 			}
-			return nil, nil, fmt.Errorf("unknown action %q; use start, list or logs", in.Action)
+			return nil, nil, fmt.Errorf("unknown action %q; use start, list, logs or wait", in.Action)
 		}
 	})
 

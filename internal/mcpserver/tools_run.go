@@ -6,12 +6,14 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"ngodingmcp/internal/procman"
 	"ngodingmcp/internal/runner"
 )
 
@@ -21,10 +23,14 @@ type runCommandArgs struct {
 	Cwd            string   `json:"cwd,omitempty" jsonschema:"working directory relative to the workspace root"`
 	TimeoutSeconds int      `json:"timeout_seconds,omitempty" jsonschema:"timeout in seconds (capped by the server)"`
 	Full           bool     `json:"full,omitempty" jsonschema:"return the complete output instead of the compact default"`
+	AutoBackground *bool    `json:"auto_background,omitempty" jsonschema:"promote long-running commands to a background process after the soft timeout (default true when process manager is enabled)"`
 }
 
-func addRunCommand(s *mcp.Server, run *runner.Runner, namespace string) {
+func addRunCommand(s *mcp.Server, run *runner.Runner, mgr *procman.Manager, namespace string) {
 	desc := "Run an allowlisted command in the workspace root (no shell); output is compacted by default, full=true for everything. "
+	if mgr != nil {
+		desc += "If a command runs past the soft timeout (20s), it is automatically promoted to a background process instead of being killed; monitor it with process(action=\"wait\"|\"logs\"). "
+	}
 	if t := run.Tier(); t != "" {
 		desc += runner.TierSummary(t)
 	} else {
@@ -47,16 +53,54 @@ func addRunCommand(s *mcp.Server, run *runner.Runner, namespace string) {
 		}
 
 		activeRun := resolveRunner(ctx, run)
+		activeMgr := resolveProcesses(ctx, mgr)
 		timeout := activeRun.Timeout()
+		shortCallerTimeout := false
 		if in.TimeoutSeconds > 0 {
 			// A shorter caller deadline stays an error (ErrCallerDeadline).
 			// At or above the runner timeout, let the runner enforce its own
 			// limit so a capped request still reports a timedOut result.
 			requested := time.Duration(in.TimeoutSeconds) * time.Second
 			if requested > 0 && requested < timeout {
+				shortCallerTimeout = true
 				var cancel context.CancelFunc
 				ctx, cancel = context.WithTimeout(ctx, requested)
 				defer cancel()
+			}
+		}
+
+		autoEnabled := in.AutoBackground == nil || *in.AutoBackground
+		canPromote := activeMgr != nil &&
+			autoEnabled &&
+			!shortCallerTimeout &&
+			!runner.IsRestart(argv) &&
+			timeout > procman.DefaultAutoPromoteTimeout
+
+		if canPromote {
+			epRes, err := activeMgr.RunOrPromote(ctx, procman.StartOptions{
+				Argv: argv,
+				Dir:  in.Cwd,
+			}, procman.DefaultAutoPromoteTimeout)
+			if err == nil {
+				if epRes.Promoted {
+					result := textResult(formatPromotedResult(epRes, procman.DefaultAutoPromoteTimeout, processControlAllowed(activeMgr)))
+					result.Meta = promotedMetaWith(namespace, epRes.Info)
+					return result, nil, nil
+				}
+				res := runner.Result{
+					Argv:       epRes.Info.Argv,
+					ExitCode:   epRes.Info.ExitCode,
+					Output:     epRes.Output,
+					Truncated:  epRes.Truncated,
+					DurationMS: epRes.Info.DurationMS,
+				}
+				result := textResult(formatRunResult(res, timeout, in.Full))
+				result.Meta = runMetaWith(namespace, res)
+				return result, nil, nil
+			}
+			// When procman is full, fall back smoothly to synchronous run_command.
+			if !errors.Is(err, procman.ErrTooMany) {
+				return nil, nil, err
 			}
 		}
 
@@ -68,6 +112,39 @@ func addRunCommand(s *mcp.Server, run *runner.Runner, namespace string) {
 		result.Meta = runMetaWith(namespace, res)
 		return result, nil, nil
 	})
+}
+
+func promotedMetaWith(namespace string, info procman.Info) mcp.Meta {
+	_, timedKey := metaKeys(namespace)
+	return mcp.Meta{
+		namespace + "/promoted":    true,
+		namespace + "/processName": info.Name,
+		namespace + "/pid":         info.PID,
+		timedKey:                   false,
+	}
+}
+
+func formatPromotedResult(res procman.EphemeralResult, after time.Duration, allowStop bool) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "$ %s\n", runner.FormatArgv(res.Info.Argv))
+	fmt.Fprintf(&b, "status: running_in_background (promoted after %s)\n", after)
+	fmt.Fprintf(&b, "process: %s (pid: %d)\n", res.Info.Name, res.Info.PID)
+	if res.Info.Dir != "" {
+		fmt.Fprintf(&b, "cwd: %s\n", res.Info.Dir)
+	}
+	if strings.TrimSpace(res.Output) != "" {
+		b.WriteString("\n[initial output]\n")
+		b.WriteString(res.Output)
+		if !strings.HasSuffix(res.Output, "\n") {
+			b.WriteString("\n")
+		}
+	}
+	if allowStop {
+		fmt.Fprintf(&b, "\n[still running; use process(action=\"wait\", name=\"%s\"), process(action=\"logs\", name=\"%s\"), or process(action=\"stop\", name=\"%s\")]\n", res.Info.Name, res.Info.Name, res.Info.Name)
+	} else {
+		fmt.Fprintf(&b, "\n[still running; use process(action=\"wait\", name=\"%s\") or process(action=\"logs\", name=\"%s\")]\n", res.Info.Name, res.Info.Name)
+	}
+	return b.String()
 }
 
 // _meta keys are namespaced as the MCP spec asks for implementation-specific

@@ -23,6 +23,7 @@ type Process struct {
 	startedAt    time.Time
 	done         chan struct{}
 	onChange     func()
+	ephemeral    bool
 
 	mu       sync.Mutex
 	pid      int
@@ -61,8 +62,11 @@ func (p *Process) wait() {
 	}
 	p.mu.Unlock()
 	close(p.done)
-	if p.onChange != nil {
-		p.onChange()
+	p.mu.Lock()
+	cb := p.onChange
+	p.mu.Unlock()
+	if cb != nil {
+		cb()
 	}
 }
 
@@ -85,8 +89,11 @@ func (p *Process) waitAdopted() {
 	}
 	p.mu.Unlock()
 	close(p.done)
-	if p.onChange != nil {
-		p.onChange()
+	p.mu.Lock()
+	cb := p.onChange
+	p.mu.Unlock()
+	if cb != nil {
+		cb()
 	}
 }
 
@@ -105,6 +112,13 @@ func (p *Process) endedTime() time.Time {
 func (p *Process) setReady() {
 	p.mu.Lock()
 	p.ready = true
+	p.mu.Unlock()
+}
+
+func (p *Process) promote(onChange func()) {
+	p.mu.Lock()
+	p.ephemeral = false
+	p.onChange = onChange
 	p.mu.Unlock()
 }
 
