@@ -411,7 +411,6 @@
 .rail-unpushed-pill {
   display: inline-flex;
   align-items: center;
-  margin-left: 6px;
   padding: 0 5px;
   border-radius: 4px;
   font-family: var(--mono);
@@ -420,7 +419,6 @@
   line-height: 1.5;
   color: var(--warning);
   background: color-mix(in srgb, var(--warning) 15%, transparent);
-  vertical-align: middle;
 }
 
 .rail-non-git {
