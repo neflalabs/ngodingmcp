@@ -1159,6 +1159,7 @@
     min-height: 0;
   }
   .hub-mobile-back { display: inline-flex; }
+  .changes-workbench[data-lens="changes"] #btnHubBackToRail { display: none; }
   .changes-workbench[data-mobile-view="rail"] .changes-inspector { display: none; }
   .changes-workbench[data-mobile-view="files"] .changes-rail,
   .changes-workbench[data-mobile-view="files"] .changes-diff-pane { display: none; }

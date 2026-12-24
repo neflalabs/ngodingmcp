@@ -1126,7 +1126,7 @@ export function bindChanges() {
       }
     });
   }
-  if (btnBackRail) btnBackRail.addEventListener("click", () => { mobileView = "rail"; syncMobileView(); });
+  if (btnBackRail) btnBackRail.addEventListener("click", () => { if (activeLens !== "git") return; mobileView = "rail"; syncMobileView(); });
   if (btnBackFiles) btnBackFiles.addEventListener("click", () => { mobileView = "files"; syncMobileView(); });
 
   if (btnCopy) {
