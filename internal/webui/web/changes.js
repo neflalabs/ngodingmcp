@@ -800,10 +800,24 @@ function renderFilesAndLoadDiff(group) {
     const dir = document.createElement("div");
     dir.className = "changes-file-dir";
     const loc = p.dir || "root";
-    const metaParts = group && group.kind === "mcp"
-      ? (f.oldPath && f.op === "move" ? [getOpActionLabel(f), f.time] : [getOpActionLabel(f), loc, f.time])
-      : [p.dir || ".", f.time];
-    dir.textContent = metaParts.filter(Boolean).join(" · ");
+    const prefixParts = group && group.kind === "mcp"
+      ? (f.oldPath && f.op === "move" ? [getOpActionLabel(f)] : [getOpActionLabel(f), loc])
+      : [p.dir || "."];
+    const prefixText = prefixParts.filter(Boolean).join(" · ");
+    const locSpan = document.createElement("span");
+    locSpan.className = "changes-file-loc";
+    locSpan.textContent = prefixText;
+    dir.appendChild(locSpan);
+    if (f.time) {
+      const sep = document.createElement("span");
+      sep.className = "changes-file-sep";
+      sep.textContent = "·";
+      const timeSpan = document.createElement("span");
+      timeSpan.className = "changes-file-time";
+      timeSpan.textContent = f.time;
+      dir.append(sep, timeSpan);
+    }
+    dir.title = [prefixText, f.time].filter(Boolean).join(" · ");
     info.append(name, dir);
     btn.append(flag, info);
 
@@ -1222,7 +1236,13 @@ export function bindChanges() {
       const idx = commits.indexOf(selectedGroupId);
       const down = ev.key === "j" || ev.key === "ArrowDown";
       const next = down ? Math.min(commits.length - 1, idx + 1) : Math.max(0, idx - 1);
-      if (next !== idx && commits[next]) selectGroup(commits[next], false);
+      if (next !== idx && commits[next]) {
+        selectGroup(commits[next], false);
+        const railSel = modal.querySelector(".changes-rail-item.is-selected, .hub-commit.is-selected, [data-group-id].is-selected");
+        if (railSel && typeof railSel.scrollIntoView === "function") {
+          railSel.scrollIntoView({ block: "nearest" });
+        }
+      }
     } else if ((ev.key === "j" || ev.key === "k" || ev.key === "ArrowDown" || ev.key === "ArrowUp") && activeLens === "changes") {
       const grp = getSelectedGroup();
       const files = getFilesForGroup(grp);
@@ -1233,6 +1253,10 @@ export function bindChanges() {
       if (nextIdx !== selectedFileIdx) {
         selectedFileIdx = nextIdx;
         renderFilesAndLoadDiff(grp);
+        const selectedRow = $("hubFilesList")?.querySelector(".changes-file-row.is-selected");
+        if (selectedRow && typeof selectedRow.scrollIntoView === "function") {
+          selectedRow.scrollIntoView({ block: "nearest" });
+        }
       }
     }
   });
