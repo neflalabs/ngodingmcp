@@ -414,6 +414,8 @@ export function bindTabStateListeners() {
         ? "Live workspace sync active"
         : status === "reconnecting"
         ? "Reconnecting live sync…"
+        : status === "offline"
+        ? "Offline — waiting for network…"
         : "Connecting live sync…";
   });
 }

@@ -143,6 +143,7 @@ func (m *Manager) loadState() {
 			ready:     it.Ready,
 			done:      make(chan struct{}),
 			logs:      newLogBuffer(MaxLogBytes),
+			onChange:  m.saveState,
 		}
 		if alive {
 			tree, err := attachTree(it.PID)

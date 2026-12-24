@@ -146,6 +146,9 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		CreatedAt:               time.Now().Unix(),
 	}
 
+	var evictedID string
+	var evictedClient registeredClient
+	var hasEvicted bool
 	s.mu.Lock()
 	if len(s.clients) >= maxRegisteredClients {
 		// Evict the oldest client that has never been used for a token
@@ -158,6 +161,9 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 				fmt.Sprintf("too many registered clients (limit %d) and all of them are in use; ask the administrator to clear ~/.config/ngodingmcp/oauth.json", maxRegisteredClients))
 			return
 		}
+		evictedID = victim
+		evictedClient = s.clients[victim]
+		hasEvicted = true
 		delete(s.clients, victim)
 	}
 	s.clients[clientID] = client
@@ -167,6 +173,9 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		s.logger.Error("persist oauth state", "err", err)
 		s.mu.Lock()
 		delete(s.clients, clientID)
+		if hasEvicted {
+			s.clients[evictedID] = evictedClient
+		}
 		s.mu.Unlock()
 		writeRegisterError(w, http.StatusInternalServerError,
 			"invalid_client_metadata", "could not persist client registration")

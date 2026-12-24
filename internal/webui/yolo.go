@@ -133,12 +133,18 @@ func (u *UI) handleEnableYolo(w http.ResponseWriter, r *http.Request) {
 		if u.runner == nil {
 			return
 		}
-		active, _ := u.runner.YoloStatus()
+		active, until := u.runner.YoloStatus()
 		u.yoloMu.Lock()
 		expired := u.yoloWasActive && !active
 		if expired {
 			u.yoloWasActive = false
 			u.yoloTimer = nil
+		} else if u.yoloWasActive && active {
+			wait := time.Until(until)
+			if wait <= 0 {
+				wait = 50 * time.Millisecond
+			}
+			u.yoloTimer.Reset(wait)
 		}
 		u.yoloMu.Unlock()
 		if expired {

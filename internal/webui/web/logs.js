@@ -307,6 +307,10 @@ function connectLogsStream() {
       appendRowIfVisible(data);
     }
   };
+  src.onopen = () => {
+    const empty = $("logsStatus");
+    if (empty && empty.textContent === "Reconnecting…") empty.textContent = "";
+  };
   src.onerror = () => {
     const empty = $("logsStatus");
     if (empty) empty.textContent = "Reconnecting…";

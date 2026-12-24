@@ -347,7 +347,7 @@ func isSensitiveKey(key string) bool {
 	return false
 }
 
-var sensitiveQueryRE = regexp.MustCompile(`(?i)([?&](?:token|access_token|refresh_token|id_token|code|api_key|apikey|secret|key|client_secret)=)[^&#\s]+`)
+var sensitiveQueryRE = regexp.MustCompile(`(?i)([?&](?:token|access_token|refresh_token|id_token|code|code_verifier|api_key|apikey|secret|key|client_secret|password|passwd|authorization|cookie)=)[^&#\s]+`)
 
 func redactValue(s string) string {
 	ls := strings.ToLower(s)

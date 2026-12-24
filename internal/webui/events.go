@@ -57,7 +57,9 @@ func (u *UI) handleEvents(w http.ResponseWriter, r *http.Request) {
 		"seq": ws.Revision(),
 		"op":  "hello",
 	})
-	_, _ = fmt.Fprintf(w, "data: %s\n\n", initPayload)
+	if _, err := fmt.Fprintf(w, "data: %s\n\n", initPayload); err != nil {
+		return
+	}
 	flusher.Flush()
 
 	heartbeat := time.NewTicker(25 * time.Second)

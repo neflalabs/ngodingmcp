@@ -177,6 +177,28 @@ func versionImports(src []byte, v string) []byte {
 
 // Static serves embedded CSS/JS under /static/ with content-hash ETags and
 // revalidation so rebuilt binaries never mix stale styles with fresh HTML.
+func acceptsGzip(header string) bool {
+	for _, part := range strings.Split(header, ",") {
+		enc, params, _ := strings.Cut(strings.ToLower(strings.TrimSpace(part)), ";")
+		if strings.TrimSpace(enc) != "gzip" {
+			continue
+		}
+		if params != "" {
+			for _, p := range strings.Split(params, ";") {
+				k, v, ok := strings.Cut(strings.TrimSpace(p), "=")
+				if ok && strings.TrimSpace(k) == "q" {
+					v = strings.TrimSpace(v)
+					if v == "0" || v == "0.0" || v == "0.00" || v == "0.000" {
+						return false
+					}
+				}
+			}
+		}
+		return true
+	}
+	return false
+}
+
 func (u *UI) Static() http.Handler {
 	meta := getStaticMeta()
 	fileServer := http.FileServer(http.FS(meta.sub))
@@ -187,7 +209,7 @@ func (u *UI) Static() http.Handler {
 			w.Header().Set("Cache-Control", "no-cache")
 			if len(asset.gzipBody) > 0 {
 				w.Header().Add("Vary", "Accept-Encoding")
-				if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") && r.Header.Get("Range") == "" {
+				if acceptsGzip(r.Header.Get("Accept-Encoding")) && r.Header.Get("Range") == "" {
 					w.Header().Set("ETag", "W/"+strings.TrimSuffix(asset.etag, `"`)+`-gz"`)
 					w.Header().Set("Content-Encoding", "gzip")
 					http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(asset.gzipBody))

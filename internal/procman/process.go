@@ -128,10 +128,12 @@ func (p *Process) kill() error {
 
 // escalate force-kills a process that ignored the graceful signal.
 func (p *Process) escalate(grace time.Duration) {
+	t := time.NewTimer(grace)
+	defer t.Stop()
 	select {
 	case <-p.done:
 		return
-	case <-time.After(grace):
+	case <-t.C:
 		_ = p.kill()
 	}
 }

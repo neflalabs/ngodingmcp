@@ -907,16 +907,9 @@
     border-right: 0;
     border-bottom: 1px solid var(--border);
   }
-  .logs-hub-layout {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr);
-  }
   .logs-hub-sidebar {
     border-right: 0;
     border-bottom: 1px solid var(--border);
-  }
-  .logs-stat-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
