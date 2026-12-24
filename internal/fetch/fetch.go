@@ -20,8 +20,10 @@ package fetch
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +31,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"syscall"
@@ -168,6 +171,14 @@ func (c *Client) AllowHosts() []string { return c.opts.AllowHosts }
 // Download fetches rawURL and stores it at dest inside ws. When wantSHA256 is
 // set (64 hex characters), the data must match it or nothing is written.
 func (c *Client) Download(ctx context.Context, ws Workspace, rawURL, dest string, overwrite bool, wantSHA256 string) (Result, error) {
+	return c.DownloadWithCommitLock(ctx, ws, rawURL, dest, overwrite, wantSHA256, nil)
+}
+
+// DownloadWithCommitLock behaves like Download, but streams the network body
+// into a temporary file first and invokes commitLock (when non-nil) only
+// around the final atomic workspace write so callers never hold a write mutex
+// across slow HTTPS downloads.
+func (c *Client) DownloadWithCommitLock(ctx context.Context, ws Workspace, rawURL, dest string, overwrite bool, wantSHA256 string, commitLock func() func()) (Result, error) {
 	wantSHA256 = strings.ToLower(strings.TrimSpace(wantSHA256))
 	if wantSHA256 != "" && !sha256Hex.MatchString(wantSHA256) {
 		return Result{}, errors.New("sha256 must be 64 hexadecimal characters")
@@ -212,7 +223,40 @@ func (c *Client) Download(ctx context.Context, ws Workspace, rawURL, dest string
 			return nil
 		}
 	}
-	res, err := ws.WriteStream(dest, resp.Body, workspace.StreamOptions{
+
+	src := io.Reader(resp.Body)
+	if commitLock != nil {
+		tmp, err := os.CreateTemp("", "ngodingmcp-dl-*")
+		if err != nil {
+			return Result{}, fmt.Errorf("download from %s: %w", host, err)
+		}
+		tmpName := tmp.Name()
+		defer func() {
+			_ = tmp.Close()
+			_ = os.Remove(tmpName)
+		}()
+		hasher := sha256.New()
+		n, err := io.Copy(io.MultiWriter(tmp, hasher), io.LimitReader(resp.Body, c.opts.MaxBytes+1))
+		if err != nil {
+			return Result{}, fmt.Errorf("download from %s: %w", host, stripURL(err))
+		}
+		if n > c.opts.MaxBytes {
+			return Result{}, fmt.Errorf("download from %s: %w of %d bytes", host, workspace.ErrStreamTooLarge, c.opts.MaxBytes)
+		}
+		if verify != nil {
+			if err := verify(hex.EncodeToString(hasher.Sum(nil))); err != nil {
+				return Result{}, fmt.Errorf("download from %s: %w", host, err)
+			}
+		}
+		if _, err := tmp.Seek(0, io.SeekStart); err != nil {
+			return Result{}, fmt.Errorf("download from %s: %w", host, err)
+		}
+		src = tmp
+		unlock := commitLock()
+		defer unlock()
+	}
+
+	res, err := ws.WriteStream(dest, src, workspace.StreamOptions{
 		MaxBytes:  c.opts.MaxBytes,
 		Overwrite: overwrite,
 		Verify:    verify,

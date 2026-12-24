@@ -50,10 +50,10 @@ func addDownloadFile(s *mcp.Server, ws Workspace, dl *fetch.Client) {
 		if strings.TrimSpace(in.Path) == "" {
 			return nil, downloadFileOut{}, fmt.Errorf("path is required")
 		}
-		unlock := lockWrite(ctx)
-		defer unlock()
 		activeWS := resolveWorkspace(ctx, ws)
-		res, err := dl.Download(ctx, activeWS, in.SourceURL, in.Path, in.Overwrite, in.SHA256)
+		res, err := dl.DownloadWithCommitLock(ctx, activeWS, in.SourceURL, in.Path, in.Overwrite, in.SHA256, func() func() {
+			return lockWrite(ctx)
+		})
 		if err != nil {
 			return nil, downloadFileOut{}, err
 		}
