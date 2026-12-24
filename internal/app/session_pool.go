@@ -396,11 +396,24 @@ func (r *sessionRegistry) sweepIdle(ttl time.Duration) int {
 type poolEntry struct {
 	root        string
 	ws          *workspace.Workspace
-	runner      *runner.Runner
+	runner      atomic.Pointer[runner.Runner]
 	procs       *procman.Manager
 	writeMu     sync.Mutex // serializes file mutations, download_file, and git writes
 	stopForward func()
 	lastUsed    time.Time
+}
+
+func (e *poolEntry) getRunner() *runner.Runner {
+	if e == nil {
+		return nil
+	}
+	return e.runner.Load()
+}
+
+func (e *poolEntry) setRunner(r *runner.Runner) {
+	if e != nil {
+		e.runner.Store(r)
+	}
 }
 
 func (e *poolEntry) runningProcesses() []string {
@@ -495,6 +508,12 @@ func (p *workspacePool) getOrCreate(settings workspace.Settings) (*poolEntry, er
 	if existing, ok := p.entries[settings.Root]; ok {
 		existing.lastUsed = p.now()
 		p.mu.Unlock()
+		if created.stopForward != nil {
+			created.stopForward()
+		}
+		if created.procs != nil {
+			_ = created.procs.Shutdown(context.Background())
+		}
 		return existing, nil
 	}
 	created.lastUsed = p.now()

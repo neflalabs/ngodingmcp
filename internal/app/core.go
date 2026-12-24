@@ -277,13 +277,14 @@ func NewCore(cfg Config) (*Core, error) {
 				}
 			}
 		}()
-		return &poolEntry{
+		entry := &poolEntry{
 			root:        pws.Root(),
 			ws:          pws,
-			runner:      prun,
 			procs:       pprocs,
 			stopForward: stopForward,
-		}, nil
+		}
+		entry.setRunner(prun)
+		return entry, nil
 	})
 	pool.onEvict = historyCache.evict
 	// Do not seed the pool with ws/runner/procs: those pointers belong to

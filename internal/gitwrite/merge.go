@@ -102,7 +102,11 @@ func (g *Git) Merge(ctx context.Context, o MergeOptions) (MergeResult, error) {
 	if o.FFOnly && ahead > 0 {
 		return res, fmt.Errorf("cannot fast-forward: %s has %d commit(s) that %s does not have; run without ff_only to create a merge commit", cur, ahead, ref)
 	}
-	if diffOut, err := g.gitExact(ctx, "diff", "-z", "--name-only", "HEAD.."+ref); err == nil {
+	if !g.ws.AllowSensitive() {
+		diffOut, err := g.gitExact(ctx, "diff", "-z", "--name-only", "HEAD..."+ref)
+		if err != nil {
+			return res, fmt.Errorf("merge refused: unable to inspect changed files for %s: %w", ref, err)
+		}
 		for _, f := range strings.Split(diffOut, "\x00") {
 			if f = strings.TrimSpace(f); f != "" && workspace.IsSensitive(f) {
 				return res, fmt.Errorf("merge refused: %s touches sensitive file %q", ref, f)

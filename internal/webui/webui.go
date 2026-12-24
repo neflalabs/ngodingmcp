@@ -181,7 +181,7 @@ func apiScope(r *http.Request) auth.Scope {
 		return auth.ScopeAdmin
 	case r.Method == http.MethodGet || r.Method == http.MethodHead:
 		return auth.ScopeRead
-	case strings.HasPrefix(p, "/processes"), strings.HasPrefix(p, "/yolo"):
+	case strings.HasPrefix(p, "/processes"), strings.HasPrefix(p, "/yolo"), strings.HasPrefix(p, "/workspaces"), r.Method == http.MethodDelete && p == "/changes":
 		return auth.ScopeAdmin
 	default:
 		return auth.ScopeWrite

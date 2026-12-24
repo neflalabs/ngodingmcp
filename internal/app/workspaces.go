@@ -140,7 +140,7 @@ func (m *workspaceManager) ResolveSession(id string) (mcpserver.SessionContext, 
 				ID:        id,
 				Name:      name,
 				Workspace: e.ws,
-				Runner:    e.runner,
+				Runner:    e.getRunner(),
 				Processes: e.procs,
 				WriteMu:   &e.writeMu,
 			}, true
@@ -685,7 +685,7 @@ func (m *workspaceManager) Save(original string, in webui.WorkspaceInput) (webui
 			}
 			if m.buildRunner != nil {
 				if r, rerr := m.buildRunner(e.ws.Root()); rerr == nil && r != nil {
-					e.runner = r
+					e.setRunner(r)
 					if e.procs != nil {
 						e.procs.SetRunner(r)
 					}
@@ -1182,7 +1182,7 @@ func (m *workspaceManager) ResolveNamedWorkspace(_ context.Context, name string)
 		return mcpserver.SessionContext{
 			Name:      entry.Name,
 			Workspace: e.ws,
-			Runner:    e.runner,
+			Runner:    e.getRunner(),
 			Processes: e.procs,
 			WriteMu:   &e.writeMu,
 		}, nil

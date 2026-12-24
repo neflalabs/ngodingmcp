@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/procman"
 	"ngodingmcp/internal/workspace"
 )
@@ -227,6 +228,13 @@ func (u *UI) handleWorkspaces(w http.ResponseWriter, r *http.Request) {
 			list.RunningProcesses = running
 		} else {
 			list.RunningProcesses = []string{}
+		}
+	}
+	if p, ok := auth.PrincipalFrom(r.Context()); ok && !p.Has(auth.ScopeAdmin) {
+		list.ActiveRoot = filepath.Base(list.ActiveRoot)
+		list.WorkspaceRoots = nil
+		for i := range list.Workspaces {
+			list.Workspaces[i].Path = filepath.Base(list.Workspaces[i].Path)
 		}
 	}
 	writeJSON(w, http.StatusOK, list)

@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,6 +18,16 @@ func TestAPIAuthorizationScopesAndClientToken(t *testing.T) {
 	}
 	authn := auth.New("admin-token-123456789012345678901234567890", "session")
 	ui := New(ws, authn, "test")
+	ui.SetWorkspaces(&stubWorkspacesList{
+		list: WorkspaceList{
+			ActiveName:     "proj",
+			ActiveRoot:     "/secret/host/path/proj",
+			WorkspaceRoots: []string{"/secret/host/path"},
+			Workspaces: []WorkspaceItem{
+				{Name: "proj", Path: "/secret/host/path/proj", Active: true},
+			},
+		},
+	})
 	api := ui.API()
 
 	call := func(p auth.Principal, method, path, body string) int {
@@ -66,14 +77,59 @@ func TestAPIAuthorizationScopesAndClientToken(t *testing.T) {
 	if got := call(writeOnly, http.MethodPut, "/file", `{"path":"ok.txt","content":"x"}`); got != http.StatusOK {
 		t.Fatalf("writeOnly PUT /file = %d, want 200", got)
 	}
-	if got := call(writeOnly, http.MethodPost, "/settings/reveal-token", ""); got != http.StatusForbidden {
-		t.Fatalf("writeOnly POST /settings/reveal-token = %d, want 403", got)
+	for _, tc := range []struct {
+		method, path, body string
+	}{
+		{http.MethodPost, "/settings/reveal-token", ""},
+		{http.MethodPost, "/settings/reveal-client-token", `{"label":"demo"}`},
+		{http.MethodGet, "/settings", ""},
+		{http.MethodPost, "/workspaces", `{"name":"x","path":"/tmp/x"}`},
+		{http.MethodPut, "/workspaces/roots", `{"workspaceRoots":["/tmp"]}`},
+		{http.MethodPost, "/workspaces/foo/activate", ""},
+		{http.MethodDelete, "/workspaces/foo", ""},
+		{http.MethodDelete, "/changes", ""},
+	} {
+		if got := call(writeOnly, tc.method, tc.path, tc.body); got != http.StatusForbidden {
+			t.Fatalf("writeOnly %s %s = %d, want 403", tc.method, tc.path, got)
+		}
 	}
-	if got := call(writeOnly, http.MethodPost, "/settings/reveal-client-token", `{"label":"demo"}`); got != http.StatusForbidden {
-		t.Fatalf("writeOnly POST /settings/reveal-client-token = %d, want 403", got)
+
+	// Read-only principal on GET /workspaces must have host paths redacted.
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/workspaces", nil)
+	req = req.WithContext(auth.WithPrincipal(req.Context(), readOnly))
+	api.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("readOnly GET /workspaces = %d, want 200", rec.Code)
 	}
-	if got := call(writeOnly, http.MethodGet, "/settings", ""); got != http.StatusForbidden {
-		t.Fatalf("writeOnly GET /settings = %d, want 403", got)
+	var gotList WorkspaceList
+	if err := json.Unmarshal(rec.Body.Bytes(), &gotList); err != nil {
+		t.Fatalf("decode GET /workspaces: %v", err)
+	}
+	if gotList.ActiveRoot != "proj" {
+		t.Fatalf("readOnly ActiveRoot = %q, want %q", gotList.ActiveRoot, "proj")
+	}
+	if len(gotList.WorkspaceRoots) != 0 {
+		t.Fatalf("readOnly WorkspaceRoots = %v, want empty", gotList.WorkspaceRoots)
+	}
+	if len(gotList.Workspaces) != 1 || gotList.Workspaces[0].Path != "proj" {
+		t.Fatalf("readOnly Workspaces = %+v, want path %q", gotList.Workspaces, "proj")
+	}
+
+	// Admin UI session still sees full host paths.
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/workspaces", nil)
+	req = req.WithContext(auth.WithPrincipal(req.Context(), admin))
+	api.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin GET /workspaces = %d, want 200", rec.Code)
+	}
+	gotList = WorkspaceList{}
+	if err := json.Unmarshal(rec.Body.Bytes(), &gotList); err != nil {
+		t.Fatalf("decode admin GET /workspaces: %v", err)
+	}
+	if gotList.ActiveRoot != "/secret/host/path/proj" || len(gotList.WorkspaceRoots) != 1 {
+		t.Fatalf("admin GET /workspaces unexpectedly redacted: %+v", gotList)
 	}
 
 	// Client token: always forbidden on /api/*.

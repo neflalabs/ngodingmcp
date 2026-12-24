@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"ngodingmcp/internal/gitutil"
 )
 
 const (
@@ -80,8 +82,13 @@ func (c *cappedWriter) Write(p []byte) (int, error) {
 func (w *Workspace) gitTreePaths(dir string) ([]string, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	if err := gitutil.CheckLocalConfig(ctx, dir); err != nil {
+		return nil, false
+	}
+	cmd := exec.CommandContext(ctx, "git", "-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	cmd.Dir = dir
+	cmd.Env = append(gitutil.SanitizeEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	gitutil.Detach(cmd)
 	var cw cappedWriter
 	cw.limit = maxGitTreeOutputBytes
 	cmd.Stdout = &cw

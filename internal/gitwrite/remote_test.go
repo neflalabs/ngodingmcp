@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"ngodingmcp/internal/workspace"
 )
 
 // noProxy keeps proxy settings of the machine running the tests away from
@@ -440,6 +442,41 @@ func TestMerge(t *testing.T) {
 	gitOut(t, root, "switch", "-q", "main")
 	if mr, err = g.Merge(ctx, MergeOptions{Ref: "ahead", FFOnly: true}); err != nil || !mr.FastForward {
 		t.Fatalf("ff merge = %+v, %v", mr, err)
+	}
+}
+
+func TestMergeSensitiveCheckThreeDotAndAllowSensitive(t *testing.T) {
+	g, root := newGit(t)
+	ctx := context.Background()
+	if _, err := g.Init(ctx, "main"); err != nil {
+		t.Fatal(err)
+	}
+	commitFile(t, root, "base.txt", "base\n", "base")
+
+	// Branch adds only a safe file.
+	gitOut(t, root, "switch", "-q", "-c", "clean-branch")
+	commitFile(t, root, "clean.txt", "ok\n", "add clean")
+
+	// Main adds a sensitive file (.env) after the branch point.
+	// With three-dot diff (HEAD...ref), merging clean-branch must NOT be blocked by HEAD's .env.
+	gitOut(t, root, "switch", "-q", "main")
+	commitFile(t, root, ".env", "SECRET=1\n", "add env on main")
+	if _, err := g.Merge(ctx, MergeOptions{Ref: "clean-branch", Message: "merge clean"}); err != nil {
+		t.Fatalf("merge of clean-branch was blocked by HEAD-only .env: %v", err)
+	}
+
+	// Branch adds a sensitive file (.env.local): must be blocked when AllowSensitive is false.
+	gitOut(t, root, "switch", "-q", "-c", "secret-branch")
+	commitFile(t, root, ".env.local", "TOKEN=2\n", "add env.local")
+	gitOut(t, root, "switch", "-q", "main")
+	if _, err := g.Merge(ctx, MergeOptions{Ref: "secret-branch"}); err == nil {
+		t.Fatal("merge adding .env.local should fail when AllowSensitive is false")
+	}
+
+	// When AllowSensitive is enabled, merging secret-branch must succeed.
+	g.ws.(*workspace.Workspace).SetAllowSensitive(true)
+	if _, err := g.Merge(ctx, MergeOptions{Ref: "secret-branch", Message: "merge secret"}); err != nil {
+		t.Fatalf("merge with AllowSensitive=true failed: %v", err)
 	}
 }
 
