@@ -122,12 +122,149 @@ function updateHeaderContext() {
   }
 }
 
-function opToFlag(op) {
-  if (op === "create") return "A";
+function opToFlag(op, binary) {
+  if (binary) return "B";
+  if (op === "create" || op === "mkdir") return "A";
   if (op === "delete") return "D";
-  if (op === "rename" || op === "move") return "R";
+  if (op === "rename") return "R";
+  if (op === "move") return "MV";
   if (op === "copy") return "C";
   return "M";
+}
+
+function matchesMcpFilter(c, filter) {
+  if (filter === "all") return true;
+  const op = c.op || "edit";
+  if (filter === "edit") return op === "edit" || !!c.binary;
+  if (filter === "create") return op === "create" || op === "mkdir";
+  if (filter === "relocate") return op === "rename" || op === "move";
+  if (filter === "copy") return op === "copy";
+  if (filter === "delete") return op === "delete";
+  return op === filter;
+}
+
+function getOpActionLabel(file) {
+  if (file.binary) return "Binary";
+  switch (file.op) {
+    case "rename": return "Renamed";
+    case "move": return "Moved";
+    case "copy": return "Copied";
+    case "mkdir": return "Created folder";
+    case "create": return "Created";
+    case "delete": return "Deleted";
+    case "edit": return "Edited";
+    default: return file.flag === "R" ? "Renamed" : file.flag === "D" ? "Deleted" : file.flag === "A" ? "Created" : file.flag === "C" ? "Copied" : "Edited";
+  }
+}
+
+function getOpTitle(file) {
+  if (file.binary) return "Binary File Updated";
+  switch (file.op) {
+    case "rename": return "Item Renamed";
+    case "move": return "Item Moved";
+    case "copy": return "Item Copied";
+    case "mkdir": return "Directory Created";
+    case "create": return "File Created";
+    case "delete": return "Item Deleted";
+    default: return "File Updated";
+  }
+}
+
+function getOpNote(file) {
+  if (file.binary) return "Binary file — text diff is not available.";
+  switch (file.op) {
+    case "rename": return "Renamed in place without changing its parent directory. No text diff is recorded for rename operations.";
+    case "move": return "Moved to a different directory. No text diff is recorded for move operations.";
+    case "copy": return "Copied from the source path. The original item remains untouched.";
+    case "mkdir": return "Created a new directory (including any missing parent directories).";
+    case "delete": return "Removed from the workspace. No text diff snapshot is available for this deletion.";
+    default: return "No text diff available for this change.";
+  }
+}
+
+function isMetaOnlyFile(file) {
+  if (!file) return false;
+  if (file.binary) return true;
+  return file.op === "rename" || file.op === "move" || file.op === "copy" || file.op === "mkdir" || file.op === "delete";
+}
+
+function renderMetaSummaryCard(file) {
+  const card = document.createElement("div");
+  card.className = "changes-meta-card";
+
+  const head = document.createElement("div");
+  head.className = "changes-meta-head";
+  const headLeft = document.createElement("div");
+  headLeft.className = "changes-meta-head-left";
+  const flag = document.createElement("span");
+  flag.className = `changes-flag flag-${file.flag || "M"}`;
+  flag.textContent = file.flag || "M";
+  const titleWrap = document.createElement("div");
+  const title = document.createElement("div");
+  title.className = "changes-meta-title";
+  title.textContent = getOpTitle(file);
+  const sub = document.createElement("div");
+  sub.className = "changes-meta-sub";
+  sub.textContent = file.binary ? "Binary asset · No text diff" : "Metadata operation · No text diff";
+  titleWrap.append(title, sub);
+  headLeft.append(flag, titleWrap);
+  head.appendChild(headLeft);
+
+  if (file.src) {
+    const tag = document.createElement("span");
+    tag.className = `changes-src-tag src-${file.src}`;
+    tag.textContent = file.src.toUpperCase();
+    head.appendChild(tag);
+  }
+
+  const body = document.createElement("div");
+  body.className = "changes-meta-body";
+
+  const addPathRow = (label, value, extraCls) => {
+    const row = document.createElement("div");
+    row.className = "changes-meta-row";
+    const lbl = document.createElement("span");
+    lbl.className = "changes-meta-label";
+    lbl.textContent = label;
+    const code = document.createElement("code");
+    code.className = "changes-meta-path" + (extraCls ? " " + extraCls : "");
+    code.textContent = value;
+    row.append(lbl, code);
+    body.appendChild(row);
+  };
+
+  if (file.oldPath) {
+    const isCopy = file.op === "copy";
+    addPathRow(isCopy ? "Source" : "From", file.oldPath, isCopy ? "" : "is-from");
+    addPathRow(isCopy ? "Copied to" : "To", file.path, "is-to");
+  } else {
+    addPathRow("Path", file.path, file.op === "delete" || file.flag === "D" ? "is-from" : "");
+  }
+
+  const infoGrid = document.createElement("div");
+  infoGrid.className = "changes-meta-info-grid";
+  const addInfo = (k, v) => {
+    const cell = document.createElement("div");
+    const ke = document.createElement("div");
+    ke.className = "changes-meta-k";
+    ke.textContent = k;
+    const ve = document.createElement("div");
+    ve.className = "changes-meta-v";
+    ve.textContent = v;
+    cell.append(ke, ve);
+    infoGrid.appendChild(cell);
+  };
+  addInfo("Origin", file.src === "webui" ? "Web UI" : file.src === "mcp" ? "MCP Tool" : "Git");
+  addInfo("Recorded", file.rawTime ? `${file.rawTime}${file.time ? ` (${file.time})` : ""}` : (file.time || "—"));
+  body.appendChild(infoGrid);
+
+  const note = document.createElement("div");
+  note.className = "changes-meta-note";
+  note.textContent = getOpNote(file);
+  body.appendChild(note);
+
+  card.append(head, body);
+  return card;
 }
 
 function getAllGroups() {
@@ -160,17 +297,18 @@ function getFilesForGroup(group) {
   }
   if (group.kind === "mcp") {
     return mcpChanges
-      .filter((c) => mcpOpFilter === "all" || c.op === mcpOpFilter)
+      .filter((c) => matchesMcpFilter(c, mcpOpFilter))
       .map((c) => ({
         id: c.id,
         path: c.path,
         oldPath: c.oldPath,
         op: c.op || "edit",
-        flag: opToFlag(c.op),
+        flag: opToFlag(c.op, c.binary),
         src: c.source === "webui" ? "webui" : "mcp",
         added: c.added || 0,
         removed: c.removed || 0,
         time: formatRelTime(c.time),
+        rawTime: c.time ? String(c.time).replace("T", " ").replace(/\.\d+Z?$/, "") : "",
         binary: !!c.binary,
         truncated: !!c.truncated,
       }));
@@ -309,13 +447,35 @@ function renderDiffContent(file, rawDiff, emptyMsg) {
   const tagEl = $("hubDiffSrcTag");
   const btnCopy = $("btnChangesCopy");
   const btnOpen = $("btnChangesOpen");
+  const diffToggle = $("hubDiffModeToggle");
   if (!diffEl) return;
 
-  currentDiffText = rawDiff || "";
+  const hasDiff = !!rawDiff;
+  const copyFallback = file ? (file.oldPath ? `${file.oldPath} -> ${file.path}` : file.path) : "";
+  currentDiffText = hasDiff ? rawDiff : copyFallback;
   currentDiffPath = file ? file.path : "";
-  currentDiffCanOpen = !!(file && file.flag !== "D" && file.op !== "mkdir" && file.path);
+  currentDiffCanOpen = !!(file && file.flag !== "D" && file.op !== "delete" && file.op !== "mkdir" && file.path);
 
-  if (pathEl) pathEl.textContent = file ? file.path : "Select a file to inspect diff";
+  if (pathEl) {
+    pathEl.textContent = "";
+    if (!file) {
+      pathEl.textContent = "Select a file to inspect diff";
+    } else if (file.oldPath) {
+      const oldSpan = document.createElement("span");
+      oldSpan.className = "changes-file-old";
+      oldSpan.textContent = file.oldPath;
+      const arrow = document.createElement("span");
+      arrow.className = "changes-file-arrow" + (file.op === "move" ? " is-move" : file.op === "copy" ? " is-copy" : "");
+      arrow.textContent = "→";
+      const newSpan = document.createElement("span");
+      newSpan.textContent = file.path;
+      pathEl.append(oldSpan, arrow, newSpan);
+      pathEl.title = `${file.oldPath} → ${file.path}`;
+    } else {
+      pathEl.textContent = file.path;
+      pathEl.title = file.path;
+    }
+  }
   if (tagEl) {
     if (file && file.src) {
       tagEl.hidden = false;
@@ -325,11 +485,19 @@ function renderDiffContent(file, rawDiff, emptyMsg) {
       tagEl.hidden = true;
     }
   }
-  if (btnCopy) btnCopy.classList.toggle("hidden", !currentDiffText);
+  if (diffToggle) diffToggle.classList.toggle("hidden", !hasDiff);
+  if (btnCopy) {
+    btnCopy.classList.toggle("hidden", !currentDiffText);
+    btnCopy.textContent = hasDiff ? "Copy diff" : "Copy path";
+  }
   if (btnOpen) btnOpen.classList.toggle("hidden", !currentDiffCanOpen);
 
   diffEl.textContent = "";
   if (!rawDiff) {
+    if (file && isMetaOnlyFile(file)) {
+      diffEl.appendChild(renderMetaSummaryCard(file));
+      return;
+    }
     const empty = document.createElement("div");
     empty.className = "logs-empty";
     empty.textContent = emptyMsg || "No text diff available.";
@@ -510,7 +678,10 @@ function renderFilesAndLoadDiff(group) {
   const files = getFilesForGroup(group);
   if (selectedFileIdx >= files.length) selectedFileIdx = 0;
 
-  if (countEl) countEl.textContent = `${files.length} file${files.length === 1 ? "" : "s"}`;
+  if (countEl) {
+    const unit = group && group.kind === "mcp" ? "change" : "file";
+    countEl.textContent = `${files.length} ${unit}${files.length === 1 ? "" : "s"}`;
+  }
   if (statsEl) {
     const addSum = files.reduce((s, f) => s + (f.added || 0), 0);
     const remSum = files.reduce((s, f) => s + (f.removed || 0), 0);
@@ -539,10 +710,29 @@ function renderFilesAndLoadDiff(group) {
     const p = splitFilePath(f.path);
     const name = document.createElement("div");
     name.className = "changes-file-name";
-    name.textContent = p.name || f.path;
+    if (f.oldPath) {
+      const oldP = splitFilePath(f.oldPath);
+      const oldSpan = document.createElement("span");
+      oldSpan.className = "changes-file-old";
+      oldSpan.textContent = oldP.name || f.oldPath;
+      const arrow = document.createElement("span");
+      arrow.className = "changes-file-arrow" + (f.op === "move" ? " is-move" : f.op === "copy" ? " is-copy" : "");
+      arrow.textContent = "→";
+      const newSpan = document.createElement("span");
+      newSpan.textContent = p.name || f.path;
+      name.append(oldSpan, arrow, newSpan);
+      name.title = `${f.oldPath} → ${f.path}`;
+    } else {
+      name.textContent = p.name || f.path;
+      name.title = f.path;
+    }
     const dir = document.createElement("div");
     dir.className = "changes-file-dir";
-    dir.textContent = [p.dir || ".", f.time].filter(Boolean).join(" · ");
+    const loc = p.dir || "root";
+    const metaParts = group && group.kind === "mcp"
+      ? (f.oldPath && f.op === "move" ? [getOpActionLabel(f), f.time] : [getOpActionLabel(f), loc, f.time])
+      : [p.dir || ".", f.time];
+    dir.textContent = metaParts.filter(Boolean).join(" · ");
     info.append(name, dir);
     btn.append(flag, info);
 
@@ -562,6 +752,11 @@ function renderFilesAndLoadDiff(group) {
         stats.appendChild(r);
       }
       btn.appendChild(stats);
+    } else if (group && group.kind === "mcp" && f.src) {
+      const mini = document.createElement("span");
+      mini.className = `changes-file-src-mini src-${f.src}`;
+      mini.textContent = f.src === "webui" ? "UI" : "AI";
+      btn.appendChild(mini);
     }
 
     btn.addEventListener("click", () => {

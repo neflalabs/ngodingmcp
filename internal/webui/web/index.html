@@ -240,6 +240,8 @@
                 <button type="button" class="changes-chip is-active" data-change-filter="all">All</button>
                 <button type="button" class="changes-chip" data-change-filter="edit">Edit</button>
                 <button type="button" class="changes-chip" data-change-filter="create">Create</button>
+                <button type="button" class="changes-chip" data-change-filter="relocate">Rename / Move</button>
+                <button type="button" class="changes-chip" data-change-filter="copy">Copy</button>
                 <button type="button" class="changes-chip" data-change-filter="delete">Delete</button>
               </div>
               <div class="changes-files-list" id="hubFilesList" role="list">
@@ -255,7 +257,7 @@
                   <span class="changes-src-tag hidden" id="hubDiffSrcTag"></span>
                 </div>
                 <div class="changes-diff-actions">
-                  <div class="hub-segmented hub-hide-mobile" role="group" aria-label="Diff view mode">
+                  <div class="hub-segmented hub-hide-mobile" id="hubDiffModeToggle" role="group" aria-label="Diff view mode">
                     <button type="button" class="hub-seg-btn is-active" data-diff-mode="unified">Unified</button>
                     <button type="button" class="hub-seg-btn" data-diff-mode="split">Split</button>
                   </div>
