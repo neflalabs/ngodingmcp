@@ -33,7 +33,6 @@
       <button id="btnYoloDisableHeader" class="yolo-badge-stop" type="button" title="Disable YOLO mode">Stop</button>
     </div>
     <button id="btnSettings" class="ghost" type="button" title="Server settings"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="btn-label">Settings</span></button>
-    <button id="btnStats" class="ghost" title="Workspace Stats"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-chart"/></svg><span class="btn-label">Stats</span></button>
     <button id="btnActivityHistory" class="ghost changes-btn logs-btn" type="button" title="History &amp; Logs (Changes, Git History &amp; System Logs)"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-activity"/></svg><span class="btn-label">History</span><span class="changes-badge hidden" id="changesBadge" aria-label="unread changes">0</span><span class="logs-status-dot" id="logsStatusDot" aria-hidden="true"></span></button>
     <button id="btnTheme" class="ghost theme-toggle" type="button" data-theme-toggle title="Toggle theme"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg></button>
     <form id="logoutForm" method="post" action="/logout"><button class="ghost" type="submit" title="Logout"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-logout"/></svg><span class="btn-label">Logout</span></button></form>
@@ -113,20 +112,6 @@
     </footer>
   </section>
 </main>
-
-<!-- Stats Modal -->
-<dialog id="statsModal" class="modal stats-modal" aria-labelledby="statsModalTitle">
-  <div class="modal-content">
-    <div class="modal-header">
-      <div class="ws-header-title">
-        <h3 id="statsModalTitle">Workspace Statistics</h3>
-        <span id="statsWsName" class="ws-count"></span>
-      </div>
-      <button class="ghost close-modal" id="btnCloseStats" type="button" aria-label="Close workspace statistics"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
-    </div>
-    <div class="modal-body" id="statsBody">Loading stats…</div>
-  </div>
-</dialog>
 
 <!-- Search and Replace Modal -->
 <dialog id="searchReplaceModal" class="modal" aria-labelledby="srModalTitle">
@@ -538,6 +523,7 @@
         <button type="button" id="wsTabList" class="ws-tab active" role="tab" aria-selected="true">List</button>
         <button type="button" id="wsTabForm" class="ws-tab" role="tab" aria-selected="false">Edit</button>
         <button type="button" id="wsTabRoots" class="ws-tab" role="tab" aria-selected="false">Roots</button>
+        <button type="button" id="wsTabStats" class="ws-tab" role="tab" aria-selected="false">Stats</button>
       </div>
       <button class="ghost close-modal" id="btnCloseWorkspaces" type="button" aria-label="Close workspaces"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
@@ -646,6 +632,18 @@
             <button type="submit" id="btnWsRootsSave" class="primary">Save roots</button>
           </div>
         </form>
+      </div>
+
+      <div id="wsPaneStats" class="ws-pane hidden">
+        <div class="stats-ctx-bar">
+          <div class="stats-ctx-left">
+            <span class="stats-ctx-label">Active workspace</span>
+            <span id="statsWsName" class="ws-active-label"></span>
+            <code id="statsWsPath"></code>
+          </div>
+          <button type="button" id="btnStatsRefresh" class="ghost" title="Refresh workspace statistics"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Refresh</button>
+        </div>
+        <div id="statsBody">Loading stats…</div>
       </div>
     </div>
   </div>

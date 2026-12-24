@@ -58,6 +58,7 @@ import {
 } from "./editor.js";
 import {
   upload,
+  loadStats,
   scheduleStatsRefresh,
   bindToolsListeners,
 } from "./tools.js";
@@ -70,6 +71,7 @@ import {
   bindProcessListeners,
 } from "./processes.js";
 import {
+  wsState,
   loadWorkspaces,
   renderWorkspaces,
   refreshActiveSessions,
@@ -84,6 +86,8 @@ Object.assign(ctx, {
   openFile,
   loadTree,
   scheduleTreeRefresh,
+  loadStats,
+  isStatsTabOpen: () => Boolean($("workspacesModal")?.open && wsState.tab === "stats"),
   scheduleStatsRefresh,
   loadProcesses,
   closeProcLogs,

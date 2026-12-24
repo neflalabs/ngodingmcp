@@ -49,25 +49,41 @@ function makeTag(text, cls) {
 }
 
 function switchWsTab(tab) {
-  wsState.tab = (tab === "form" || tab === "roots") ? tab : "list";
+  wsState.tab = (tab === "form" || tab === "roots" || tab === "stats") ? tab : "list";
   const isList = wsState.tab === "list";
   const isForm = wsState.tab === "form";
   const isRoots = wsState.tab === "roots";
+  const isStats = wsState.tab === "stats";
   $("wsTabList").classList.toggle("active", isList);
   $("wsTabList").setAttribute("aria-selected", String(isList));
   $("wsTabForm").classList.toggle("active", isForm);
   $("wsTabForm").setAttribute("aria-selected", String(isForm));
   $("wsTabRoots").classList.toggle("active", isRoots);
   $("wsTabRoots").setAttribute("aria-selected", String(isRoots));
+  $("wsTabStats").classList.toggle("active", isStats);
+  $("wsTabStats").setAttribute("aria-selected", String(isStats));
   $("wsPaneList").classList.toggle("hidden", !isList);
   $("wsPaneForm").classList.toggle("hidden", !isForm);
   $("wsPaneRoots").classList.toggle("hidden", !isRoots);
+  $("wsPaneStats").classList.toggle("hidden", !isStats);
   if (isRoots && wsState.data) {
     const roots = Array.isArray(wsState.data.workspaceRoots) ? wsState.data.workspaceRoots : [];
     wsState.rootsDraft = [...roots];
     renderRootsList();
     updateRootsFormState();
     loadPickerDirs(wsState.picker.path || "~");
+  }
+  if (isStats) {
+    const nameEl = $("statsWsName");
+    const pathEl = $("statsWsPath");
+    if (nameEl) {
+      nameEl.textContent = (wsState.data && wsState.data.activeName) || ($("wsName") && $("wsName").textContent) || "unsaved folder";
+    }
+    if (pathEl) {
+      pathEl.textContent = wsState.data && wsState.data.activeRoot ? shortPath(wsState.data.activeRoot) : "";
+      pathEl.title = (wsState.data && wsState.data.activeRoot) || "";
+    }
+    ctx.loadStats();
   }
 }
 
@@ -527,7 +543,13 @@ export function renderWorkspaces() {
   const eff = document.createElement("span");
   eff.className = "ws-active-eff";
   eff.textContent = wsSensitiveLabel(d.effective.allowSensitive) + " · max " + formatBytes(d.effective.maxFileBytes);
-  active.append(activeLabel, code, eff);
+  const statsChip = document.createElement("button");
+  statsChip.type = "button";
+  statsChip.className = "ws-stats-chip";
+  statsChip.textContent = "Stats →";
+  statsChip.title = "View statistics for active workspace";
+  statsChip.addEventListener("click", () => switchWsTab("stats"));
+  active.append(activeLabel, code, eff, statsChip);
 
   const rootsInfo = $("wsRootsInfo");
   if (rootsInfo) {
@@ -786,6 +808,9 @@ export function bindWorkspaceListeners() {
   $("wsTabForm").addEventListener("click", () => switchWsTab("form"));
   $("wsTabRoots").addEventListener("click", () => {
     switchWsTab("roots");
+  });
+  $("wsTabStats").addEventListener("click", () => {
+    switchWsTab("stats");
   });
   $("wsRootsInfo").addEventListener("click", () => {
     switchWsTab("roots");

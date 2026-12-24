@@ -64,17 +64,13 @@ function splitStatsPath(p) {
   return { dir: s.slice(0, idx + 1), name: s.slice(idx + 1) };
 }
 
+let statsLastWorkspace = null;
+
 export function openStatsModal() {
   statsShowAllExt = false;
-  const wsPill = $("statsWsName");
-  const wsEl = $("wsName");
-  if (wsPill) {
-    wsPill.textContent = (wsEl && wsEl.textContent) || "";
-    wsPill.classList.toggle("hidden", !wsPill.textContent);
-  }
-  $("statsModal").showModal();
-  $("statsBody").textContent = "Fetching workspace stats…";
-  loadStats();
+  const tabBtn = $("wsTabStats");
+  if (!$("workspacesModal").open) $("workspacesModal").showModal();
+  if (tabBtn) tabBtn.click();
 }
 
 function renderStats(st) {
@@ -194,17 +190,17 @@ function renderStats(st) {
     btn.addEventListener("click", () => {
       const path = btn.dataset.path;
       if (!path) return;
-      $("statsModal").close();
+      $("workspacesModal").close();
       ctx.openFile(path);
     });
   }
 }
 
-// scheduleStatsRefresh reloads the stats while the modal is open, so it follows
-// workspace changes live. A burst of changes (many edits in a row) is debounced
-// into one request.
+// scheduleStatsRefresh reloads the stats while the Workspaces modal's Stats tab
+// is open, so it follows workspace changes live. A burst of changes (many edits
+// in a row) is debounced into one request.
 export function scheduleStatsRefresh() {
-  if (!$("statsModal").open) return;
+  if (!ctx.isStatsTabOpen()) return;
   clearTimeout(statsTimer);
   statsTimer = setTimeout(loadStats, 500);
 }
@@ -214,10 +210,20 @@ export function scheduleStatsRefresh() {
 // after a newer request was started is dropped.
 export async function loadStats() {
   const body = $("statsBody");
+  if (!body) return;
+  const currentWs = getActiveWorkspace() || "";
+  if (statsLastWorkspace !== currentWs) {
+    statsLastWorkspace = currentWs;
+    statsShowAllExt = false;
+    lastStatsData = null;
+    body.textContent = "Fetching workspace stats…";
+  } else if (!lastStatsData) {
+    body.textContent = "Fetching workspace stats…";
+  }
   const seq = ++statsLoadSeq;
   try {
     const st = await api("/stats");
-    if (seq !== statsLoadSeq || !$("statsModal").open) return;
+    if (seq !== statsLoadSeq || !ctx.isStatsTabOpen()) return;
     lastStatsData = st;
     renderStats(st);
   } catch (err) {
@@ -374,8 +380,8 @@ export async function sendUpload() {
 }
 
 export function bindToolsListeners() {
-  $("btnStats").addEventListener("click", openStatsModal);
-  $("btnCloseStats").addEventListener("click", () => $("statsModal").close());
+  const btnStatsRefresh = $("btnStatsRefresh");
+  if (btnStatsRefresh) btnStatsRefresh.addEventListener("click", loadStats);
 
   $("btnSearchReplaceModal").addEventListener("click", openSearchReplaceModal);
   $("btnCloseSearchReplace").addEventListener("click", () => $("searchReplaceModal").close());

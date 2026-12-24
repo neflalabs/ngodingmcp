@@ -327,6 +327,53 @@
 .ws-active-label { font-weight: 600; font-size: 12px; color: var(--text); }
 .ws-active code { font-family: var(--mono); color: var(--muted); }
 .ws-active-eff { margin-left: auto; font-size: 11px; color: var(--muted); }
+.ws-stats-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--primary-bg);
+  border: 1px solid var(--primary-border);
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ws-stats-chip:hover { background: var(--primary-hover-bg); }
+.stats-ctx-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  margin-bottom: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 12px;
+}
+.stats-ctx-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.stats-ctx-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.stats-ctx-bar code {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
 .ws-list {
   list-style: none;
   margin: 0 0 12px;
