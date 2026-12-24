@@ -181,7 +181,9 @@ func notifyGitChange(ctx context.Context, fallback Workspace, action string) {
 	if sc := SessionContextFromContext(ctx); sc != nil && sc.Workspace != nil {
 		target = sc.Workspace
 	}
-	if n, ok := target.(interface{ Notify(op, relPath, from string) }); ok {
+	if n, ok := target.(interface {
+		Notify(op, relPath, from string)
+	}); ok {
 		n.Notify("git", action, "")
 	}
 }

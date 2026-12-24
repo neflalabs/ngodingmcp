@@ -60,21 +60,21 @@ type Options struct {
 
 // Buffer is a thread-safe FIFO ring buffer of Changes with optional JSONL persistence.
 type Buffer struct {
-	mu             sync.RWMutex
-	ioMu           sync.Mutex // serializes disk snapshot/append/compaction I/O without holding mu
-	entries        []Change
-	head           int
-	count          int
-	capacity       int
-	nextSeq        uint64
-	path           string
-	snapshotDir    string
+	mu               sync.RWMutex
+	ioMu             sync.Mutex // serializes disk snapshot/append/compaction I/O without holding mu
+	entries          []Change
+	head             int
+	count            int
+	capacity         int
+	nextSeq          uint64
+	path             string
+	snapshotDir      string
 	snapshots        map[string][]byte // in-memory fallback when snapshotDir == ""
 	pendingSnapshots map[string]bool   // snapshot IDs being written before entering entries
-	maxFileEntries int
-	maxFileBytes   int64
-	fileEntries    int
-	fileBytes      int64
+	maxFileEntries   int
+	maxFileBytes     int64
+	fileEntries      int
+	fileBytes        int64
 }
 
 // DefaultHistoryPath returns ~/.config/ngodingmcp/history/<sha256(root)[:16]>.jsonl.
