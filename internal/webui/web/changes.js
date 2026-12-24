@@ -780,7 +780,19 @@ export async function jumpToMcpFileDiff(path) {
 }
 
 export function notifyWorkspaceChangeEvent(ev) {
-  if (!ev || !ev.path) return;
+  if (!ev) return;
+  const modal = $("activityHistoryModal");
+  if (ev.op === "git") {
+    if (modal && modal.open && (activeLens === "changes" || activeLens === "git")) {
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        loadChanges();
+      }, 300);
+    }
+    return;
+  }
+  if (!ev.path) return;
   if (ev.op === "write") recentFileBadges.set(ev.path, "M");
   else if (ev.op === "delete") recentFileBadges.delete(ev.path);
   else if ((ev.op === "rename" || ev.op === "move") && (ev.from || ev.oldPath)) {
@@ -788,8 +800,7 @@ export function notifyWorkspaceChangeEvent(ev) {
     recentFileBadges.set(ev.path, "M");
   } else if (ev.op === "copy") recentFileBadges.set(ev.path, "M");
 
-  const modal = $("activityHistoryModal");
-  if (modal && modal.open && activeLens === "changes") {
+  if (modal && modal.open && (activeLens === "changes" || activeLens === "git")) {
     clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => {
       refreshTimer = null;

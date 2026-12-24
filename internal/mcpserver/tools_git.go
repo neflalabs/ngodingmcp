@@ -27,7 +27,7 @@ func addGitTools(s *mcp.Server, ws Workspace, on moduleSet) {
 	addGitReadTools(s, gitread.New(ws))
 	gw := gitwrite.New(ws)
 	if on.enabled(ModuleGitWrite) {
-		addGitWriteTools(s, gw)
+		addGitWriteTools(s, ws, gw)
 	}
 	if on.enabled(ModuleGitRemote) {
 		addGitRemoteTools(s, gw)
@@ -176,7 +176,17 @@ func gitMessageResult(msg string, err error) (*mcp.CallToolResult, any, error) {
 	return messageOut(msg, err, func(m string) any { return gitWriteOut{Message: m} })
 }
 
-func addGitWriteTools(s *mcp.Server, g *gitwrite.Git) {
+func notifyGitChange(ctx context.Context, fallback Workspace, action string) {
+	target := fallback
+	if sc := SessionContextFromContext(ctx); sc != nil && sc.Workspace != nil {
+		target = sc.Workspace
+	}
+	if n, ok := target.(interface{ Notify(op, relPath, from string) }); ok {
+		n.Notify("git", action, "")
+	}
+}
+
+func addGitWriteTools(s *mcp.Server, ws Workspace, g *gitwrite.Git) {
 	addUntypedTool(s, &mcp.Tool{
 		Name:        "git_write",
 		Description: "Local git write operations. action: init, add, unstage, commit, create_branch or switch_branch. Sensitive files are skipped/refused.",
@@ -187,11 +197,18 @@ func addGitWriteTools(s *mcp.Server, g *gitwrite.Git) {
 		active := sessionGitWrite(ctx, g)
 		switch strings.ToLower(strings.TrimSpace(in.Action)) {
 		case "init":
-			return gitMessageResult(active.Init(ctx, in.Branch))
+			msg, err := active.Init(ctx, in.Branch)
+			if err == nil {
+				notifyGitChange(ctx, ws, "init")
+			}
+			return gitMessageResult(msg, err)
 		case "add":
 			res, err := active.Add(ctx, gitwrite.AddOptions{Paths: in.Paths, All: in.All})
 			if err != nil {
 				return nil, nil, err
+			}
+			if len(res.Staged) > 0 {
+				notifyGitChange(ctx, ws, "add")
 			}
 			var b strings.Builder
 			if len(res.Staged) == 0 {
@@ -210,12 +227,17 @@ func addGitWriteTools(s *mcp.Server, g *gitwrite.Git) {
 			}
 			return textResult(b.String()), res, nil
 		case "unstage":
-			return gitMessageResult("unstaged; workspace files unchanged", active.Unstage(ctx, in.Paths, in.All))
+			err := active.Unstage(ctx, in.Paths, in.All)
+			if err == nil {
+				notifyGitChange(ctx, ws, "unstage")
+			}
+			return gitMessageResult("unstaged; workspace files unchanged", err)
 		case "commit":
 			res, err := active.Commit(ctx, gitwrite.CommitOptions{Message: in.Message, AuthorName: in.AuthorName, AuthorEmail: in.AuthorEmail})
 			if err != nil {
 				return nil, nil, err
 			}
+			notifyGitChange(ctx, ws, "commit")
 			branch := res.Branch
 			if branch == "" {
 				branch = "detached HEAD"
@@ -223,9 +245,17 @@ func addGitWriteTools(s *mcp.Server, g *gitwrite.Git) {
 			text := fmt.Sprintf("[%s %s] %s\n%d file(s) committed", branch, res.Hash, res.Subject, len(res.Files))
 			return textResult(text), res, nil
 		case "create_branch":
-			return gitMessageResult(active.CreateBranch(ctx, in.Name, in.Start, in.Switch))
+			msg, err := active.CreateBranch(ctx, in.Name, in.Start, in.Switch)
+			if err == nil {
+				notifyGitChange(ctx, ws, "create_branch")
+			}
+			return gitMessageResult(msg, err)
 		case "switch_branch":
-			return gitMessageResult(active.Switch(ctx, in.Name))
+			msg, err := active.Switch(ctx, in.Name)
+			if err == nil {
+				notifyGitChange(ctx, ws, "switch_branch")
+			}
+			return gitMessageResult(msg, err)
 		default:
 			return nil, nil, fmt.Errorf("unknown action %q; use init, add, unstage, commit, create_branch or switch_branch", in.Action)
 		}

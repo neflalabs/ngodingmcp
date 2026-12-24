@@ -173,6 +173,11 @@ function handleWorkspaceEvent(ev) {
     return;
   }
 
+  if (ev.op === "git") {
+    notifyWorkspaceChangeEvent(ev);
+    return;
+  }
+
   if ((ev.op === "rename" || ev.op === "move") && ev.from) {
     remapExpandedDirs(ev.from, ev.path);
     remapTabPaths(ev.from, ev.path);
