@@ -1184,9 +1184,10 @@ export function bindChanges() {
 
   // Keyboard shortcuts when the unified modal is open
   document.addEventListener("keydown", (ev) => {
-    if (!modal || !modal.open) return;
-    const tag = (ev.target && ev.target.tagName) || "";
-    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    if (!modal || !modal.open || ev.isComposing) return;
+    const tag = (ev.target && ev.target.tagName ? ev.target.tagName : "").toUpperCase();
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (ev.target && ev.target.isContentEditable)) return;
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
     if (ev.key === "1") setHubLens("changes");
     else if (ev.key === "2") setHubLens("git");
     else if (ev.key === "3") setHubLens("logs");
@@ -1194,6 +1195,11 @@ export function bindChanges() {
       ev.preventDefault();
       const target = activeLens === "logs" ? $("logsSearch") : $("hubRailSearch");
       if (target) target.focus();
+    } else if (ev.key === "r") {
+      ev.preventDefault();
+      const btnRefresh = $("hubRefresh");
+      if (btnRefresh) btnRefresh.click();
+      else loadChanges();
     } else if (ev.key === "u" && activeLens !== "logs") {
       diffMode = diffMode === "unified" ? "split" : "unified";
       document.querySelectorAll("[data-diff-mode]").forEach((b) => b.classList.toggle("is-active", b.dataset.diffMode === diffMode));
@@ -1201,14 +1207,33 @@ export function bindChanges() {
       loadSelectedFileDiff(grp, getFilesForGroup(grp)[selectedFileIdx]);
     } else if (ev.key === "c" && activeLens !== "logs" && currentDiffText) {
       if (btnCopy) btnCopy.click();
+    } else if ((ev.key === "o" || ev.key === "Enter") && activeLens !== "logs") {
+      const btnOpen = $("hubDiffOpenFile");
+      if (btnOpen && !btnOpen.hidden && !btnOpen.disabled) {
+        ev.preventDefault();
+        btnOpen.click();
+      }
     } else if (ev.key === "p" && activeLens === "logs") {
       const btnPause = $("btnLogsPause");
       if (btnPause) btnPause.click();
-    } else if ((ev.key === "j" || ev.key === "k") && activeLens === "git") {
+    } else if ((ev.key === "j" || ev.key === "k" || ev.key === "ArrowDown" || ev.key === "ArrowUp") && activeLens === "git") {
+      ev.preventDefault();
       const commits = gitState.commits.map((c) => "commit:" + c.hash);
       const idx = commits.indexOf(selectedGroupId);
-      const next = ev.key === "j" ? Math.min(commits.length - 1, idx + 1) : Math.max(0, idx - 1);
+      const down = ev.key === "j" || ev.key === "ArrowDown";
+      const next = down ? Math.min(commits.length - 1, idx + 1) : Math.max(0, idx - 1);
       if (next !== idx && commits[next]) selectGroup(commits[next], false);
+    } else if ((ev.key === "j" || ev.key === "k" || ev.key === "ArrowDown" || ev.key === "ArrowUp") && activeLens === "changes") {
+      const grp = getSelectedGroup();
+      const files = getFilesForGroup(grp);
+      if (!files.length) return;
+      ev.preventDefault();
+      const down = ev.key === "j" || ev.key === "ArrowDown";
+      const nextIdx = down ? Math.min(files.length - 1, selectedFileIdx + 1) : Math.max(0, selectedFileIdx - 1);
+      if (nextIdx !== selectedFileIdx) {
+        selectedFileIdx = nextIdx;
+        renderFilesAndLoadDiff(grp);
+      }
     }
   });
 }

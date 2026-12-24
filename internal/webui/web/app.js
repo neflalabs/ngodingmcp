@@ -17,6 +17,7 @@ import {
   ctx,
 } from "./core.js";
 import { initYoloUI } from "./yolo.js";
+import { bindShortcuts } from "./shortcuts.js";
 import {
   openTabs,
   getTab,
@@ -34,6 +35,7 @@ import {
   markDirty,
   updateUI,
   bindTabStateListeners,
+  closeTab,
 } from "./tabs.js";
 import {
   loadTree,
@@ -744,19 +746,10 @@ bindWorkspaceListeners();
 bindLogsListeners();
 bindChanges();
 bindSettingsUI();
+bindShortcuts({ openTabs, openFile, closeTab });
 
 $("btnSidebar").addEventListener("click", toggleSidebar);
 $("sidebarBackdrop").addEventListener("click", () => setSidebarCollapsed(true, false));
-document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape" && isMobileViewport() && !$("layout").classList.contains("sidebar-collapsed")) {
-    setSidebarCollapsed(true, false);
-    return;
-  }
-  if ((ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && ev.key.toLowerCase() === "b") {
-    ev.preventDefault();
-    toggleSidebar();
-  }
-});
 
 if ($("btnExternalReload")) {
   $("btnExternalReload").addEventListener("click", () => {

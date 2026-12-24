@@ -21,7 +21,7 @@
 <header class="topbar">
   <button id="btnSidebar" class="ghost sidebar-toggle" type="button" title="Collapse sidebar (Ctrl+B)" aria-controls="sidebar" aria-expanded="true"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
   <div class="brand" title="NgodingMCP" aria-label="NgodingMCP"><img class="brand-logo" src="/static/favicon.svg" alt="" width="24" height="24"></div>
-  <button id="btnWorkspaces" class="ghost ws-switch hidden" type="button" title="Switch workspace">
+  <button id="btnWorkspaces" class="ghost ws-switch hidden" type="button" title="Switch workspace (Alt+W / g w)" aria-keyshortcuts="Alt+W">
     <svg class="icon ws-icon" aria-hidden="true"><use href="#i-folder"/></svg>
     <span id="wsName" class="ws-name">…</span>
     <svg class="icon ws-caret" aria-hidden="true"><use href="#i-chevron"/></svg>
@@ -32,9 +32,9 @@
       <span class="yolo-badge-text">YOLO <strong id="yoloCountdown">00:00</strong></span>
       <button id="btnYoloDisableHeader" class="yolo-badge-stop" type="button" title="Disable YOLO mode">Stop</button>
     </div>
-    <button id="btnSettings" class="ghost" type="button" title="Server settings"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="btn-label">Settings</span></button>
-    <button id="btnActivityHistory" class="ghost changes-btn logs-btn" type="button" title="History &amp; Logs (Changes, Git History &amp; System Logs)"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-activity"/></svg><span class="btn-label">History</span><span class="changes-badge hidden" id="changesBadge" aria-label="unread changes">0</span><span class="logs-status-dot" id="logsStatusDot" aria-hidden="true"></span></button>
-    <button id="btnTheme" class="ghost theme-toggle" type="button" data-theme-toggle title="Toggle theme"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg></button>
+    <button id="btnSettings" class="ghost" type="button" title="Server settings (Alt+, / g s)" aria-keyshortcuts="Alt+,"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="btn-label">Settings</span></button>
+    <button id="btnActivityHistory" class="ghost changes-btn logs-btn" type="button" title="History &amp; Logs (Alt+H / g h)" aria-keyshortcuts="Alt+H"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-activity"/></svg><span class="btn-label">History</span><span class="changes-badge hidden" id="changesBadge" aria-label="unread changes">0</span><span class="logs-status-dot" id="logsStatusDot" aria-hidden="true"></span></button>
+    <button id="btnTheme" class="ghost theme-toggle" type="button" data-theme-toggle title="Toggle theme (Alt+T)" aria-keyshortcuts="Alt+T"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg></button>
     <form id="logoutForm" method="post" action="/logout"><button class="ghost" type="submit" title="Logout"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-logout"/></svg><span class="btn-label">Logout</span></button></form>
   </div>
 </header>
@@ -701,6 +701,23 @@
         <button id="btnYoloEnableSubmit" type="submit" class="primary yolo-submit-btn">Enable YOLO</button>
       </div>
     </form>
+  </div>
+</dialog>
+
+<!-- Keyboard Shortcuts Helper Modal -->
+<dialog id="shortcutsModal" class="modal shortcuts-modal" aria-labelledby="shortcutsModalTitle">
+  <div class="modal-content shortcuts-modal-content">
+    <div class="modal-header">
+      <h3 id="shortcutsModalTitle">Keyboard Shortcuts</h3>
+      <button class="ghost close-modal" id="btnCloseShortcuts" type="button" title="Close (Esc)" aria-label="Close keyboard shortcuts"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="shortcuts-search-bar">
+      <input id="shortcutsFilter" type="search" placeholder="Filter shortcuts (e.g. git, tab, save, modal)…" autocomplete="off" spellcheck="false" aria-label="Filter keyboard shortcuts">
+    </div>
+    <div class="modal-body shortcuts-modal-body" id="shortcutsModalBody"></div>
+    <div class="shortcuts-footer">
+      <span>Press <kbd class="kbd-chip">?</kbd> or <kbd class="kbd-chip">Ctrl+/</kbd> anywhere to toggle this guide · <kbd class="kbd-chip">Esc</kbd> to close</span>
+    </div>
   </div>
 </dialog>
 
