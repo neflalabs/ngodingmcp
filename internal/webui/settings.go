@@ -15,10 +15,10 @@ import (
 )
 
 // Settings exposed in the Web UI ("⚙ Settings"). Changes are persisted to
-// the TUI config file and take effect at the next server start, like every
-// other persistent setting; allowSensitive is applied live as well. The
-// response always reports restartRequired=true because flags and environment
-// variables override the file at start.
+// the TUI config file and take effect at the next server start, except
+// allowSensitive, lockScripts, trustedProxies, and clientTokens which are also
+// applied live. The response always reports restartRequired=true because flags
+// and environment variables override the file at start.
 
 type settingsRequest struct {
 	PublicURL      *string               `json:"publicUrl"`
@@ -344,6 +344,7 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	var saved config.Config
 	var liveSensitive *bool
 	var liveLockScripts *bool
+	var liveTrustedProxies []string
 	var valErr error
 	err := config.Update(func(c *config.Config) {
 		if in.Token != nil && *in.Token != c.Token {
@@ -361,6 +362,7 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.TrustedProxies != nil {
 			c.TrustedProxies = *in.TrustedProxies
+			liveTrustedProxies = append([]string(nil), *in.TrustedProxies...)
 		}
 		if in.Addr != nil {
 			c.Addr = *in.Addr
@@ -428,6 +430,15 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if u.onLockScripts != nil {
 			u.onLockScripts(*liveLockScripts)
+		}
+	}
+	if liveTrustedProxies != nil {
+		if err := u.SetTrustedProxies(liveTrustedProxies); err != nil {
+			if u.logger != nil {
+				u.logger.Warn("trusted proxies update failed", "err", err)
+			}
+		} else if u.onTrustedProxies != nil {
+			u.onTrustedProxies(liveTrustedProxies)
 		}
 	}
 	u.recordSettingsAudit(r, "settings_update", "ok")

@@ -377,3 +377,38 @@ func TestRevealClientToken(t *testing.T) {
 		t.Fatalf("revealed token = %q, want %q", payload["token"], rawTok)
 	}
 }
+
+func TestTrustedProxiesApplyLive(t *testing.T) {
+	isolateConfigDir(t)
+	ws, err := workspace.New(t.TempDir(), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := New(ws, auth.New("tok", "session"), "test")
+	if err := u.SetTrustedProxies([]string{"loopback"}); err != nil {
+		t.Fatal(err)
+	}
+	var callback []string
+	u.SetOnTrustedProxies(func(list []string) { callback = append([]string(nil), list...) })
+
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/api/info", nil)
+	req.RemoteAddr = "203.0.113.9:1234"
+	req.Header.Set("X-Forwarded-For", "198.51.100.7")
+	if got := u.clientIP(req); got != "203.0.113.9" {
+		t.Fatalf("clientIP before update = %q, want direct peer", got)
+	}
+
+	rec := httptest.NewRecorder()
+	put := httptest.NewRequest(http.MethodPut, "http://127.0.0.1:8080/api/settings", strings.NewReader(`{"trustedProxies":["203.0.113.9"]}`))
+	put.Header.Set("Content-Type", "application/json")
+	u.handlePutSettings(rec, put)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT settings = %d: %s", rec.Code, rec.Body.String())
+	}
+	if len(callback) != 1 || callback[0] != "203.0.113.9" {
+		t.Fatalf("OnTrustedProxies callback = %v", callback)
+	}
+	if got := u.clientIP(req); got != "198.51.100.7" {
+		t.Fatalf("clientIP after update = %q, want forwarded IP", got)
+	}
+}

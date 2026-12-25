@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"encoding/json"
 	"html"
 	"io"
 	"io/fs"
@@ -149,6 +150,30 @@ func getStaticMeta() staticAssetMeta {
 		}
 		if swRaw, ok := rawAssets["sw.js"]; ok {
 			swBody := bytes.Replace(swRaw, []byte("ngodingmcp-static-v1"), []byte("ngodingmcp-static-"+version), 1)
+			precache := []string{"/"}
+			names := make([]string, 0, len(assets))
+			for name := range assets {
+				if name == "sw.js" || strings.Contains(name, "/") {
+					continue
+				}
+				if name == "style.css" || strings.HasSuffix(name, ".js") {
+					names = append(names, name)
+				}
+			}
+			sort.Strings(names)
+			for _, name := range names {
+				precache = append(precache, "/static/"+name+"?v="+version)
+			}
+			precache = append(precache,
+				"/manifest.webmanifest",
+				"/icon-192.png",
+				"/icon-512.png",
+				"/apple-touch-icon.png",
+				"/static/favicon.svg",
+			)
+			if encoded, err := json.Marshal(precache); err == nil {
+				swBody = bytes.Replace(swBody, []byte("/*__PRECACHE_URLS__*/[]"), encoded, 1)
+			}
 			sum := sha256.Sum256(swBody)
 			assets["sw.js"] = cachedAsset{
 				body:        swBody,

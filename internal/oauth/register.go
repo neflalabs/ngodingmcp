@@ -82,20 +82,17 @@ func (s *Server) regClientIP(r *http.Request) string {
 	if peer == nil {
 		return host
 	}
-	for _, n := range s.trusted {
-		if n != nil && n.Contains(peer) {
-			if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
-				if ip := net.ParseIP(cf); ip != nil {
-					return ip.String()
-				}
+	if s.isTrustedPeer(peer) {
+		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
+			if ip := net.ParseIP(cf); ip != nil {
+				return ip.String()
 			}
-			if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-				first := strings.TrimSpace(strings.Split(xff, ",")[0])
-				if ip := net.ParseIP(first); ip != nil {
-					return ip.String()
-				}
+		}
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			first := strings.TrimSpace(strings.Split(xff, ",")[0])
+			if ip := net.ParseIP(first); ip != nil {
+				return ip.String()
 			}
-			break
 		}
 	}
 	return peer.String()

@@ -12,7 +12,14 @@ NgodingMCP can act as both an OAuth 2.1 *resource server* and *authorization ser
 4. The client **registers** via Dynamic Client Registration (RFC 7591) at `POST /oauth/register`, or reuses an existing `client_id`.
 5. The client opens `GET /oauth/authorize` with PKCE (`S256`) → the browser shows the NgodingMCP **consent page**. Enter the main server token or a per-client token (`clientTokens`). Per-client tokens bind the issued OAuth token to that client's isolated workspace session (`sid`); the main token uses the default shared session. If no `clientTokens` are configured, an authenticated Web UI session may click Approve directly (via session cookie + CSRF). When one or more `clientTokens` exist, the token field is **required** even when signed into the Web UI.
 6. After approval, the browser receives a small interstitial page that forwards to `redirect_uri` via meta refresh and a **Continue** link, avoiding `form-action` blocks after form submission. The redirect carries `code` and `iss` (RFC 9207). The client exchanges it at `POST /oauth/token` with `code_verifier` (S256) and must include `resource` (matching either the issuer origin or `…/mcp`).
-7. The server issues an ES256 **access token** (`typ: at+jwt`; `aud` = requested resource; scope `mcp`; 10-minute lifetime) and an opaque **refresh token** (30-day lifetime, rotated on every use).
+7. The server issues an ES256 **access token** (`typ: at+jwt`; `aud` = requested resource; scope as requested, default `mcp`; 10-minute lifetime) and an opaque **refresh token** (30-day lifetime, rotated on every use).
+
+## Scopes
+
+- `mcp` is the legacy/default resource-access scope and grants `read`, `write`, and `run` workspace tools. It does **not** grant `workspace:admin`.
+- `workspace:read`, `workspace:write`, `workspace:run`, and `workspace:admin` can be requested explicitly in the `scope` parameter. `workspace:admin` also includes read, write, and run.
+- The consent page lists the effective access (`read, write, run` or with `admin`) so operators can see exactly what they approve.
+- Metadata endpoints advertise all supported scopes; clients that request only `mcp` keep working with the non-admin default.
 
 ## Flags and environment variables
 

@@ -18,6 +18,7 @@ The UI is embedded directly in the Go binary (zero frontend build step):
 - Temporary YOLO mode countdown badge in the topbar with a **Stop** button.
 - **⚙ Settings (4 tabs):** **General & Auth**, **Commands & Tier**, **Tools & Security**, **Network & OAuth**: configures `addr`, `token` (masked; reveal button calls `POST /api/settings/reveal-token` with `Cache-Control: no-store`), `clientTokens` (session isolation only; no per-token scopes), `run.enabled`, `run.tier`, `run.customAllow`, `run.customDeny`, `allowSensitive` (applied live), `allowDownload`, `disableTools`, `publicUrl`, `trustedProxies`, and `oauth`.
 - Server-bundled static assets cached with ETag/gzip (`/static/style.css`, `/static/hljs.bundle.js`).
+- **PWA offline shell:** the service worker precaches `/` and the versioned app JS/CSS shell, serves static assets cache-first, and falls back to the cached shell when navigation is offline. API, auth, OAuth, MCP, and SSE routes stay network-only.
 - Read-only mode via `--ui-read-only` (restricts Web UI sessions to `workspace:read`).
 
 ## Keyboard shortcuts

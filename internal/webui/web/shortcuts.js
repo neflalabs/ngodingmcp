@@ -1,7 +1,7 @@
 // shortcuts.js — Centralized keyboard shortcut registry, chord engine,
 // mouse-free navigation across all Web UI menus/modals, and helper popup.
 
-import { $, editor, state, isMobileViewport, setSidebarCollapsed, toggleSidebar, setStatus } from "./core.js";
+import { $, editor, state, isMobileViewport, setSidebarCollapsed, toggleSidebar, setStatus, ctx } from "./core.js";
 
 const CHORD_TIMEOUT_MS = 800;
 const KEYMAP_STORAGE_KEY = "ngodingmcp_keymap_mode";
@@ -428,7 +428,14 @@ function handleWorkspacesModalKey(ev) {
     }
     if (ev.key === "r") {
       ev.preventDefault();
-      return openModalButton("btnStatsRefresh") || openModalButton("wsRefreshBtn");
+      if ($("wsTabStats") && $("wsTabStats").classList.contains("active")) {
+        return openModalButton("btnStatsRefresh");
+      }
+      if (ctx.refreshWorkspaces) {
+        ctx.refreshWorkspaces().catch(() => {});
+        return true;
+      }
+      return false;
     }
     if (ev.key === "j" || ev.key === "k" || ev.key === "ArrowDown" || ev.key === "ArrowUp") {
       const list = $("wsList");

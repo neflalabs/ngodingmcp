@@ -117,3 +117,28 @@ func TestValidatePublicURL(t *testing.T) {
 		}
 	}
 }
+
+func TestSetTrustedProxiesRuntime(t *testing.T) {
+	s := newIssuerServer(t, []string{"none"})
+	if got := s.Issuer(xfpRequest("127.0.0.1:1234", "https")); got != "http://mcp.example.test" {
+		t.Fatalf("initial untrusted issuer = %s", got)
+	}
+	if err := s.SetTrustedProxies([]string{"loopback"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Issuer(xfpRequest("127.0.0.1:1234", "https")); got != "https://mcp.example.test" {
+		t.Fatalf("runtime trusted issuer = %s", got)
+	}
+	req := httptest.NewRequest(http.MethodPost, "http://mcp.example.test/oauth/register", nil)
+	req.RemoteAddr = "127.0.0.9:9999"
+	req.Header.Set("X-Forwarded-For", "198.51.100.7")
+	if got := s.regClientIP(req); got != "198.51.100.7" {
+		t.Fatalf("regClientIP after runtime trust = %q", got)
+	}
+	if err := s.SetTrustedProxies([]string{"bogus"}); err == nil {
+		t.Fatal("invalid runtime trusted proxy accepted")
+	}
+	if got := s.Issuer(xfpRequest("127.0.0.1:1234", "https")); got != "https://mcp.example.test" {
+		t.Fatalf("failed update changed trusted list: %s", got)
+	}
+}

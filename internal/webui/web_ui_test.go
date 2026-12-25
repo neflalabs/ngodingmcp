@@ -288,6 +288,31 @@ func TestPWAAssets(t *testing.T) {
 		}
 	}
 
+	// The service worker precaches the app shell with versioned static URLs
+	// and serves cached "/" for offline navigation.
+	swRec := httptest.NewRecorder()
+	ui.PWAAsset(swRec, httptest.NewRequest(http.MethodGet, "/sw.js", nil))
+	sw := swRec.Body.String()
+	if strings.Contains(sw, "__PRECACHE_URLS__") {
+		t.Fatal("sw.js still has unexpanded precache placeholder")
+	}
+	for _, want := range []string{
+		`"/"`,
+		`"/static/style.css?v=`,
+		`"/static/app.js?v=`,
+		`"/static/hljs.bundle.js?v=`,
+		`request.mode === "navigate"`,
+		`cache.match("/")`,
+		`ignoreSearch: true`,
+	} {
+		if !strings.Contains(sw, want) {
+			t.Errorf("sw.js missing %q", want)
+		}
+	}
+	if strings.Contains(sw, "ngodingmcp-static-v1") {
+		t.Error("sw.js cache name was not versioned")
+	}
+
 	// HTML pages must reference the manifest, icons, and apple-touch-icon.
 	for _, pageName := range []string{"index", "login"} {
 		rec := httptest.NewRecorder()

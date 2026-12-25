@@ -1273,3 +1273,86 @@ func TestMCPThrottlesFailedAuth(t *testing.T) {
 		t.Fatalf("throttled status = %d, want 429", rec.Result().StatusCode)
 	}
 }
+
+func TestOAuthScopesLeastPrivilege(t *testing.T) {
+	s := newTestServer(t)
+	client := registerClient(t, s, "http://127.0.0.1:3000/callback")
+	clientID, _ := client["client_id"].(string)
+	_, challenge := pkcePair(t)
+
+	parse := func(scope string) (*authorizeInput, error) {
+		q := url.Values{}
+		q.Set("client_id", clientID)
+		q.Set("redirect_uri", "http://127.0.0.1:3000/callback")
+		q.Set("response_type", "code")
+		q.Set("code_challenge", challenge)
+		q.Set("code_challenge_method", "S256")
+		q.Set("scope", scope)
+		q.Set("resource", "http://127.0.0.1:8080")
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/oauth/authorize?"+q.Encode(), nil)
+		return s.parseAuthorize(req, q)
+	}
+
+	in, err := parse("mcp")
+	if err != nil {
+		t.Fatalf("parse mcp: %v", err)
+	}
+	if got := auth.MapOAuthScope(in.scope); got[auth.ScopeAdmin] {
+		t.Fatal("legacy mcp scope must not grant workspace:admin")
+	}
+	if got := describeOAuthScopes(in.scope); got != "read, write, run" {
+		t.Fatalf("describe mcp = %q", got)
+	}
+
+	in, err = parse("mcp workspace:admin")
+	if err != nil {
+		t.Fatalf("parse mcp workspace:admin: %v", err)
+	}
+	if got := auth.MapOAuthScope(in.scope); !got[auth.ScopeAdmin] || !got[auth.ScopeRead] {
+		t.Fatalf("explicit admin scope not mapped: %+v", got)
+	}
+	if got := describeOAuthScopes(in.scope); got != "read, write, run, admin" {
+		t.Fatalf("describe admin = %q", got)
+	}
+
+	if _, err := parse("mcp bogus"); err == nil {
+		t.Fatal("unsupported scope accepted")
+	}
+
+	// Advertised metadata includes the granular scopes.
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/.well-known/oauth-protected-resource", nil)
+	s.handleProtectedResourceMetadata(rec, req)
+	meta := decodeJSON(t, rec.Result())
+	scopes, _ := meta["scopes_supported"].([]any)
+	foundAdmin := false
+	for _, sc := range scopes {
+		if sc == "workspace:admin" {
+			foundAdmin = true
+		}
+	}
+	if !foundAdmin {
+		t.Fatalf("scopes_supported = %v, want workspace:admin", scopes)
+	}
+
+	// The /mcp middleware maps a legacy mcp JWT to non-admin workspace scopes.
+	access, err := issueAccessToken(s.key, "http://127.0.0.1:8080", "mcp", "http://127.0.0.1:8080/mcp", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotPrincipal auth.Principal
+	h := s.MCP(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPrincipal, _ = auth.PrincipalFrom(r.Context())
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/mcp", nil)
+	req.Header.Set("Authorization", "Bearer "+access)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("/mcp status = %d", rec.Code)
+	}
+	if !gotPrincipal.Has(auth.ScopeRead) || !gotPrincipal.Has(auth.ScopeWrite) || !gotPrincipal.Has(auth.ScopeRun) || gotPrincipal.Has(auth.ScopeAdmin) {
+		t.Fatalf("legacy mcp principal scopes = %+v", gotPrincipal.Scopes)
+	}
+}

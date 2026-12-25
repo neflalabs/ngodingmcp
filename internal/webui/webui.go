@@ -43,8 +43,10 @@ type UI struct {
 	runTierLocked          bool
 	runOverriddenAllowlist bool
 	trustedProxies         []*net.IPNet
+	trustedMu              sync.RWMutex
 	onAllowSensitive       func(bool)
 	onLockScripts          func(bool)
+	onTrustedProxies       func([]string)
 
 	// uploadMax caps each uploaded file; logger receives upload activity.
 	uploadMax int64
@@ -107,8 +109,17 @@ func (u *UI) SetTrustedProxies(list []string) error {
 	if err != nil {
 		return err
 	}
+	u.trustedMu.Lock()
 	u.trustedProxies = nets
+	u.trustedMu.Unlock()
 	return nil
+}
+
+// SetOnTrustedProxies registers a callback invoked whenever trustedProxies is
+// updated in Settings, so auth throttling and OAuth issuer derivation update
+// without a restart.
+func (u *UI) SetOnTrustedProxies(fn func([]string)) {
+	u.onTrustedProxies = fn
 }
 
 // SetOnAllowSensitive registers a callback invoked whenever allowSensitive is
@@ -124,7 +135,10 @@ func (u *UI) SetOnLockScripts(fn func(bool)) {
 }
 
 func (u *UI) peerTrusted(r *http.Request) bool {
-	if len(u.trustedProxies) == 0 {
+	u.trustedMu.RLock()
+	trusted := u.trustedProxies
+	u.trustedMu.RUnlock()
+	if len(trusted) == 0 {
 		return false
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -135,7 +149,7 @@ func (u *UI) peerTrusted(r *http.Request) bool {
 	if ip == nil {
 		return false
 	}
-	for _, network := range u.trustedProxies {
+	for _, network := range trusted {
 		if network.Contains(ip) {
 			return true
 		}

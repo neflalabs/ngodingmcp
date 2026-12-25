@@ -75,10 +75,11 @@ func (g *Git) Fetch(ctx context.Context, o FetchOptions) (FetchResult, error) {
 			remote = "origin"
 		}
 	}
-	if err := g.prepareNetwork(ctx, remote); err != nil {
+	pin, err := g.prepareNetworkPlan(ctx, remote, false)
+	if err != nil {
 		return FetchResult{Remote: remote}, err
 	}
-	updates, err := g.fetch(ctx, remote, o.Prune)
+	updates, err := g.fetch(ctx, remote, o.Prune, pin)
 	if err != nil {
 		return FetchResult{Remote: remote}, err
 	}
@@ -88,13 +89,13 @@ func (g *Git) Fetch(ctx context.Context, o FetchOptions) (FetchResult, error) {
 // fetch runs the network fetch with an explicit refspec into the remote's
 // own tracking namespace. --refmap= keeps a remote.<name>.fetch setting in
 // .git/config from writing into local branches.
-func (g *Git) fetch(ctx context.Context, remote string, prune bool) ([]string, error) {
+func (g *Git) fetch(ctx context.Context, remote string, prune bool, pin *networkPin) ([]string, error) {
 	args := []string{"fetch", "--no-recurse-submodules", "--refmap="}
 	if prune {
 		args = append(args, "--prune")
 	}
 	args = append(args, remote, "+refs/heads/*:refs/remotes/"+remote+"/*")
-	_, errOut, err := g.run(ctx, runOpts{network: true}, args...)
+	_, errOut, err := g.run(ctx, runOpts{network: true, pin: pin}, args...)
 	if err != nil {
 		return nil, withHint(err)
 	}
@@ -164,10 +165,11 @@ func (g *Git) Pull(ctx context.Context, o PullOptions) (PullResult, error) {
 	if err := ValidBranch(rb); err != nil {
 		return res, err
 	}
-	if err := g.prepareNetwork(ctx, remote); err != nil {
+	pin, err := g.prepareNetworkPlan(ctx, remote, false)
+	if err != nil {
 		return res, err
 	}
-	fetched, err := g.fetch(ctx, remote, false)
+	fetched, err := g.fetch(ctx, remote, false, pin)
 	if err != nil {
 		return res, err
 	}
@@ -265,7 +267,8 @@ func (g *Git) Push(ctx context.Context, o PushOptions) (PushResult, error) {
 	if err := ValidBranch(rb); err != nil {
 		return res, err
 	}
-	if err := g.prepareNetwork(ctx, remote); err != nil {
+	pin, err := g.prepareNetworkPlan(ctx, remote, true)
+	if err != nil {
 		return res, err
 	}
 	args := []string{"-c", "remote." + remote + ".mirror=false",
@@ -275,7 +278,7 @@ func (g *Git) Push(ctx context.Context, o PushOptions) (PushResult, error) {
 	}
 	// No leading '+': git refuses anything that is not a fast-forward.
 	args = append(args, remote, "refs/heads/"+branch+":refs/heads/"+rb)
-	out, _, err := g.run(ctx, runOpts{network: true}, args...)
+	out, _, err := g.run(ctx, runOpts{network: true, pin: pin}, args...)
 	flag, summary := pushStatus(out)
 	if err != nil {
 		low := strings.ToLower(out + "\n" + err.Error())
@@ -407,36 +410,8 @@ func (g *Git) requireRemote(ctx context.Context, name string) error {
 
 // prepareNetwork runs the checks every network command needs.
 func (g *Git) prepareNetwork(ctx context.Context, remote string) error {
-	if err := ValidRemoteName(remote); err != nil {
-		return err
-	}
-	if err := g.requireRemote(ctx, remote); err != nil {
-		return err
-	}
-	if err := g.checkLocalConfig(ctx); err != nil {
-		return err
-	}
-	// A remote can be written straight into .git/config (for example by a
-	// clone). Recheck the stored URLs, not just the ones git_remote accepted.
-	for _, key := range []string{"remote." + remote + ".url", "remote." + remote + ".pushurl"} {
-		raw, stderr, err := g.run(ctx, runOpts{noGuard: true, exactOutput: true}, "config", "--get-all", key)
-		if err != nil {
-			if strings.TrimSpace(raw) == "" && strings.TrimSpace(stderr) == "" {
-				continue // key not set (git config --get-all exits 1 with no output)
-			}
-			return fmt.Errorf("inspect %s: %w", key, err)
-		}
-		for _, line := range strings.Split(raw, "\n") {
-			u := strings.TrimSpace(line)
-			if u == "" {
-				continue
-			}
-			if err := g.checkRemoteURLHost(ctx, u); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	_, err := g.prepareNetworkPlan(ctx, remote, false)
+	return err
 }
 
 // UntrustedLocalKeys is defined in internal/gitutil so gitread and gitwrite
@@ -452,6 +427,10 @@ func (g *Git) checkLocalConfig(ctx context.Context) error {
 // networkSetup returns the extra -c options and environment for a command
 // that talks to a remote.
 func (g *Git) networkSetup(ctx context.Context) (config, env []string) {
+	return g.networkSetupFor(ctx, nil)
+}
+
+func (g *Git) networkSetupFor(ctx context.Context, pin *networkPin) (config, env []string) {
 	config = []string{
 		"-c", "submodule.recurse=false",
 		"-c", "fetch.recurseSubmodules=false",
@@ -481,12 +460,24 @@ func (g *Git) networkSetup(ctx context.Context) (config, env []string) {
 		"SSH_ASKPASS_REQUIRE=never",
 		"GCM_INTERACTIVE=never",
 	}
+	if pin != nil {
+		for _, entry := range pin.curlResolve {
+			config = append(config, "-c", "http.curloptResolve="+entry)
+		}
+	}
 	// SanitizeEnv drops GIT_SSH_COMMAND/GIT_SSH from the environment, so an
 	// operator-supplied value must never suppress the safe default here.
 	// Only trusted global/system core.sshCommand may replace it.
 	custom, _ := g.git(ctx, "", "config", "--get", "core.sshCommand")
-	if strings.TrimSpace(custom) == "" {
-		env = append(env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout=20")
+	sshCmd := strings.TrimSpace(custom)
+	if sshCmd == "" {
+		sshCmd = "ssh -o BatchMode=yes -o ConnectTimeout=20"
+	}
+	if pin != nil && pin.sshHost != "" && pin.sshIP != "" {
+		sshCmd += " -o HostName=" + pin.sshIP + " -o HostKeyAlias=" + pin.sshHost
+	}
+	if strings.TrimSpace(custom) == "" || (pin != nil && pin.sshHost != "") {
+		env = append(env, "GIT_SSH_COMMAND="+sshCmd)
 	}
 	return config, env
 }

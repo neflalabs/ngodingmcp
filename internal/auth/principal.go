@@ -74,20 +74,45 @@ func ScopesMap(scopes []Scope) map[Scope]bool {
 	return m
 }
 
-// MapOAuthScope converts an OAuth scope string (e.g. "mcp" or "workspace:read workspace:write")
-// into internal Scopes. Legacy "mcp" grants full workspace access for backward compatibility.
+// MapOAuthScope converts an OAuth scope string into internal scopes. The
+// legacy "mcp" token grants read, write, and run but not workspace:admin;
+// admin tools require the explicit workspace:admin scope.
 func MapOAuthScope(scopeStr string) map[Scope]bool {
 	fields := strings.Fields(scopeStr)
 	m := make(map[Scope]bool)
 	for _, f := range fields {
 		if f == "mcp" {
-			return AllScopes()
+			m[ScopeRead] = true
+			m[ScopeWrite] = true
+			m[ScopeRun] = true
+			continue
 		}
 		if s := normalizeScope(f); s != "" {
 			m[s] = true
 		}
 	}
+	if m[ScopeAdmin] {
+		m[ScopeRead] = true
+		m[ScopeWrite] = true
+		m[ScopeRun] = true
+	}
 	return m
+}
+
+// OAuthScopesSupported returns the scope tokens accepted and advertised by the
+// embedded OAuth authorization server.
+func OAuthScopesSupported() []string {
+	return []string{"mcp", string(ScopeRead), string(ScopeWrite), string(ScopeRun), string(ScopeAdmin)}
+}
+
+// IsOAuthScopeToken reports whether tok is a canonical scope accepted by the
+// OAuth authorization endpoint.
+func IsOAuthScopeToken(tok string) bool {
+	switch tok {
+	case "mcp", string(ScopeRead), string(ScopeWrite), string(ScopeRun), string(ScopeAdmin):
+		return true
+	}
+	return false
 }
 
 // Principal represents an authenticated caller across all auth methods.

@@ -19,9 +19,10 @@
       <dt>Client</dt><dd>{{.ClientName}}</dd>
       <dt>Redirect</dt><dd class="wrap">{{.RedirectURI}}</dd>
       <dt>Scope</dt><dd>{{.Scope}}</dd>
+      <dt>Access</dt><dd>{{.Granted}}</dd>
     </dl>
 
-    <p class="consent-note">Only approve if you trust this app. Approving grants it full access to the tools on this server.{{if .NeedsToken}} Enter a server or client token to approve this connection.{{else}} Leave the token blank to use the shared Web UI session, or enter a client token to bind this connection to that client.{{end}}</p>
+    <p class="consent-note">Only approve if you trust this app. Approving grants the access listed above. The default <code>mcp</code> scope allows read, write, and run tools; admin tools require an explicitly requested <code>workspace:admin</code> scope.{{if .NeedsToken}} Enter a server or client token to approve this connection.{{else}} Leave the token blank to use the shared Web UI session, or enter a client token to bind this connection to that client.{{end}}</p>
 
     {{if .NeedsToken}}
     <input type="password" name="token" id="token" placeholder="Server or client token" autocomplete="current-password" autofocus>

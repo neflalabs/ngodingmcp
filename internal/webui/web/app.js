@@ -117,6 +117,10 @@ Object.assign(ctx, {
   remapExpandedDirs,
   pruneExpandedDirs,
   loadWorkspaces,
+  refreshWorkspaces: async () => {
+    await loadWorkspaces();
+    if ($("workspacesModal").open) renderWorkspaces();
+  },
   connectWorkspaceEvents,
   resetChanges,
   openHubModal,

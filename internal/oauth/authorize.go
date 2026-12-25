@@ -17,6 +17,7 @@ type consentData struct {
 	RedirectURI   string
 	State         string
 	Scope         string
+	Granted       string
 	CodeChallenge string
 	Resource      string
 	NeedsToken    bool
@@ -33,9 +34,32 @@ func baseConsent(in *authorizeInput) consentData {
 		RedirectURI:   in.redirectURI,
 		State:         in.state,
 		Scope:         in.scope,
+		Granted:       describeOAuthScopes(in.scope),
 		CodeChallenge: in.codeChallenge,
 		Resource:      in.resource,
 	}
+}
+
+func describeOAuthScopes(scope string) string {
+	m := auth.MapOAuthScope(scope)
+	names := []string{}
+	for _, pair := range []struct {
+		scope auth.Scope
+		label string
+	}{
+		{auth.ScopeRead, "read"},
+		{auth.ScopeWrite, "write"},
+		{auth.ScopeRun, "run"},
+		{auth.ScopeAdmin, "admin"},
+	} {
+		if m[pair.scope] {
+			names = append(names, pair.label)
+		}
+	}
+	if len(names) == 0 {
+		return "none"
+	}
+	return strings.Join(names, ", ")
 }
 
 // authorizeInput is the validated subset of the authorization request.
@@ -105,7 +129,7 @@ func (s *Server) parseAuthorize(r *http.Request, q url.Values) (*authorizeInput,
 		scope = "mcp"
 	}
 	for _, sc := range strings.Fields(scope) {
-		if sc != "mcp" {
+		if !auth.IsOAuthScopeToken(sc) {
 			return nil, fmt.Errorf("unsupported scope %q", sc)
 		}
 	}

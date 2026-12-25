@@ -71,6 +71,7 @@ type Git struct {
 	// allowLocal lets tests use a bare repository on disk as a remote. It
 	// is never set outside tests: local paths and file:// stay refused.
 	allowLocal bool
+	lookupIP   ipLookup
 }
 
 func (g *Git) lookPathGit() (string, error) {
@@ -401,6 +402,9 @@ type runOpts struct {
 	// noGuard skips the repository-config guard. Only ever set for the
 	// guard's own probe command.
 	noGuard bool
+	// pin locks network commands to the public IP addresses resolved before
+	// git starts, closing the DNS-rebinding window.
+	pin *networkPin
 }
 
 // run runs one git command and returns stdout and stderr. Error messages
@@ -429,7 +433,7 @@ func (g *Git) run(ctx context.Context, o runOpts, args ...string) (string, strin
 	env := append(gitutil.SanitizeEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "GIT_EDITOR=true", "LC_ALL=C")
 	var netConfig []string
 	if o.network {
-		cfg, netEnv := g.networkSetup(ctx)
+		cfg, netEnv := g.networkSetupFor(ctx, o.pin)
 		netConfig = cfg
 		env = append(env, netEnv...)
 	}

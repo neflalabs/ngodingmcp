@@ -3,6 +3,8 @@ package oauth
 import (
 	"encoding/json"
 	"net/http"
+
+	"ngodingmcp/internal/auth"
 )
 
 // writeJSON writes a JSON body with no-store headers and the given status.
@@ -20,7 +22,7 @@ func (s *Server) handleProtectedResourceMetadata(w http.ResponseWriter, r *http.
 	writeJSON(w, http.StatusOK, map[string]any{
 		"resource":                 issuer + "/mcp",
 		"authorization_servers":    []string{issuer},
-		"scopes_supported":         []string{"mcp"},
+		"scopes_supported":         auth.OAuthScopesSupported(),
 		"bearer_methods_supported": []string{"header"},
 	})
 }
@@ -35,7 +37,7 @@ func (s *Server) handleAuthorizationServerMetadata(w http.ResponseWriter, r *htt
 		"token_endpoint":                                 issuer + "/oauth/token",
 		"jwks_uri":                                       issuer + "/oauth/jwks.json",
 		"registration_endpoint":                          issuer + "/oauth/register",
-		"scopes_supported":                               []string{"mcp"},
+		"scopes_supported":                               auth.OAuthScopesSupported(),
 		"response_types_supported":                       []string{"code"},
 		"grant_types_supported":                          []string{"authorization_code", "refresh_token"},
 		"token_endpoint_auth_methods_supported":          []string{"none"},

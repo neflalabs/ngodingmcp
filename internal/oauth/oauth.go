@@ -68,6 +68,8 @@ type Server struct {
 	kid     string
 	clients map[string]registeredClient
 	trusted []*net.IPNet
+	// trustedMu guards trusted so SetTrustedProxies can update it live.
+	trustedMu sync.RWMutex
 
 	mu         sync.Mutex
 	authCodes  map[string]*authCode
@@ -233,11 +235,35 @@ func (s *Server) Issuer(r *http.Request) string {
 	return scheme + "://" + host
 }
 
+// SetTrustedProxies replaces the trusted proxy list at runtime. Invalid
+// entries return an error and leave the previous list unchanged.
+func (s *Server) SetTrustedProxies(list []string) error {
+	nets, err := ParseTrustedProxies(list)
+	if err != nil {
+		return err
+	}
+	s.trustedMu.Lock()
+	s.trusted = nets
+	s.trustedMu.Unlock()
+	return nil
+}
+
 // peerTrusted reports whether the direct peer of the connection is one of the
 // configured trusted proxies. Unparsable or missing RemoteAddr is untrusted.
 func (s *Server) peerTrusted(r *http.Request) bool {
 	ip, ok := peerIP(r.RemoteAddr)
-	return ok && isTrustedProxy(s.trusted, ip)
+	return ok && s.isTrustedPeer(ip)
+}
+
+func (s *Server) isTrustedPeer(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	s.trustedMu.RLock()
+	trusted := s.trusted
+	ok := isTrustedProxy(trusted, ip)
+	s.trustedMu.RUnlock()
+	return ok
 }
 
 // GuardHost rejects requests with a Host header that cannot be embedded

@@ -204,10 +204,8 @@ func New(cfg Config) (*Server, error) {
 	}
 	ui.SetWorkspaces(wsManager)
 	ui.SetWorkspaceResolver(wsManager)
-	if len(cfg.TrustedProxies) > 0 {
-		if err := ui.SetTrustedProxies(cfg.TrustedProxies); err != nil {
-			logger.Warn("trusted proxies ignored in web ui", "err", err)
-		}
+	if err := ui.SetTrustedProxies(trustedInput); err != nil {
+		logger.Warn("trusted proxies ignored in web ui", "err", err)
 	}
 	if wsManager.pool != nil {
 		ui.SetOnAllowSensitive(wsManager.pool.setAllowSensitive)
@@ -241,6 +239,24 @@ func New(cfg Config) (*Server, error) {
 		mcpAuth = authn.Machine
 	}
 
+	// Trusted proxy changes from Settings apply to auth throttling and OAuth
+	// issuer derivation immediately; other settings still apply at restart.
+	ui.SetOnTrustedProxies(func(list []string) {
+		input := list
+		if len(input) == 0 {
+			input = []string{"loopback"}
+		}
+		if nets, terr := oauth.ParseTrustedProxies(input); terr == nil {
+			authn.SetTrustedProxies(nets)
+		} else if logger != nil {
+			logger.Warn("trusted proxies ignored for auth throttling", "err", terr)
+		}
+		if oauthServer != nil {
+			if oerr := oauthServer.SetTrustedProxies(list); oerr != nil && logger != nil {
+				logger.Warn("trusted proxies ignored for OAuth", "err", oerr)
+			}
+		}
+	})
 	mux := http.NewServeMux()
 	mux.Handle("GET /login", http.HandlerFunc(ui.LoginPage))
 	mux.Handle("POST /login", http.HandlerFunc(ui.LoginSubmit))

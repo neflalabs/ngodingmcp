@@ -18,6 +18,7 @@ UI tertanam langsung di binary Go (tanpa build frontend terpisah):
 - Badge countdown mode YOLO sementara di topbar dengan tombol **Stop**.
 - **⚙ Settings (4 tab):** **General & Auth**, **Commands & Tier**, **Tools & Security**, **Network & OAuth**: mengatur `addr`, `token` (dimask; tombol mata memanggil `POST /api/settings/reveal-token` dengan `Cache-Control: no-store`), `clientTokens` (isolasi sesi saja; tanpa scope per token), `run.enabled`, `run.tier`, `run.customAllow`, `run.customDeny`, `allowSensitive` (langsung berlaku), `allowDownload`, `disableTools`, `publicUrl`, `trustedProxies`, dan `oauth`.
 - Aset statis di-bundle server-side dan di-cache dengan ETag/gzip (`/static/style.css`, `/static/hljs.bundle.js`).
+- **PWA offline shell:** service worker mem-precache `/` dan shell JS/CSS yang berversi, menyajikan aset statis cache-first, dan memakai cached shell saat navigasi offline. Route API, auth, OAuth, MCP, dan SSE tetap network-only.
 - Mode read-only lewat `--ui-read-only` (membatasi sesi Web UI ke `workspace:read`).
 
 ## Shortcut keyboard

@@ -3,13 +3,7 @@
 // uses network-first for HTML navigation and stale-while-revalidate for static assets.
 
 const CACHE_NAME = "ngodingmcp-static-v1";
-const PRECACHE_URLS = [
-  "/manifest.webmanifest",
-  "/icon-192.png",
-  "/icon-512.png",
-  "/apple-touch-icon.png",
-  "/static/favicon.svg",
-];
+const PRECACHE_URLS = /*__PRECACHE_URLS__*/[];
 
 function shouldBypass(request, url) {
   if (request.method !== "GET") return true;
@@ -67,6 +61,13 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+async function cacheShell(cache, response) {
+  if (!response || !response.ok || response.type !== "basic") return;
+  const finalPath = new URL(response.url || "/", self.location.origin).pathname;
+  if (finalPath !== "/") return;
+  await cache.put("/", response.clone());
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
@@ -74,13 +75,36 @@ self.addEventListener("fetch", (event) => {
   if (shouldBypass(request, url)) return;
 
   if (request.mode === "navigate") {
+    event.respondWith(
+      fetch(request)
+        .then(async (response) => {
+          if (url.pathname === "/") {
+            const cache = await caches.open(CACHE_NAME);
+            await cacheShell(cache, response);
+          }
+          return response;
+        })
+        .catch(async () => {
+          const cache = await caches.open(CACHE_NAME);
+          const cached =
+            (await cache.match(request, { ignoreSearch: true })) ||
+            (await cache.match("/"));
+          return (
+            cached ||
+            new Response("Offline", {
+              status: 503,
+              headers: { "Content-Type": "text/plain; charset=utf-8" },
+            })
+          );
+        })
+    );
     return;
   }
 
   if (isStaticAsset(url)) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
-        const cached = await cache.match(request);
+        const cached = await cache.match(request, { ignoreSearch: true });
         const networkPromise = fetch(request)
           .then((res) => {
             if (res && res.status === 200 && res.type === "basic") {

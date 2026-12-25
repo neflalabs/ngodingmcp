@@ -53,6 +53,7 @@ export const ctx = {
   remapExpandedDirs: () => {},
   pruneExpandedDirs: () => {},
   loadWorkspaces: async () => {},
+  refreshWorkspaces: async () => {},
   connectWorkspaceEvents: () => {},
   resetChanges: () => {},
   getOpenTabs: () => [],

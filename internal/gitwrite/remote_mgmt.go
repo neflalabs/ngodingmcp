@@ -4,14 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
-	"net/netip"
 	"net/url"
 	"path/filepath"
 	"regexp"
 	"strings"
-
-	"ngodingmcp/internal/fetch"
 )
 
 // Remote is one configured remote. URLs have credentials scrubbed.
@@ -258,35 +254,11 @@ func remoteHost(raw string) string {
 }
 
 // checkRemoteHost refuses loopback, private, link-local and other non-public
-// hosts, including IP literals and localhost names. DNS failures are left to
-// git: this is a pre-flight check, not a dial-time guarantee.
+// hosts, including IP literals and localhost names. Network commands pin the
+// addresses returned here so git cannot re-resolve the host at dial time.
 func (g *Git) checkRemoteHost(ctx context.Context, raw string) error {
-	host := raw
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-	host = strings.Trim(strings.TrimSuffix(host, "."), "[]")
-	lower := strings.ToLower(host)
-	if lower == "localhost" || strings.HasSuffix(lower, ".localhost") {
-		return errRemoteHost
-	}
-	if ip, err := netip.ParseAddr(host); err == nil {
-		if !fetch.IsPublicIP(ip) {
-			return errRemoteHost
-		}
-		return nil
-	}
-	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-	if err != nil {
-		return errRemoteHost
-	}
-	for _, a := range addrs {
-		ip, ok := netip.AddrFromSlice(a.IP)
-		if !ok || !fetch.IsPublicIP(ip) {
-			return errRemoteHost
-		}
-	}
-	return nil
+	_, err := g.resolvePublicHost(ctx, raw)
+	return err
 }
 
 var (

@@ -1,5 +1,6 @@
 // mermaid.js — Zero-dependency, XSS-safe SVG renderer for common dev Mermaid diagrams:
-// flowchart/graph, sequenceDiagram, stateDiagram(-v2), erDiagram, classDiagram, gitGraph, pie.
+// flowchart/graph, sequenceDiagram, stateDiagram(-v2), erDiagram, classDiagram, gitGraph, pie,
+// xychart-beta, gantt, timeline, mindmap, quadrantChart, treeView(-beta).
 // Matches NgodingMCP dark/light CSS variables with graceful fallback to code blocks.
 
 import { escapeHtml } from "./core.js";
@@ -1557,10 +1558,220 @@ function renderQuadrantChart(source) {
   return `<svg class="mm-svg mm-quadrant" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="Mermaid quadrant chart">${titleSvg}${quads}${qText}${axes}${ptsSvg}</svg>`;
 }
 
+// ---------------------------------------------------------------------------
+// treeView / treeView-beta
+// ---------------------------------------------------------------------------
+const TREEVIEW_HEADER_RE = /^treeView(?:-beta)?\s*$/i;
+const TREEVIEW_MAX_NODES = 300;
+const TREEVIEW_BOX_RE = /^([│┃├┣└┗─━\s]+)/;
+
+function renderTreeViewIcon(kind, x, y) {
+  if (kind === "folder") {
+    return `<path d="M ${x} ${y + 2} h 5 l 1.6 2 h 5.4 a 1 1 0 0 1 1 1 v 6 a 1 1 0 0 1 -1 1 h -12 a 1 1 0 0 1 -1 -1 v -8 a 1 1 0 0 1 1 -1 z" class="mm-tv-icon mm-tv-folder"/>`;
+  }
+  if (kind === "file") {
+    return `<path d="M ${x + 2} ${y + 1.5} h 6 l 3 3 v 7.5 a 1 1 0 0 1 -1 1 h -8 a 1 1 0 0 1 -1 -1 v -9.5 a 1 1 0 0 1 1 -1 z" class="mm-tv-icon mm-tv-file"/>`
+      + `<path d="M ${x + 8} ${y + 1.5} v 3 h 3" class="mm-tv-icon-fold"/>`;
+  }
+  return "";
+}
+
+function parseTreeViewRow(rawLine) {
+  const expanded = rawLine.replace(/\t/g, "  ");
+  if (!expanded.trim() || expanded.trim().startsWith("%%")) return null;
+
+  let depthHint = 0;
+  let rest = expanded;
+  const boxMatch = expanded.match(TREEVIEW_BOX_RE);
+  const hasBox = Boolean(boxMatch && /[├┣└┗]/.test(boxMatch[1]));
+  if (hasBox) {
+    const prefix = boxMatch[1];
+    const branchPos = prefix.search(/[├┣└┗]/);
+    depthHint = Math.max(0, branchPos) + 1;
+    rest = expanded.slice(prefix.length).trim();
+  } else {
+    depthHint = expanded.length - expanded.trimStart().length;
+    rest = expanded.trim();
+  }
+  if (!rest) return null;
+
+  let note = "";
+  const noteIdx = rest.indexOf("##");
+  if (noteIdx >= 0) {
+    note = rest.slice(noteIdx + 2).trim();
+    rest = rest.slice(0, noteIdx).trim();
+  }
+
+  let highlight = false;
+  rest = rest.replace(/:::([A-Za-z0-9_-]+)/g, (_, cls) => {
+    if (cls.toLowerCase() === "highlight") highlight = true;
+    return " ";
+  }).trim();
+
+  let explicitIcon = null;
+  rest = rest.replace(/icon\(([^)]*)\)/gi, (_, name) => {
+    explicitIcon = name.trim().toLowerCase();
+    return " ";
+  }).trim();
+
+  const label = stripQuotes(rest.replace(/\s+/g, " ").trim());
+  if (!label) return null;
+  const isDir = label.endsWith("/");
+
+  return { depthHint, label, isDir, note, highlight, explicitIcon };
+}
+
+function renderTreeView(source) {
+  const rawLines = String(source || "").replace(/\r\n/g, "\n").split("\n");
+  let idx = 0;
+  let title = "";
+  let showIcons = true;
+
+  // Skip leading blank/comment lines
+  while (idx < rawLines.length && (!rawLines[idx].trim() || rawLines[idx].trim().startsWith("%%"))) {
+    idx++;
+  }
+
+  // Optional YAML frontmatter (--- ... ---)
+  if (idx < rawLines.length && rawLines[idx].trim() === "---") {
+    idx++;
+    while (idx < rawLines.length && rawLines[idx].trim() !== "---") {
+      const fm = rawLines[idx].trim();
+      const tm = fm.match(/^title\s*:\s*(.+)$/i);
+      if (tm) title = stripQuotes(tm[1]);
+      const im = fm.match(/^showIcons\s*:\s*(true|false)\s*$/i);
+      if (im) showIcons = im[1].toLowerCase() === "true";
+      idx++;
+    }
+    if (idx < rawLines.length) idx++;
+  }
+
+  while (idx < rawLines.length && (!rawLines[idx].trim() || rawLines[idx].trim().startsWith("%%"))) {
+    idx++;
+  }
+  if (idx >= rawLines.length || !TREEVIEW_HEADER_RE.test(rawLines[idx].trim())) return "";
+  idx++;
+
+  const nodes = [];
+  const stack = [];
+
+  for (; idx < rawLines.length; idx++) {
+    if (nodes.length >= TREEVIEW_MAX_NODES) break;
+    const line = rawLines[idx];
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("%%")) continue;
+    if (nodes.length === 0 && /^title\s+(.+)$/i.test(trimmed)) {
+      title = stripQuotes(trimmed.replace(/^title\s+/i, ""));
+      continue;
+    }
+
+    const row = parseTreeViewRow(line);
+    if (!row) continue;
+
+    while (stack.length > 0 && stack[stack.length - 1].depthHint >= row.depthHint) {
+      stack.pop();
+    }
+    const level = stack.length;
+    const node = {
+      label: row.label,
+      isDir: row.isDir,
+      note: row.note,
+      highlight: row.highlight,
+      explicitIcon: row.explicitIcon,
+      level,
+      parentIdx: level > 0 ? stack[stack.length - 1].nodeIdx : -1,
+      children: [],
+    };
+    const nodeIdx = nodes.length;
+    nodes.push(node);
+    if (node.parentIdx >= 0) nodes[node.parentIdx].children.push(nodeIdx);
+    stack.push({ depthHint: row.depthHint, nodeIdx });
+  }
+
+  if (!nodes.length) return "";
+
+  const padX = 18;
+  const padY = 14;
+  const titleH = title ? 26 : 0;
+  const rowH = 24;
+  const indentW = 24;
+  const iconSlotW = 18;
+
+  let maxRight = 320;
+  const measured = nodes.map((n) => {
+    const showIcon = n.explicitIcon === "none" || n.explicitIcon === ""
+      ? false
+      : (n.explicitIcon !== null ? true : showIcons);
+    const xBase = padX + n.level * indentW;
+    const textX = xBase + (showIcon ? iconSlotW : 2);
+    const labelW = Math.max(24, n.label.length * 7.1 + (n.isDir ? 4 : 0));
+    const noteW = n.note ? 16 + n.note.length * 6.5 : 0;
+    const right = textX + labelW + noteW + padX;
+    if (right > maxRight) maxRight = right;
+    return { showIcon, xBase, textX, labelW };
+  });
+
+  const width = Math.min(1100, Math.ceil(maxRight));
+  const height = padY * 2 + titleH + nodes.length * rowH;
+  const parts = [];
+
+  if (title) {
+    parts.push(`<text x="${padX}" y="${padY + 11}" dominant-baseline="central" class="mm-card-title">${escapeHtml(title)}</text>`);
+  }
+
+  // Draw highlight backgrounds first
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (!n.highlight) continue;
+    const ry = padY + titleH + i * rowH + 2;
+    const rx = measured[i].xBase - 4;
+    const rw = width - rx - padX + 4;
+    parts.push(`<rect x="${rx}" y="${ry}" width="${Math.max(40, rw)}" height="${rowH - 4}" rx="4" class="mm-tv-highlight"/>`);
+  }
+
+  // Draw tree connector lines (parent vertical trunk + horizontal branch)
+  const lineParts = [];
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    if (n.parentIdx < 0) continue;
+    const pIdx = n.parentIdx;
+    const xTrunk = padX + nodes[pIdx].level * indentW + 6;
+    const yChild = padY + titleH + i * rowH + rowH / 2;
+    const xEnd = measured[i].xBase - 3;
+    const siblings = nodes[pIdx].children;
+    if (siblings[siblings.length - 1] === i) {
+      const yTop = padY + titleH + pIdx * rowH + rowH - 3;
+      lineParts.push(`<path d="M ${xTrunk} ${yTop} V ${yChild} H ${xEnd}" class="mm-tv-line"/>`);
+    } else {
+      lineParts.push(`<path d="M ${xTrunk} ${yChild} H ${xEnd}" class="mm-tv-line"/>`);
+    }
+  }
+  parts.push(lineParts.join(""));
+
+  // Draw icons, labels, and inline ## annotations
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    const m = measured[i];
+    const cy = padY + titleH + i * rowH + rowH / 2;
+    if (m.showIcon) {
+      const iconKind = n.explicitIcon === "folder" || (!n.explicitIcon && n.isDir) ? "folder" : "file";
+      parts.push(renderTreeViewIcon(iconKind, m.xBase, cy - 7));
+    }
+    const cls = n.isDir ? "mm-tv-label mm-tv-dir" : "mm-tv-label";
+    parts.push(`<text x="${m.textX}" y="${cy}" dominant-baseline="central" class="${cls}">${escapeHtml(n.label)}</text>`);
+    if (n.note) {
+      const noteX = m.textX + m.labelW + 12;
+      parts.push(`<text x="${noteX.toFixed(1)}" y="${cy}" dominant-baseline="central" class="mm-tv-note">${escapeHtml(n.note)}</text>`);
+    }
+  }
+
+  return `<svg class="mm-svg mm-treeview" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="Mermaid tree view">${parts.join("")}</svg>`;
+}
+
 /**
  * Renders common Mermaid developer diagrams into a safe inline SVG string:
  * flowchart/graph, sequenceDiagram, stateDiagram(-v2), erDiagram, classDiagram,
- * gitGraph, pie, xychart-beta, gantt, timeline, mindmap, quadrantChart.
+ * gitGraph, pie, xychart-beta, gantt, timeline, mindmap, quadrantChart, treeView(-beta).
  * Returns "" when syntax is unsupported so caller can fall back to a code block.
  */
 export function renderMermaid(source) {
@@ -1593,6 +1804,9 @@ export function renderMermaid(source) {
 
   const quad = renderQuadrantChart(source);
   if (quad) return quad;
+
+  const tv = renderTreeView(source);
+  if (tv) return tv;
 
   const graph = parseStateDiagram(source) || parseFlowchart(source);
   if (!graph) return "";

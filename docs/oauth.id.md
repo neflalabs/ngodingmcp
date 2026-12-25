@@ -12,7 +12,14 @@ NgodingMCP bisa bertindak sebagai *resource server* sekaligus *authorization ser
 4. Client **mendaftarkan diri** lewat Dynamic Client Registration (RFC 7591) di `POST /oauth/register`, atau memakai `client_id` yang sudah terdaftar.
 5. Client membuka `GET /oauth/authorize` dengan PKCE (`S256`) → browser menampilkan **halaman consent** NgodingMCP. Masukkan token utama atau token per-client (`clientTokens`). Token per-client mengikat OAuth token yang diterbitkan ke session workspace client tersebut (claim `sid`); token utama memakai session shared default. Jika belum ada `clientTokens`, browser yang sudah login Web UI boleh klik Approve langsung (memakai cookie sesi + CSRF). Jika `clientTokens` berisi satu atau lebih token, field token **wajib diisi** meskipun browser sedang login Web UI.
 6. Setelah approve, browser menerima halaman perantara kecil yang meneruskan ke `redirect_uri` lewat meta refresh dan tautan **Continue** agar tidak terblokir `form-action`. URL tujuan berisi `code` dan `iss` (RFC 9207). Client menukarnya di `POST /oauth/token` dengan `code_verifier` (S256) dan wajib membawa `resource` (origin issuer atau `…/mcp`).
-7. Server menerbitkan **access token** ES256 (`typ: at+jwt`; `aud` = resource yang diminta; scope `mcp`; berlaku 10 menit) dan **refresh token** opaque (berlaku 30 hari, rotasi setiap dipakai).
+7. Server menerbitkan **access token** ES256 (`typ: at+jwt`; `aud` = resource yang diminta; scope sesuai permintaan, default `mcp`; berlaku 10 menit) dan **refresh token** opaque (berlaku 30 hari, rotasi setiap dipakai).
+
+## Scope
+
+- `mcp` adalah scope akses resource legacy/default yang memberi tool workspace `read`, `write`, dan `run`. Scope ini **tidak** memberi `workspace:admin`.
+- `workspace:read`, `workspace:write`, `workspace:run`, dan `workspace:admin` dapat diminta secara eksplisit di parameter `scope`. `workspace:admin` juga mencakup read, write, dan run.
+- Halaman consent menampilkan akses efektif (`read, write, run` atau ditambah `admin`) agar operator melihat persis apa yang disetujui.
+- Endpoint metadata mengiklankan semua scope yang didukung; client yang hanya meminta `mcp` tetap jalan dengan default non-admin.
 
 ## Flag dan env
 
