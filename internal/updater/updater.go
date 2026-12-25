@@ -1,0 +1,434 @@
+package updater
+
+import (
+	"context"
+	"crypto/ed25519"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"ngodingmcp/internal/buildinfo"
+)
+
+// DefaultCheckInterval is how often background checks poll GitHub Releases.
+const DefaultCheckInterval = 6 * time.Hour
+
+// Status describes the current update state exposed to the Web UI.
+type Status struct {
+	CurrentVersion  string `json:"currentVersion"`
+	LatestVersion   string `json:"latestVersion,omitempty"`
+	UpdateAvailable bool   `json:"updateAvailable"`
+	IsDevBuild      bool   `json:"isDevBuild"`
+	CanApply        bool   `json:"canApply"`
+	CanRestart      bool   `json:"canRestart"`
+	Reason          string `json:"reason,omitempty"`
+	CheckedAt       string `json:"checkedAt,omitempty"`
+	PublishedAt     string `json:"publishedAt,omitempty"`
+	ReleaseURL      string `json:"releaseUrl,omitempty"`
+	ReleaseNotes    string `json:"releaseNotes,omitempty"`
+	AssetName       string `json:"assetName,omitempty"`
+	AssetSize       int64  `json:"assetSize,omitempty"`
+	ExecutablePath  string `json:"executablePath,omitempty"`
+	AutoCheck       bool   `json:"autoCheck"`
+	Updating        bool   `json:"updating"`
+	LastError       string `json:"lastError,omitempty"`
+}
+
+// ApplyResult is returned after a successful binary swap.
+type ApplyResult struct {
+	Version    string `json:"version"`
+	BackupPath string `json:"backupPath,omitempty"`
+	Restarted  bool   `json:"restarted"`
+	Message    string `json:"message"`
+}
+
+// Options configures a Manager.
+type Options struct {
+	Repo          string
+	CurrentInfo   func() buildinfo.Info
+	GOOS          string
+	GOARCH        string
+	PublicKey     ed25519.PublicKey
+	ResolveExe    func() (string, error)
+	Preflight     func(ctx context.Context, binPath, wantTag string) error
+	InUnit        func() bool
+	Restart       func() (string, error)
+	AutoCheck     func() bool
+	CheckInterval time.Duration
+	Logger        *slog.Logger
+	Testing       TestingOptions
+}
+
+// Manager coordinates release checks, verification, atomic replacement, and restart.
+type Manager struct {
+	repo       string
+	infoFn     func() buildinfo.Info
+	goos       string
+	goarch     string
+	pubKey     ed25519.PublicKey
+	resolveExe func() (string, error)
+	preflight  func(ctx context.Context, binPath, wantTag string) error
+	inUnit     func() bool
+	restart    func() (string, error)
+	autoCheck  func() bool
+	interval   time.Duration
+	logger     *slog.Logger
+	metaClient *httpClient
+	dlClient   *httpClient
+
+	mu        sync.RWMutex
+	etag      string
+	latest    *githubRelease
+	checkedAt time.Time
+	lastErr   string
+	applying  atomic.Bool
+}
+
+// New constructs a Manager with safe production defaults.
+func New(opts Options) *Manager {
+	repo := strings.TrimSpace(opts.Repo)
+	if repo == "" {
+		repo = DefaultRepo
+	}
+	infoFn := opts.CurrentInfo
+	if infoFn == nil {
+		infoFn = buildinfo.Get
+	}
+	goos := opts.GOOS
+	if goos == "" {
+		goos = runtime.GOOS
+	}
+	goarch := opts.GOARCH
+	if goarch == "" {
+		goarch = runtime.GOARCH
+	}
+	pubKey := opts.PublicKey
+	if len(pubKey) == 0 && strings.TrimSpace(ReleasePublicKeyBase64) != "" {
+		if k, err := DecodePublicKey(ReleasePublicKeyBase64); err == nil {
+			pubKey = k
+		}
+	}
+	resolveExe := opts.ResolveExe
+	if resolveExe == nil {
+		resolveExe = ResolveExecutable
+	}
+	preflight := opts.Preflight
+	if preflight == nil {
+		preflight = PreflightVersion
+	}
+	inUnit := opts.InUnit
+	if inUnit == nil {
+		inUnit = func() bool { return false }
+	}
+	interval := opts.CheckInterval
+	if interval <= 0 {
+		interval = DefaultCheckInterval
+	}
+	logger := opts.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Manager{
+		repo:       repo,
+		infoFn:     infoFn,
+		goos:       goos,
+		goarch:     goarch,
+		pubKey:     pubKey,
+		resolveExe: resolveExe,
+		preflight:  preflight,
+		inUnit:     inUnit,
+		restart:    opts.Restart,
+		autoCheck:  opts.AutoCheck,
+		interval:   interval,
+		logger:     logger,
+		metaClient: newHTTPClient(DefaultCheckTimeout, opts.Testing),
+		dlClient:   newHTTPClient(DefaultDownloadTimeout, opts.Testing),
+	}
+}
+
+func (m *Manager) isAutoCheckEnabled(isDev bool) bool {
+	if m.autoCheck != nil {
+		return m.autoCheck()
+	}
+	return !isDev
+}
+
+// Start runs periodic background release checks until ctx is cancelled.
+// It never downloads or replaces binaries automatically.
+func (m *Manager) Start(ctx context.Context) {
+	go func() {
+		_, isDev := Classify(m.infoFn())
+		if m.isAutoCheckEnabled(isDev) {
+			initCtx, cancel := context.WithTimeout(ctx, DefaultCheckTimeout)
+			_, _ = m.Check(initCtx)
+			cancel()
+		}
+		ticker := time.NewTicker(m.interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				_, dev := Classify(m.infoFn())
+				if !m.isAutoCheckEnabled(dev) {
+					continue
+				}
+				cctx, cancel := context.WithTimeout(ctx, DefaultCheckTimeout)
+				_, _ = m.Check(cctx)
+				cancel()
+			}
+		}
+	}()
+}
+
+// Status returns the current cached update state without network calls.
+func (m *Manager) Status() Status {
+	info := m.infoFn()
+	curVer, isDev := Classify(info)
+	assetName, assetSupported := AssetName(m.goos, m.goarch)
+	canRestart := m.inUnit() && m.restart != nil
+
+	var exePath string
+	writable := false
+	if exe, err := m.resolveExe(); err == nil {
+		exePath = exe
+		writable = CheckWritable(exe) == nil
+	}
+
+	m.mu.RLock()
+	rel := m.latest
+	checkedAt := m.checkedAt
+	lastErr := m.lastErr
+	m.mu.RUnlock()
+
+	st := Status{
+		CurrentVersion: info.Version(),
+		IsDevBuild:     isDev,
+		CanRestart:     canRestart,
+		AssetName:      assetName,
+		ExecutablePath: exePath,
+		AutoCheck:      m.isAutoCheckEnabled(isDev),
+		Updating:       m.applying.Load(),
+		LastError:      lastErr,
+	}
+	if !checkedAt.IsZero() {
+		st.CheckedAt = checkedAt.UTC().Format(time.RFC3339)
+	}
+	if rel != nil {
+		st.LatestVersion = rel.TagName
+		st.PublishedAt = rel.PublishedAt
+		st.ReleaseURL = rel.HTMLURL
+		st.ReleaseNotes = trimNotes(rel.Body, 4096)
+		if a := findAsset(rel, assetName); a != nil {
+			st.AssetSize = a.Size
+		}
+		if !isDev {
+			if latestVer, ok := ParseReleaseTag(rel.TagName); ok && Compare(latestVer, curVer) > 0 {
+				st.UpdateAvailable = true
+			}
+		}
+	}
+
+	switch {
+	case isDev:
+		st.CanApply = false
+		st.Reason = "Running a local dev/dirty build; auto-update is disabled to avoid overwriting local changes."
+	case !assetSupported:
+		st.CanApply = false
+		st.Reason = fmt.Sprintf("No release binary is published for %s/%s.", m.goos, m.goarch)
+	case len(m.pubKey) != ed25519.PublicKeySize:
+		st.CanApply = false
+		st.Reason = ErrNoPublicKey.Error()
+	case exePath == "" || !writable:
+		st.CanApply = false
+		st.Reason = "Binary directory is not writable by the current user."
+	case st.UpdateAvailable && findAsset(rel, assetName) == nil:
+		st.CanApply = false
+		st.Reason = fmt.Sprintf("Release %s does not include asset %s.", rel.TagName, assetName)
+	default:
+		st.CanApply = st.UpdateAvailable
+	}
+	return st
+}
+
+// Check queries GitHub Releases for the latest release using ETag caching.
+func (m *Manager) Check(ctx context.Context) (Status, error) {
+	m.mu.RLock()
+	etag := m.etag
+	m.mu.RUnlock()
+
+	rel, newETag, notModified, err := m.metaClient.fetchLatest(ctx, m.repo, etag)
+	if err != nil {
+		m.mu.Lock()
+		m.lastErr = err.Error()
+		m.checkedAt = time.Now()
+		m.mu.Unlock()
+		return m.Status(), err
+	}
+
+	m.mu.Lock()
+	m.checkedAt = time.Now()
+	m.lastErr = ""
+	if !notModified && rel != nil && !rel.Draft && !rel.Prerelease {
+		m.latest = rel
+		m.etag = newETag
+	}
+	m.mu.Unlock()
+	return m.Status(), nil
+}
+
+// Apply downloads the latest verified release into the executable's directory,
+// verifies its Ed25519 signature, SHA-256 checksum, and `version` output,
+// atomically swaps the binary (keeping .prev backup), and schedules restart if
+// running inside ngodingmcp.service.
+func (m *Manager) Apply(ctx context.Context) (*ApplyResult, error) {
+	if !m.applying.CompareAndSwap(false, true) {
+		return nil, errors.New("an update is already in progress")
+	}
+	defer m.applying.Store(false)
+
+	info := m.infoFn()
+	curVer, isDev := Classify(info)
+	if isDev {
+		return nil, errors.New("cannot auto-update a local dev or dirty build")
+	}
+	if len(m.pubKey) != ed25519.PublicKeySize {
+		return nil, ErrNoPublicKey
+	}
+
+	m.mu.RLock()
+	rel := m.latest
+	m.mu.RUnlock()
+	if rel == nil {
+		if _, err := m.Check(ctx); err != nil {
+			return nil, err
+		}
+		m.mu.RLock()
+		rel = m.latest
+		m.mu.RUnlock()
+	}
+	if rel == nil {
+		return nil, errors.New("no release metadata available")
+	}
+	latestVer, ok := ParseReleaseTag(rel.TagName)
+	if !ok {
+		return nil, fmt.Errorf("invalid release tag %q", rel.TagName)
+	}
+	if Compare(latestVer, curVer) <= 0 {
+		return nil, fmt.Errorf("already running %s (latest is %s)", curVer.String(), latestVer.String())
+	}
+
+	assetName, ok := AssetName(m.goos, m.goarch)
+	if !ok {
+		return nil, fmt.Errorf("unsupported platform %s/%s", m.goos, m.goarch)
+	}
+	binAsset := findAsset(rel, assetName)
+	if binAsset == nil {
+		return nil, fmt.Errorf("release %s missing asset %s", rel.TagName, assetName)
+	}
+	sumAsset := findAsset(rel, ChecksumsAsset)
+	if sumAsset == nil {
+		return nil, fmt.Errorf("release %s missing %s", rel.TagName, ChecksumsAsset)
+	}
+	sigAsset := findAsset(rel, SignatureAsset)
+	if sigAsset == nil {
+		return nil, ErrMissingSignature
+	}
+
+	targetExe, err := m.resolveExe()
+	if err != nil {
+		return nil, err
+	}
+	if err := CheckWritable(targetExe); err != nil {
+		return nil, err
+	}
+
+	checksums, err := m.dlClient.fetchBytes(ctx, sumAsset.BrowserDownloadURL, MaxChecksumsBytes)
+	if err != nil {
+		return nil, fmt.Errorf("download checksums: %w", err)
+	}
+	sigBytes, err := m.dlClient.fetchBytes(ctx, sigAsset.BrowserDownloadURL, MaxChecksumsBytes)
+	if err != nil {
+		return nil, fmt.Errorf("download signature: %w", err)
+	}
+	if err := VerifySignature(checksums, sigBytes, m.pubKey); err != nil {
+		return nil, err
+	}
+	sums := ParseChecksums(checksums)
+	wantHash, ok := sums[assetName]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", ErrMissingChecksum, assetName)
+	}
+
+	tmpPath, _, err := m.dlClient.downloadToTemp(ctx, binAsset.BrowserDownloadURL, filepath.Dir(targetExe), MaxDownloadBytes)
+	if err != nil {
+		return nil, err
+	}
+	// Clean up staging file if any verification step fails before rename.
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if err := VerifyFileSHA256(tmpPath, wantHash); err != nil {
+		return nil, err
+	}
+	if err := m.preflight(ctx, tmpPath, rel.TagName); err != nil {
+		return nil, err
+	}
+
+	backupPath, err := AtomicReplace(targetExe, tmpPath)
+	if err != nil {
+		return nil, err
+	}
+	cleanupTmp = false
+
+	m.logger.Info("updated ngodingmcp binary", "from", info.Version(), "to", rel.TagName, "backup", backupPath)
+
+	res := &ApplyResult{
+		Version:    rel.TagName,
+		BackupPath: backupPath,
+	}
+	if m.inUnit() && m.restart != nil {
+		msg, rerr := m.restart()
+		if rerr != nil {
+			res.Message = fmt.Sprintf("Updated binary to %s, but restart failed: %v", rel.TagName, rerr)
+			return res, nil
+		}
+		res.Restarted = true
+		res.Message = msg
+		return res, nil
+	}
+	res.Message = fmt.Sprintf("Binary updated to %s. Restart NgodingMCP manually to run the new version.", rel.TagName)
+	return res, nil
+}
+
+func findAsset(rel *githubRelease, name string) *githubAsset {
+	if rel == nil {
+		return nil
+	}
+	for i := range rel.Assets {
+		if rel.Assets[i].Name == name {
+			return &rel.Assets[i]
+		}
+	}
+	return nil
+}
+
+func trimNotes(s string, maxLen int) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= maxLen {
+		return s
+	}
+	return s[:maxLen] + "\n…"
+}

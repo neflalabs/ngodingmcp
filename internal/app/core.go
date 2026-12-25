@@ -16,6 +16,7 @@ import (
 	mayamcpapi "github.com/neflalabs/mayamcp/api"
 
 	"ngodingmcp/internal/audit"
+	"ngodingmcp/internal/buildinfo"
 	"ngodingmcp/internal/changehistory"
 	"ngodingmcp/internal/config"
 	"ngodingmcp/internal/fetch"
@@ -25,6 +26,7 @@ import (
 	"ngodingmcp/internal/runner"
 	"ngodingmcp/internal/selfrestart"
 	"ngodingmcp/internal/skills"
+	"ngodingmcp/internal/updater"
 	"ngodingmcp/internal/webui"
 	"ngodingmcp/internal/workspace"
 )
@@ -38,6 +40,7 @@ type Core struct {
 	Downloader *fetch.Client
 	Workspaces *workspaceManager
 	Restarter  *selfrestart.Restarter
+	Updater    *updater.Manager
 	ToolCount  int
 	Logger     *slog.Logger
 	LogBuffer  *logbuf.Buffer
@@ -368,6 +371,20 @@ func NewCore(cfg Config) (*Core, error) {
 		toolCount = 0
 	}
 
+	upd := updater.New(updater.Options{
+		Logger:  logger,
+		InUnit:  func() bool { return selfrestart.InUnit("/proc/self/cgroup", selfrestart.Unit) },
+		Restart: restarter.Schedule,
+		AutoCheck: func() bool {
+			c := config.Load()
+			if c.AutoUpdateCheck != nil {
+				return *c.AutoUpdateCheck
+			}
+			_, isDev := updater.Classify(buildinfo.Get())
+			return !isDev
+		},
+	})
+
 	return &Core{
 		Workspace:  ws,
 		MCPServer:  mcpServer,
@@ -377,6 +394,7 @@ func NewCore(cfg Config) (*Core, error) {
 		Downloader: downloader,
 		Workspaces: wsManager,
 		Restarter:  restarter,
+		Updater:    upd,
 		ToolCount:  toolCount,
 		Logger:     logger,
 		LogBuffer:  logBuf,

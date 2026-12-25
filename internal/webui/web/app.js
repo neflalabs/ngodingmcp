@@ -17,6 +17,7 @@ import {
   ctx,
 } from "./core.js";
 import { initYoloUI } from "./yolo.js";
+import { initUpdateUI, refreshUpdateStatus } from "./updater.js";
 import { bindShortcuts } from "./shortcuts.js";
 import {
   openTabs,
@@ -911,6 +912,15 @@ function registerServiceWorker() {
   connectWorkspaceEvents();
   registerServiceWorker();
   initYoloUI();
+  initUpdateUI({
+    openSettingsTab: async (tabName) => {
+      if (typeof openSettingsModal === "function") {
+        await openSettingsModal();
+      }
+      switchSettingsTab(tabName);
+      refreshUpdateStatus();
+    },
+  });
   try {
     const info = await api("/info");
     $("rootPath").textContent = info.root;

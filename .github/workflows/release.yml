@@ -85,6 +85,20 @@ jobs:
         working-directory: dist
         run: sha256sum * > checksums.txt
 
+      - name: Sign checksums (Ed25519)
+        working-directory: dist
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.NGODINGMCP_RELEASE_ED25519_PRIVATE_KEY }}
+        run: |
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "NGODINGMCP_RELEASE_ED25519_PRIVATE_KEY secret not set; skipping checksums.txt.sig"
+            exit 0
+          fi
+          printf '%s' "$RELEASE_SIGNING_KEY" | tr -d '\r\n ' | base64 -d > /tmp/ngodingmcp-release.pem
+          openssl pkeyutl -sign -inkey /tmp/ngodingmcp-release.pem -rawin -in checksums.txt -out /tmp/checksums.txt.sig
+          base64 -w 0 /tmp/checksums.txt.sig > checksums.txt.sig
+          rm -f /tmp/ngodingmcp-release.pem /tmp/checksums.txt.sig
+
       - name: Verify embedded version
         run: ./dist/ngodingmcp-linux-amd64 version
 

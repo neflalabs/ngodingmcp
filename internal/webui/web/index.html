@@ -32,6 +32,10 @@
       <span class="yolo-badge-text">YOLO <strong id="yoloCountdown" aria-live="off">00:00</strong></span>
       <button id="btnYoloDisableHeader" class="yolo-badge-stop" type="button" title="Disable YOLO mode">Stop</button>
     </div>
+    <button id="btnUpdatePill" class="update-pill hidden" type="button" title="Open updates">
+      <span class="update-pill-dot" aria-hidden="true"></span>
+      <span id="updatePillText">Update available</span>
+    </button>
     <button id="btnSettings" class="ghost" type="button" title="Server settings (Alt+, / g s)" aria-keyshortcuts="Alt+,"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="btn-label">Settings</span></button>
     <button id="btnActivityHistory" class="ghost changes-btn logs-btn" type="button" title="History &amp; Logs (Alt+H / g h)" aria-keyshortcuts="Alt+H"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-activity"/></svg><span class="btn-label">History</span><span class="changes-badge hidden" id="changesBadge" aria-label="unread changes">0</span><span class="logs-status-dot" id="logsStatusDot" aria-hidden="true"></span></button>
     <button id="btnTheme" class="ghost theme-toggle" type="button" data-theme-toggle title="Toggle theme (Alt+T)" aria-keyshortcuts="Alt+T"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg></button>
@@ -364,6 +368,7 @@
       <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="commands">Commands &amp; Tier</button>
       <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="tools">Tools &amp; Security</button>
       <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="network">Network &amp; OAuth</button>
+      <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="updates">Updates <span id="settingsUpdateDot" class="update-tab-dot hidden" aria-hidden="true"></span></button>
     </div>
     <div class="modal-body settings-modal-body">
       <!-- Tab 1: General & Auth -->
@@ -504,6 +509,51 @@
         </div>
         <div class="form-group">
           <label class="checkbox-row" for="settingsOAuth"><input type="checkbox" id="settingsOAuth" checked> Enable OAuth for <code>/mcp</code></label>
+        </div>
+      </section>
+
+      <!-- Tab 5: Updates -->
+      <section class="settings-panel" role="tabpanel" data-settings-panel="updates" hidden>
+        <div class="update-hero" id="updateHero">
+          <div class="update-hero-top">
+            <div>
+              <div class="update-hero-heading">
+                <span class="tier-card-title" id="updateHeroTitle">Updates</span>
+                <span class="tier-badge" id="updateHeroBadge">CalVer</span>
+              </div>
+              <div class="upload-hint" id="updateHeroSub">Checks GitHub Releases (neflalabs/ngodingmcp).</div>
+            </div>
+            <button type="button" class="ghost" id="btnCheckUpdates">Check now</button>
+          </div>
+          <div class="update-version-compare">
+            <span class="update-ver-old" id="updateVerCurrent">-</span>
+            <span class="update-ver-arrow hidden" id="updateVerArrow">→</span>
+            <span class="update-ver-new hidden" id="updateVerTarget"></span>
+            <span class="update-ver-meta" id="updateVerMeta"></span>
+          </div>
+          <div class="update-callout hidden" id="updateHeroCallout"></div>
+          <div class="update-actions">
+            <button type="button" class="primary" id="btnApplyUpdate" disabled>Up to date</button>
+          </div>
+        </div>
+
+        <div class="update-notes hidden" id="updateNotesBox">
+          <div class="tier-card-title" id="updateNotesTitle">Release notes</div>
+          <pre class="update-notes-body" id="updateNotesBody"></pre>
+        </div>
+
+        <details class="update-details">
+          <summary>Portable binary &amp; restart details</summary>
+          <div class="update-meta-grid">
+            <span class="update-meta-k">Executable</span><span class="update-meta-v" id="updateMetaExe">-</span>
+            <span class="update-meta-k">Restart mode</span><span class="update-meta-v" id="updateMetaRestart">-</span>
+            <span class="update-meta-k">Last checked</span><span class="update-meta-v" id="updateMetaChecked">not checked yet</span>
+          </div>
+        </details>
+
+        <div class="form-group">
+          <label class="checkbox-row" for="settingsAutoUpdateCheck"><input type="checkbox" id="settingsAutoUpdateCheck"> Check for updates automatically (every 6 hours)</label>
+          <div class="upload-hint">Never downloads, replaces, or restarts without your confirmation.</div>
         </div>
       </section>
     </div>

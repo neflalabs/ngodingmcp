@@ -25,6 +25,7 @@ import (
 	"ngodingmcp/internal/mcpserver"
 	"ngodingmcp/internal/oauth"
 	"ngodingmcp/internal/procman"
+	"ngodingmcp/internal/updater"
 	"ngodingmcp/internal/webui"
 	"ngodingmcp/internal/workspace"
 )
@@ -105,6 +106,7 @@ type Server struct {
 	pool        *workspacePool
 	sessions    *sessionRegistry
 	sweepCancel context.CancelFunc
+	updater     *updater.Manager
 	download    bool
 	tools       int
 	http        *http.Server
@@ -190,6 +192,7 @@ func New(cfg Config) (*Server, error) {
 	ui.SetProcessesResolver(core.Workspaces.ActiveProcesses)
 	ui.SetLogBuffer(core.LogBuffer)
 	ui.SetRestarter(core.Restarter.Schedule)
+	ui.SetUpdater(core.Updater)
 	runOverridden := len(cfg.RunAllowlist) > 0 || len(cfg.RunExactAllowlist) > 0
 	runTierLocked := cfg.RunTierLocked || strings.TrimSpace(os.Getenv("NGODINGMCP_RUN_TIER")) != ""
 	ui.SetRunLockStatus(runTierLocked, runOverridden)
@@ -328,6 +331,7 @@ func New(cfg Config) (*Server, error) {
 		procs:     core.Processes,
 		pool:      wsManager.pool,
 		sessions:  wsManager.sessions,
+		updater:   core.Updater,
 		download:  core.Downloader != nil,
 		tools:     core.ToolCount,
 		logger:    logger,
@@ -347,6 +351,14 @@ func New(cfg Config) (*Server, error) {
 
 // ToolCount reports how many MCP tools the server exposes (0 if unknown).
 func (s *Server) ToolCount() int { return s.tools }
+
+// StartUpdateChecker launches periodic read-only checks against GitHub Releases.
+// It never downloads or replaces binaries automatically.
+func (s *Server) StartUpdateChecker(ctx context.Context) {
+	if s.updater != nil {
+		s.updater.Start(ctx)
+	}
+}
 
 // RunEnabled reports whether run_command and the process tools are on.
 func (s *Server) RunEnabled() bool { return s.procs != nil }

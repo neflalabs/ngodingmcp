@@ -48,6 +48,10 @@ type Config struct {
 	// DisableTools names core tool modules left out of tools/list (inspect,
 	// git_write, git_remote). Empty means every module is on.
 	DisableTools []string `json:"disableTools,omitempty"`
+	// AutoUpdateCheck enables periodic background checks against GitHub
+	// Releases (never auto-applies or restarts). Nil uses the default (true
+	// for clean CalVer releases, false for dev/dirty builds).
+	AutoUpdateCheck *bool `json:"autoUpdateCheck,omitempty"`
 }
 
 // ClientToken is an extra per-client token for /mcp access. The main Token

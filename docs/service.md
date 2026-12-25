@@ -75,3 +75,25 @@ start if `tui` or a manual `serve` is already listening on that port.
 `ngodingmcp serve` is the headless foreground mode used by systemd: no TUI,
 logs go to stdout/stderr (captured by journald). If the port is already taken,
 `serve` prints a clear error message.
+
+## Auto-update (Web UI)
+
+Open **Settings → Updates** (or click the version badge in the status bar) to
+check GitHub Releases (`neflalabs/ngodingmcp`) for newer CalVer binaries.
+When an update is applied:
+
+1. The new binary is downloaded to a temporary file in the same directory as the
+   running executable (preventing cross-device `EXDEV` rename errors).
+2. `checksums.txt` is verified with the embedded Ed25519 public key
+   (`ngodingmcp/internal/updater.ReleasePublicKeyBase64`) and the binary's
+   SHA-256 digest and `<tmp> version` output are checked before replacement.
+3. The previous binary is kept as `<executable>.prev` (hardlink) and swapped via
+   atomic `os.Rename`.
+4. When running inside `ngodingmcp.service`, the service restarts via the
+   existing detached `systemctl --user --no-block restart` hook and the Web UI
+   polls `/api/info` until the new version responds.
+
+Local dev and `.dirty` builds disable auto-update by default so uncommitted
+changes are not overwritten. Setting `NGODINGMCP_RELEASE_ED25519_PRIVATE_KEY`
+(base64 PEM) in GitHub Secrets enables `checksums.txt.sig` generation in
+`.github/workflows/release.yml`.

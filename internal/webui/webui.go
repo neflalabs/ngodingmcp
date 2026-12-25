@@ -20,6 +20,7 @@ import (
 	"ngodingmcp/internal/oauth"
 	"ngodingmcp/internal/procman"
 	"ngodingmcp/internal/runner"
+	"ngodingmcp/internal/updater"
 	"ngodingmcp/internal/workspace"
 )
 
@@ -39,6 +40,8 @@ type UI struct {
 	wsResolver WorkspaceResolver
 	// restarter schedules a systemd self-restart when set.
 	restarter func() (string, error)
+	// updater checks GitHub Releases and performs atomic binary replacement.
+	updater *updater.Manager
 
 	runTierLocked          bool
 	runOverriddenAllowlist bool
@@ -191,7 +194,7 @@ func (u *UI) API() http.Handler {
 func apiScope(r *http.Request) auth.Scope {
 	p := r.URL.Path
 	switch {
-	case strings.HasPrefix(p, "/settings"), p == "/restart", p == "/workspaces/browse":
+	case strings.HasPrefix(p, "/settings"), strings.HasPrefix(p, "/update"), p == "/restart", p == "/workspaces/browse":
 		return auth.ScopeAdmin
 	case r.Method == http.MethodGet || r.Method == http.MethodHead:
 		return auth.ScopeRead
@@ -241,6 +244,7 @@ func (u *UI) addSettingsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /yolo/enable", u.handleEnableYolo)
 	mux.HandleFunc("POST /yolo/disable", u.handleDisableYolo)
 	mux.HandleFunc("POST /restart", u.handleRestart)
+	u.addUpdateRoutes(mux)
 }
 
 func (u *UI) handleRestart(w http.ResponseWriter, r *http.Request) {

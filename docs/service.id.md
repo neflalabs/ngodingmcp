@@ -77,3 +77,25 @@ port-nya sedang dipakai `tui` atau `serve` manual.
 `ngodingmcp serve` adalah mode headless di foreground yang dijalankan systemd:
 tanpa TUI, log ke stdout/stderr (masuk journald). Kalau port-nya sudah dipakai,
 `serve` mencetak pesan error yang jelas.
+
+## Auto-update (Web UI)
+
+Buka **Settings → Updates** (atau klik badge versi di status bar) untuk
+mengecek rilis CalVer terbaru di GitHub Releases (`neflalabs/ngodingmcp`).
+Alur pembaruan berjalan aman secara *in-place*:
+
+1. Binary baru diunduh ke file sementara di direktori yang sama dengan binary
+   aktif agar `os.Rename` bersifat atomik dan bebas error `EXDEV`.
+2. `checksums.txt` diverifikasi memakai public key Ed25519 yang tertanam
+   (`ngodingmcp/internal/updater.ReleasePublicKeyBase64`), dilanjutkan cek
+   SHA-256 dan eksekusi pre-flight `<tmp> version`.
+3. Binary lama disimpan sebagai hardlink `<executable>.prev` sebelum ditukar
+   dengan `os.Rename`.
+4. Jika berjalan di dalam `ngodingmcp.service`, service direstart memakai hook
+   `systemctl --user --no-block restart` yang sudah ada dan Web UI mem-poll
+   `/api/info` sampai versi baru aktif.
+
+Build dev dan `.dirty` menonaktifkan auto-update secara default agar perubahan
+lokal tidak tertimpa. Tambahkan secret `NGODINGMCP_RELEASE_ED25519_PRIVATE_KEY`
+(PEM base64) di GitHub Secrets agar `.github/workflows/release.yml` menghasilkan
+`checksums.txt.sig`.
