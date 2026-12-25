@@ -634,8 +634,11 @@
             <input id="wsFormName" placeholder="e.g. website-sekolah" maxlength="48" required>
           </div>
           <div class="form-group">
-            <label for="wsFormPath">Folder (absolute path, must already exist)</label>
-            <input id="wsFormPath" placeholder="/home/you/projects/app or ~/projects/app" required>
+            <label for="wsFormPath">Folder (absolute path)</label>
+            <div class="ws-path-row">
+              <input id="wsFormPath" placeholder="/home/you/projects/app or ~/projects/app" required>
+              <button type="button" id="btnWsCreateFolder" class="ghost" title="Create this folder if it does not exist">Create folder</button>
+            </div>
           </div>
           <div class="ws-form-row">
             <div class="form-group">

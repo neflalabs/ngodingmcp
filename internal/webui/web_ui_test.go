@@ -139,6 +139,7 @@ func TestResponsiveUIAssets(t *testing.T) {
 		`id="btnMdPreview" type="button" class="active"`,
 		`id="uiDialog" class="modal ui-dialog"`,
 		`id="uiDialogInput"`,
+		`id="btnWsCreateFolder"`,
 		`/static/style.css?v=`,
 		`/static/icons.js?v=`,
 		`/static/theme.js?v=`,

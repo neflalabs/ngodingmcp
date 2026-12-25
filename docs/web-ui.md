@@ -73,6 +73,7 @@ When switching workspaces in the Web UI:
 
 - Waits up to 15s for in-flight requests (`409` "busy" on timeout).
 - Prompts before stopping running processes belonging to the old workspace or discarding unsaved editor changes.
+- When adding a workspace, enter an absolute folder path. If the folder does not exist yet, click **Create folder** in the form to create it from the Web UI; the server resolves symlinks and requires admin scope.
 - MCP sessions that have not called `switch_workspace` follow the active Web UI workspace dynamically; sessions bound via `switch_workspace` stay independent.
 
 ## REST endpoints

@@ -689,6 +689,24 @@ export async function openWorkspacesModal() {
   }
 }
 
+async function createWorkspaceFolder() {
+  const input = $("wsFormPath");
+  const target = input.value.trim();
+  if (!target) {
+    await uiAlert("Enter an absolute folder path first.", { title: "Create folder" });
+    input.focus();
+    return;
+  }
+  try {
+    const data = await api("/workspaces/mkdir", { method: "POST", body: { path: target } });
+    input.value = data.path || target;
+    setStatus("folder ready: " + input.value);
+  } catch (err) {
+    setStatus(err.message, true);
+    await uiAlert(err.message, { title: "Create folder" });
+  }
+}
+
 export async function saveWorkspace(ev) {
   ev.preventDefault();
   const original = $("wsOriginal").value;
@@ -892,6 +910,7 @@ export function bindWorkspaceListeners() {
     }, 120);
   });
   $("wsForm").addEventListener("submit", saveWorkspace);
+  $("btnWsCreateFolder").addEventListener("click", createWorkspaceFolder);
   $("btnWsCancelEdit").addEventListener("click", () => {
     resetWorkspaceForm();
     switchWsTab("list");

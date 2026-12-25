@@ -185,6 +185,7 @@ func (u *UI) addWorkspaceRoutes(mux *http.ServeMux) {
 	}
 	mux.Handle("GET /workspaces", u.withResolvedWorkspace(http.HandlerFunc(u.handleWorkspaces)))
 	mux.HandleFunc("GET /workspaces/browse", u.handleBrowseWorkspaceDirs)
+	mux.HandleFunc("POST /workspaces/mkdir", u.handleCreateWorkspaceDir)
 	mux.HandleFunc("PUT /workspaces/roots", u.handleSaveWorkspaceRoots)
 	mux.HandleFunc("POST /workspaces", u.handleCreateWorkspace)
 	mux.HandleFunc("PUT /workspaces/{name}", u.handleUpdateWorkspace)
@@ -323,6 +324,64 @@ func (u *UI) handleBrowseWorkspaceDirs(w http.ResponseWriter, r *http.Request) {
 		Home:   home,
 		Dirs:   dirs,
 	})
+}
+
+type workspaceMkdirRequest struct {
+	Path string `json:"path"`
+}
+
+// handleCreateWorkspaceDir creates a missing workspace folder chosen in the
+// Add workspace form. Admin-only via /workspaces/* route authorization.
+func (u *UI) handleCreateWorkspaceDir(w http.ResponseWriter, r *http.Request) {
+	var in workspaceMkdirRequest
+	if err := decodeJSON(r, &in); err != nil {
+		writeErr(w, err)
+		return
+	}
+	raw := strings.TrimSpace(in.Path)
+	if raw == "" {
+		writeErr(w, errStr("folder path must not be empty"))
+		return
+	}
+	target := raw
+	if target == "~" || strings.HasPrefix(target, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			writeErr(w, errStr("cannot resolve home folder"))
+			return
+		}
+		target = filepath.Join(home, strings.TrimPrefix(target, "~"))
+	}
+	if !filepath.IsAbs(target) {
+		writeErr(w, errStr("folder path must be absolute"))
+		return
+	}
+	target = filepath.Clean(target)
+	if filepath.Dir(target) == target {
+		writeErr(w, errStr("the filesystem root cannot be created as a workspace"))
+		return
+	}
+	info, err := os.Stat(target)
+	switch {
+	case err == nil && !info.IsDir():
+		writeErr(w, errStr("path exists and is not a folder"))
+		return
+	case err == nil:
+	case errors.Is(err, os.ErrNotExist):
+		if err := os.MkdirAll(target, 0o755); err != nil {
+			writeErr(w, errStr("cannot create folder; check parent permissions"))
+			return
+		}
+	default:
+		writeErr(w, errStr("folder is not accessible"))
+		return
+	}
+	resolved, err := workspace.ResolveRoot(target)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"path": resolved})
 }
 
 func (u *UI) handleSaveWorkspaceRoots(w http.ResponseWriter, r *http.Request) {

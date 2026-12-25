@@ -73,6 +73,7 @@ Saat pindah workspace di Web UI:
 
 - Menunggu hingga 15 detik untuk request yang sedang berjalan (`409` "busy" jika timeout).
 - Meminta konfirmasi sebelum menghentikan proses workspace lama atau membuang perubahan editor yang belum disimpan.
+- Saat menambah workspace, masukkan path folder absolut. Jika folder belum ada, klik **Create folder** di form untuk membuatnya dari Web UI; server men-resolve symlink dan mewajibkan scope admin.
 - Sesi MCP yang belum memanggil `switch_workspace` mengikuti workspace aktif Web UI secara dinamis; sesi yang sudah memilih via `switch_workspace` tetap terisolasi.
 
 ## Endpoint REST

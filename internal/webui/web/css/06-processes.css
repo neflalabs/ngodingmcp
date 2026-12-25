@@ -558,6 +558,9 @@
   border: 1px solid var(--border);
   border-radius: 7px;
 }
+.ws-path-row { display: flex; gap: 8px; align-items: stretch; }
+.ws-path-row input { flex: 1; min-width: 0; }
+.ws-path-row button { flex: 0 0 auto; white-space: nowrap; padding: 7px 10px; font-size: 12px; }
 .ws-form textarea {
   font-family: var(--mono);
   resize: none;
