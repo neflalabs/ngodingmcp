@@ -8,6 +8,42 @@ let latestStatus = null;
 let updating = false;
 let pollTimer = null;
 let progressPollTimer = null;
+let checkCooldownUntil = 0;
+let checkCooldownTimer = null;
+
+const CHECK_COOLDOWN_MS = 30000;
+
+function updateCheckButtonCooldown() {
+  const btn = $("btnCheckUpdates");
+  if (!btn) return;
+  const remaining = Math.ceil((checkCooldownUntil - Date.now()) / 1000);
+  if (remaining > 0) {
+    btn.disabled = true;
+    btn.textContent = `Check (${remaining}s)`;
+    if (!checkCooldownTimer) {
+      checkCooldownTimer = window.setInterval(() => {
+        const left = Math.ceil((checkCooldownUntil - Date.now()) / 1000);
+        const b = $("btnCheckUpdates");
+        if (left <= 0 || !b) {
+          window.clearInterval(checkCooldownTimer);
+          checkCooldownTimer = null;
+          if (b && !updating) {
+            b.disabled = false;
+            b.textContent = "Check now";
+          }
+          return;
+        }
+        b.disabled = true;
+        b.textContent = `Check (${left}s)`;
+      }, 1000);
+    }
+    return;
+  }
+  if (!updating) {
+    btn.disabled = false;
+    btn.textContent = "Check now";
+  }
+}
 
 const UPDATE_PHASES = ["checking", "downloading", "verifying", "installing", "restarting"];
 
@@ -256,6 +292,10 @@ export async function refreshUpdateStatus() {
 }
 
 async function checkForUpdates() {
+  if (Date.now() < checkCooldownUntil) {
+    updateCheckButtonCooldown();
+    return;
+  }
   const btn = $("btnCheckUpdates");
   if (btn) {
     btn.disabled = true;
@@ -276,10 +316,8 @@ async function checkForUpdates() {
     await refreshUpdateStatus();
   } finally {
     if (!updating) setUpdateProgress(false);
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = "Check now";
-    }
+    checkCooldownUntil = Date.now() + CHECK_COOLDOWN_MS;
+    updateCheckButtonCooldown();
   }
 }
 

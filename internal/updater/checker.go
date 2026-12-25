@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -193,6 +194,17 @@ func (c *httpClient) fetchLatest(ctx context.Context, repo, etag string) (*githu
 		return nil, etag, true, nil
 	}
 	if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+			if resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.StatusCode == http.StatusTooManyRequests {
+				if rawReset := strings.TrimSpace(resp.Header.Get("X-RateLimit-Reset")); rawReset != "" {
+					if unix, err := strconv.ParseInt(rawReset, 10, 64); err == nil && unix > 0 {
+						resetAt := time.Unix(unix, 0).Local()
+						return nil, "", false, fmt.Errorf("GitHub API rate limit reached; try again at %s", resetAt.Format("15:04"))
+					}
+				}
+				return nil, "", false, errors.New("GitHub API rate limit reached; please try again later")
+			}
+		}
 		return nil, "", false, fmt.Errorf("github releases API returned HTTP %d", resp.StatusCode)
 	}
 	body, err := readLimited(resp.Body, MaxChecksumsBytes)
