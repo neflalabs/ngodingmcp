@@ -8,7 +8,14 @@ PKG := ngodingmcp/internal/buildinfo
 #   - otherwise v<commit date>-dev, worked out by buildinfo, so `make build`
 #     and a plain `go build -o ngodingmcp .` print the same version.
 GIT_TAG := $(shell git describe --tags --match 'v20*' --exact-match 2>/dev/null)
-VERSION ?= $(GIT_TAG)
+GIT_LATEST_TAG := $(shell git describe --tags --match 'v20*' --abbrev=0 2>/dev/null)
+ifeq ($(strip $(VERSION)),)
+  ifneq ($(strip $(GIT_TAG)),)
+    VERSION := $(GIT_TAG)
+  else ifneq ($(strip $(GIT_LATEST_TAG)),)
+    VERSION := $(GIT_LATEST_TAG)-dev
+  endif
+endif
 BUILD_TIME := $(shell date -Iseconds)
 
 LDFLAGS := -s -w -X $(PKG).buildTime=$(BUILD_TIME)

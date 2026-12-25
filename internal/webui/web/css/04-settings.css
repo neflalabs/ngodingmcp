@@ -584,6 +584,52 @@ progress.stats-bar::-moz-progress-bar {
   background: var(--banner-err-bg);
   color: var(--banner-err-text);
 }
+.update-progress {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--primary-border);
+  background: color-mix(in srgb, var(--primary-bg) 55%, var(--bg-2));
+}
+.update-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  margin-bottom: 7px;
+}
+.update-progress-label { color: var(--text); font-weight: 500; }
+.update-progress-step { color: var(--muted); font-family: var(--mono); font-size: 11px; }
+.update-progress-track {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+.update-progress-bar {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 260ms ease;
+}
+.update-progress-bar.is-indeterminate {
+  width: 38%;
+  animation: update-indeterminate 1.25s ease-in-out infinite;
+}
+@keyframes update-indeterminate {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(280%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .update-progress-bar.is-indeterminate {
+    width: 100%;
+    animation: none;
+    opacity: 0.7;
+  }
+}
 .update-actions {
   display: flex;
   justify-content: flex-end;

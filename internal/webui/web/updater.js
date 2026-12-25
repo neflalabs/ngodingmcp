@@ -13,6 +13,28 @@ function formatBytes(bytes) {
   return (bytes / (1024 * 1024)).toFixed(1) + " MB";
 }
 
+function setUpdateProgress(visible, label = "", step = "", pct = null) {
+  const box = $("updateProgress");
+  const labelEl = $("updateProgressLabel");
+  const stepEl = $("updateProgressStep");
+  const bar = $("updateProgressBar");
+  if (!box) return;
+  box.classList.toggle("hidden", !visible);
+  if (!visible) return;
+  if (labelEl) labelEl.textContent = label;
+  if (stepEl) stepEl.textContent = step;
+  if (bar) {
+    if (pct === null || pct === undefined) {
+      bar.classList.add("is-indeterminate");
+      bar.style.width = "";
+    } else {
+      bar.classList.remove("is-indeterminate");
+      const clamped = Math.max(0, Math.min(100, pct));
+      bar.style.width = clamped + "%";
+    }
+  }
+}
+
 function renderUpdateUI(st) {
   if (!st) return;
   latestStatus = st;
@@ -50,17 +72,21 @@ function renderUpdateUI(st) {
   const checkedEl = $("updateMetaChecked");
 
   if (curEl) curEl.textContent = st.currentVersion || "unknown";
-  const showCompare = Boolean(st.updateAvailable || (st.isDevBuild && st.latestVersion));
+  const showCompare = Boolean(st.updateAvailable && !st.isDevBuild);
   if (arrowEl) arrowEl.classList.toggle("hidden", !showCompare);
   if (targetEl) {
     targetEl.classList.toggle("hidden", !showCompare);
     targetEl.textContent = st.latestVersion || "";
   }
   if (metaEl) {
-    const parts = [];
-    if (st.assetName) parts.push(st.assetName);
-    if (st.assetSize > 0) parts.push(formatBytes(st.assetSize));
-    metaEl.textContent = parts.join(" · ");
+    if (st.isDevBuild) {
+      metaEl.textContent = st.latestVersion ? "Latest release: " + st.latestVersion : "";
+    } else {
+      const parts = [];
+      if (st.assetName) parts.push(st.assetName);
+      if (st.assetSize > 0) parts.push(formatBytes(st.assetSize));
+      metaEl.textContent = parts.join(" · ");
+    }
   }
 
   if (hero) {
@@ -155,6 +181,7 @@ async function checkForUpdates() {
     btn.disabled = true;
     btn.textContent = "Checking…";
   }
+  setUpdateProgress(true, "Checking GitHub Releases…", "Please wait", null);
   try {
     const st = await api("/update/check", { method: "POST" });
     renderUpdateUI(st);
@@ -168,6 +195,7 @@ async function checkForUpdates() {
     setStatus("update check failed: " + err.message, true);
     await refreshUpdateStatus();
   } finally {
+    if (!updating) setUpdateProgress(false);
     if (btn) {
       btn.disabled = false;
       btn.textContent = "Check now";
@@ -182,13 +210,23 @@ function pollUntilVersion(targetVersion) {
   }
   let attempts = 0;
   const maxAttempts = 20;
+  setUpdateProgress(true, "Restarting ngodingmcp.service…", `0/${maxAttempts}`, 60);
   pollTimer = window.setInterval(async () => {
     attempts++;
+    const pct = 60 + Math.round((attempts / maxAttempts) * 35);
+    setUpdateProgress(
+      true,
+      `Waiting for ${targetVersion} to come back online…`,
+      `${attempts}/${maxAttempts}`,
+      pct,
+    );
     try {
       const info = await api("/info");
       if (info && info.version && info.version.startsWith(targetVersion)) {
         window.clearInterval(pollTimer);
         pollTimer = null;
+        updating = false;
+        setUpdateProgress(true, `Updated to ${info.version}`, "100%", 100);
         setStatus("updated to " + info.version, false);
         const verEl = $("appVersion");
         if (verEl) {
@@ -196,6 +234,9 @@ function pollUntilVersion(targetVersion) {
           verEl.classList.remove("has-update");
         }
         await refreshUpdateStatus();
+        window.setTimeout(() => {
+          if (!updating) setUpdateProgress(false);
+        }, 1800);
         return;
       }
     } catch (_) {
@@ -204,6 +245,9 @@ function pollUntilVersion(targetVersion) {
     if (attempts >= maxAttempts) {
       window.clearInterval(pollTimer);
       pollTimer = null;
+      updating = false;
+      setUpdateProgress(false);
+      await refreshUpdateStatus();
       setStatus("server restart taking longer than expected — refresh page", true);
     }
   }, 1500);
@@ -213,6 +257,7 @@ async function applyUpdate() {
   if (!latestStatus || !latestStatus.canApply || updating) return;
   const target = latestStatus.latestVersion || "latest release";
   const willRestart = Boolean(latestStatus.canRestart);
+  const checkBtn = $("btnCheckUpdates");
   const ok = await uiConfirm(
     willRestart
       ? `Download, verify, replace the binary with ${target}, and restart ngodingmcp.service? Active connections will drop briefly.`
@@ -225,27 +270,36 @@ async function applyUpdate() {
   if (!ok) return;
 
   updating = true;
+  if (checkBtn) checkBtn.disabled = true;
   renderUpdateUI(latestStatus);
+  setUpdateProgress(true, `Downloading, verifying & replacing with ${target}…`, "In progress", null);
   setStatus("updating to " + target + "…", false);
+  let waitingRestart = false;
   try {
     const res = await api("/update/apply", { method: "POST" });
     if (res && res.restarted) {
+      waitingRestart = true;
       setStatus("restarting into " + target + "…", false);
-      const modal = $("settingsModal");
-      if (modal && modal.open) modal.close();
       pollUntilVersion(target);
     } else {
+      setUpdateProgress(true, `Binary replaced with ${target}`, "Manual restart", 100);
       await uiAlert((res && res.message) || "Binary replaced. Restart NgodingMCP manually.", {
         title: "Update complete",
       });
       setStatus("binary updated — manual restart required", false);
     }
   } catch (err) {
+    setUpdateProgress(false);
     setStatus("update failed: " + err.message, true);
     await uiAlert("Update failed: " + err.message, { title: "Update failed" });
   } finally {
-    updating = false;
-    await refreshUpdateStatus();
+    if (!waitingRestart) {
+      updating = false;
+      if (checkBtn) checkBtn.disabled = false;
+      await refreshUpdateStatus();
+    } else if (checkBtn) {
+      checkBtn.disabled = false;
+    }
   }
 }
 

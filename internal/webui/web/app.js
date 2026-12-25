@@ -877,24 +877,38 @@ function bindLogoutAnimation() {
   const form = $("logoutForm") || document.querySelector('form[action="/logout"]');
   if (!form) return;
   let submitting = false;
-  form.addEventListener("submit", (ev) => {
-    if (submitting) return;
-    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      return;
+  const submitLogout = async () => {
+    try {
+      const res = await fetch(form.action || "/logout", {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      if (res.ok || res.redirected || res.status === 401) {
+        window.location.assign("/login");
+        return;
+      }
+    } catch (_) {
+      // Fall back to native form submit if fetch fails unexpectedly.
     }
+    form.submit();
+  };
+  form.addEventListener("submit", (ev) => {
     ev.preventDefault();
+    if (submitting) return;
     submitting = true;
     const btn = form.querySelector('button[type="submit"]');
     if (btn) btn.disabled = true;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      submitLogout();
+      return;
+    }
     const overlay = document.createElement("div");
     overlay.className = "crt-logout-overlay";
     overlay.setAttribute("aria-hidden", "true");
     overlay.innerHTML = '<div class="crt-logout-flash"></div><div class="crt-logout-beam"></div><div class="crt-logout-dot"></div>';
     document.body.appendChild(overlay);
     document.body.classList.add("is-logging-out");
-    window.setTimeout(() => {
-      form.submit();
-    }, 620);
+    window.setTimeout(submitLogout, 620);
   });
 }
 

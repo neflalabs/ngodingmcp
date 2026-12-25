@@ -532,6 +532,15 @@
             <span class="update-ver-meta" id="updateVerMeta"></span>
           </div>
           <div class="update-callout hidden" id="updateHeroCallout"></div>
+          <div class="update-progress hidden" id="updateProgress" role="status" aria-live="polite">
+            <div class="update-progress-row">
+              <span class="update-progress-label" id="updateProgressLabel">Preparing update…</span>
+              <span class="update-progress-step" id="updateProgressStep"></span>
+            </div>
+            <div class="update-progress-track">
+              <div class="update-progress-bar is-indeterminate" id="updateProgressBar"></div>
+            </div>
+          </div>
           <div class="update-actions">
             <button type="button" class="primary" id="btnApplyUpdate" disabled>Up to date</button>
           </div>
