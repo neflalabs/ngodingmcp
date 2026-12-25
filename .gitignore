@@ -36,5 +36,6 @@ Thumbs.db
 # Catatan pengembangan (lokal saja)
 /TaskDev/
 /.commandcode/
+/.audit/
 /mcp-as-template.md
 /mermaid.md
