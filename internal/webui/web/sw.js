@@ -2,7 +2,7 @@
 // Bypasses API, auth, OAuth, MCP, and SSE/EventSource traffic;
 // uses network-first for HTML navigation and stale-while-revalidate for static assets.
 
-const CACHE_NAME = "ngodingmcp-static-v1";
+const CACHE_NAME = "ngodingmcp-static-v2";
 const PRECACHE_URLS = /*__PRECACHE_URLS__*/[];
 
 function shouldBypass(request, url) {

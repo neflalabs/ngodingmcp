@@ -20,25 +20,34 @@ import (
 // DefaultCheckInterval is how often background checks poll GitHub Releases.
 const DefaultCheckInterval = 6 * time.Hour
 
+// Progress reports the active phase and byte transfer of an update operation.
+type Progress struct {
+	Phase           string `json:"phase,omitempty"`
+	DownloadedBytes int64  `json:"downloadedBytes,omitempty"`
+	TotalBytes      int64  `json:"totalBytes,omitempty"`
+	Message         string `json:"message,omitempty"`
+}
+
 // Status describes the current update state exposed to the Web UI.
 type Status struct {
-	CurrentVersion  string `json:"currentVersion"`
-	LatestVersion   string `json:"latestVersion,omitempty"`
-	UpdateAvailable bool   `json:"updateAvailable"`
-	IsDevBuild      bool   `json:"isDevBuild"`
-	CanApply        bool   `json:"canApply"`
-	CanRestart      bool   `json:"canRestart"`
-	Reason          string `json:"reason,omitempty"`
-	CheckedAt       string `json:"checkedAt,omitempty"`
-	PublishedAt     string `json:"publishedAt,omitempty"`
-	ReleaseURL      string `json:"releaseUrl,omitempty"`
-	ReleaseNotes    string `json:"releaseNotes,omitempty"`
-	AssetName       string `json:"assetName,omitempty"`
-	AssetSize       int64  `json:"assetSize,omitempty"`
-	ExecutablePath  string `json:"executablePath,omitempty"`
-	AutoCheck       bool   `json:"autoCheck"`
-	Updating        bool   `json:"updating"`
-	LastError       string `json:"lastError,omitempty"`
+	CurrentVersion  string   `json:"currentVersion"`
+	LatestVersion   string   `json:"latestVersion,omitempty"`
+	UpdateAvailable bool     `json:"updateAvailable"`
+	IsDevBuild      bool     `json:"isDevBuild"`
+	CanApply        bool     `json:"canApply"`
+	CanRestart      bool     `json:"canRestart"`
+	Reason          string   `json:"reason,omitempty"`
+	CheckedAt       string   `json:"checkedAt,omitempty"`
+	PublishedAt     string   `json:"publishedAt,omitempty"`
+	ReleaseURL      string   `json:"releaseUrl,omitempty"`
+	ReleaseNotes    string   `json:"releaseNotes,omitempty"`
+	AssetName       string   `json:"assetName,omitempty"`
+	AssetSize       int64    `json:"assetSize,omitempty"`
+	ExecutablePath  string   `json:"executablePath,omitempty"`
+	AutoCheck       bool     `json:"autoCheck"`
+	Updating        bool     `json:"updating"`
+	Progress        Progress `json:"progress,omitempty"`
+	LastError       string   `json:"lastError,omitempty"`
 }
 
 // ApplyResult is returned after a successful binary swap.
@@ -88,6 +97,7 @@ type Manager struct {
 	latest    *githubRelease
 	checkedAt time.Time
 	lastErr   string
+	progress  Progress
 	applying  atomic.Bool
 }
 
@@ -189,6 +199,17 @@ func (m *Manager) Start(ctx context.Context) {
 	}()
 }
 
+func (m *Manager) setProgress(phase string, downloaded, total int64, msg string) {
+	m.mu.Lock()
+	m.progress = Progress{
+		Phase:           phase,
+		DownloadedBytes: downloaded,
+		TotalBytes:      total,
+		Message:         msg,
+	}
+	m.mu.Unlock()
+}
+
 // Status returns the current cached update state without network calls.
 func (m *Manager) Status() Status {
 	info := m.infoFn()
@@ -207,6 +228,7 @@ func (m *Manager) Status() Status {
 	rel := m.latest
 	checkedAt := m.checkedAt
 	lastErr := m.lastErr
+	prog := m.progress
 	m.mu.RUnlock()
 
 	st := Status{
@@ -217,6 +239,7 @@ func (m *Manager) Status() Status {
 		ExecutablePath: exePath,
 		AutoCheck:      m.isAutoCheckEnabled(isDev),
 		Updating:       m.applying.Load(),
+		Progress:       prog,
 		LastError:      lastErr,
 	}
 	if !checkedAt.IsZero() {
@@ -261,6 +284,7 @@ func (m *Manager) Status() Status {
 
 // Check queries GitHub Releases for the latest release using ETag caching.
 func (m *Manager) Check(ctx context.Context) (Status, error) {
+	m.setProgress("checking", 0, 0, "Checking GitHub Releases…")
 	m.mu.RLock()
 	etag := m.etag
 	m.mu.RUnlock()
@@ -270,6 +294,7 @@ func (m *Manager) Check(ctx context.Context) (Status, error) {
 		m.mu.Lock()
 		m.lastErr = err.Error()
 		m.checkedAt = time.Now()
+		m.progress = Progress{Phase: "error", Message: err.Error()}
 		m.mu.Unlock()
 		return m.Status(), err
 	}
@@ -277,6 +302,7 @@ func (m *Manager) Check(ctx context.Context) (Status, error) {
 	m.mu.Lock()
 	m.checkedAt = time.Now()
 	m.lastErr = ""
+	m.progress = Progress{}
 	if !notModified && rel != nil && !rel.Draft && !rel.Prerelease {
 		m.latest = rel
 		m.etag = newETag
@@ -351,26 +377,39 @@ func (m *Manager) Apply(ctx context.Context) (*ApplyResult, error) {
 		return nil, err
 	}
 
+	applyErr := func(err error) (*ApplyResult, error) {
+		m.setProgress("error", 0, 0, err.Error())
+		return nil, err
+	}
+
+	m.setProgress("downloading", 0, binAsset.Size, "Downloading checksums & signature…")
 	checksums, err := m.dlClient.fetchBytes(ctx, sumAsset.BrowserDownloadURL, MaxChecksumsBytes)
 	if err != nil {
-		return nil, fmt.Errorf("download checksums: %w", err)
+		return applyErr(fmt.Errorf("download checksums: %w", err))
 	}
 	sigBytes, err := m.dlClient.fetchBytes(ctx, sigAsset.BrowserDownloadURL, MaxChecksumsBytes)
 	if err != nil {
-		return nil, fmt.Errorf("download signature: %w", err)
+		return applyErr(fmt.Errorf("download signature: %w", err))
 	}
+	m.setProgress("verifying", 0, binAsset.Size, "Verifying Ed25519 signature…")
 	if err := VerifySignature(checksums, sigBytes, m.pubKey); err != nil {
-		return nil, err
+		return applyErr(err)
 	}
 	sums := ParseChecksums(checksums)
 	wantHash, ok := sums[assetName]
 	if !ok {
-		return nil, fmt.Errorf("%w: %s", ErrMissingChecksum, assetName)
+		return applyErr(fmt.Errorf("%w: %s", ErrMissingChecksum, assetName))
 	}
 
-	tmpPath, _, err := m.dlClient.downloadToTemp(ctx, binAsset.BrowserDownloadURL, filepath.Dir(targetExe), MaxDownloadBytes)
+	totalSize := binAsset.Size
+	tmpPath, _, err := m.dlClient.downloadToTemp(ctx, binAsset.BrowserDownloadURL, filepath.Dir(targetExe), MaxDownloadBytes, func(written, total int64) {
+		if total <= 0 {
+			total = totalSize
+		}
+		m.setProgress("downloading", written, total, fmt.Sprintf("Downloading %s…", assetName))
+	})
 	if err != nil {
-		return nil, err
+		return applyErr(err)
 	}
 	// Clean up staging file if any verification step fails before rename.
 	cleanupTmp := true
@@ -380,16 +419,18 @@ func (m *Manager) Apply(ctx context.Context) (*ApplyResult, error) {
 		}
 	}()
 
+	m.setProgress("verifying", binAsset.Size, binAsset.Size, "Verifying SHA-256 & version…")
 	if err := VerifyFileSHA256(tmpPath, wantHash); err != nil {
-		return nil, err
+		return applyErr(err)
 	}
 	if err := m.preflight(ctx, tmpPath, rel.TagName); err != nil {
-		return nil, err
+		return applyErr(err)
 	}
 
+	m.setProgress("installing", binAsset.Size, binAsset.Size, "Replacing binary atomically…")
 	backupPath, err := AtomicReplace(targetExe, tmpPath)
 	if err != nil {
-		return nil, err
+		return applyErr(err)
 	}
 	cleanupTmp = false
 
@@ -400,9 +441,11 @@ func (m *Manager) Apply(ctx context.Context) (*ApplyResult, error) {
 		BackupPath: backupPath,
 	}
 	if m.inUnit() && m.restart != nil {
+		m.setProgress("restarting", binAsset.Size, binAsset.Size, "Restarting ngodingmcp.service…")
 		msg, rerr := m.restart()
 		if rerr != nil {
 			res.Message = fmt.Sprintf("Updated binary to %s, but restart failed: %v", rel.TagName, rerr)
+			m.setProgress("done", binAsset.Size, binAsset.Size, res.Message)
 			return res, nil
 		}
 		res.Restarted = true
@@ -410,6 +453,7 @@ func (m *Manager) Apply(ctx context.Context) (*ApplyResult, error) {
 		return res, nil
 	}
 	res.Message = fmt.Sprintf("Binary updated to %s. Restart NgodingMCP manually to run the new version.", rel.TagName)
+	m.setProgress("done", binAsset.Size, binAsset.Size, res.Message)
 	return res, nil
 }
 

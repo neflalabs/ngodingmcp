@@ -230,7 +230,25 @@ func (c *httpClient) fetchBytes(ctx context.Context, rawURL string, maxBytes int
 	return readLimited(resp.Body, maxBytes)
 }
 
-func (c *httpClient) downloadToTemp(ctx context.Context, rawURL, targetDir string, maxBytes int64) (string, int64, error) {
+type progressReader struct {
+	r       io.Reader
+	total   int64
+	written int64
+	onProg  func(written, total int64)
+}
+
+func (p *progressReader) Read(buf []byte) (int, error) {
+	n, err := p.r.Read(buf)
+	if n > 0 {
+		p.written += int64(n)
+		if p.onProg != nil {
+			p.onProg(p.written, p.total)
+		}
+	}
+	return n, err
+}
+
+func (c *httpClient) downloadToTemp(ctx context.Context, rawURL, targetDir string, maxBytes int64, onProgress func(written, total int64)) (string, int64, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return "", 0, err
@@ -262,8 +280,12 @@ func (c *httpClient) downloadToTemp(ctx context.Context, rawURL, targetDir strin
 		_ = os.Remove(tmpPath)
 	}
 
-	lr := io.LimitReader(resp.Body, maxBytes+1)
-	n, err := io.Copy(tmp, lr)
+	var reader io.Reader = io.LimitReader(resp.Body, maxBytes+1)
+	if onProgress != nil {
+		onProgress(0, resp.ContentLength)
+		reader = &progressReader{r: reader, total: resp.ContentLength, onProg: onProgress}
+	}
+	n, err := io.Copy(tmp, reader)
 	if err != nil {
 		cleanup()
 		return "", 0, fmt.Errorf("download binary: %w", err)

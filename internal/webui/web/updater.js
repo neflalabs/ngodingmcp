@@ -7,20 +7,100 @@ import { uiConfirm, uiAlert } from "./dialog.js";
 let latestStatus = null;
 let updating = false;
 let pollTimer = null;
+let progressPollTimer = null;
+
+const UPDATE_PHASES = ["checking", "downloading", "verifying", "installing", "restarting"];
+
+function setUpdateStepper(phase) {
+  const stepper = $("updateStepper");
+  if (!stepper) return;
+  const activeIdx = phase === "done" ? UPDATE_PHASES.length : UPDATE_PHASES.indexOf(phase);
+  stepper.querySelectorAll(".update-step").forEach((el) => {
+    const idx = UPDATE_PHASES.indexOf(el.dataset.step);
+    el.classList.remove("is-active", "is-done", "is-err");
+    if (phase === "error") {
+      if (idx === 0 && activeIdx < 0) el.classList.add("is-err");
+      return;
+    }
+    if (activeIdx >= 0 && idx < activeIdx) {
+      el.classList.add("is-done");
+    } else if (idx === activeIdx) {
+      el.classList.add("is-active");
+    }
+  });
+}
+
+function stopProgressPoll() {
+  if (progressPollTimer) {
+    window.clearInterval(progressPollTimer);
+    progressPollTimer = null;
+  }
+}
+
+function renderProgressFromStatus(st) {
+  const p = st && st.progress;
+  if (!p || !p.phase) return;
+  if (p.phase === "downloading") {
+    const got = p.downloadedBytes || 0;
+    const total = p.totalBytes || st.assetSize || 0;
+    if (total > 0) {
+      const pct = Math.min(99, Math.round((got / total) * 100));
+      setUpdateProgress(
+        true,
+        p.message || "Downloading release…",
+        `${formatBytes(got)} / ${formatBytes(total)} (${pct}%)`,
+        Math.round(pct * 0.65),
+        "downloading",
+      );
+      return;
+    }
+    setUpdateProgress(true, p.message || "Downloading release…", formatBytes(got), null, "downloading");
+    return;
+  }
+  if (p.phase === "checking") {
+    setUpdateProgress(true, p.message || "Checking GitHub Releases…", "", null, "checking");
+  } else if (p.phase === "verifying") {
+    setUpdateProgress(true, p.message || "Verifying SHA-256 & Ed25519…", "70%", 70, "verifying");
+  } else if (p.phase === "installing") {
+    setUpdateProgress(true, p.message || "Replacing binary atomically…", "82%", 82, "installing");
+  } else if (p.phase === "restarting") {
+    setUpdateProgress(true, p.message || "Restarting ngodingmcp.service…", "90%", 90, "restarting");
+  } else if (p.phase === "done") {
+    setUpdateProgress(true, p.message || "Update complete", "100%", 100, "done");
+  }
+}
+
+function startProgressPoll() {
+  stopProgressPoll();
+  progressPollTimer = window.setInterval(async () => {
+    try {
+      const st = await api("/update/status");
+      if (st && st.progress && st.progress.phase) {
+        renderProgressFromStatus(st);
+      }
+    } catch (_) {
+      // Expected while server begins restarting.
+    }
+  }, 250);
+}
 
 function formatBytes(bytes) {
   if (!bytes || bytes <= 0) return "";
   return (bytes / (1024 * 1024)).toFixed(1) + " MB";
 }
 
-function setUpdateProgress(visible, label = "", step = "", pct = null) {
+function setUpdateProgress(visible, label = "", step = "", pct = null, phase = "") {
   const box = $("updateProgress");
   const labelEl = $("updateProgressLabel");
   const stepEl = $("updateProgressStep");
   const bar = $("updateProgressBar");
   if (!box) return;
   box.classList.toggle("hidden", !visible);
-  if (!visible) return;
+  if (!visible) {
+    setUpdateStepper("");
+    return;
+  }
+  if (phase) setUpdateStepper(phase);
   if (labelEl) labelEl.textContent = label;
   if (stepEl) stepEl.textContent = step;
   if (bar) {
@@ -181,7 +261,7 @@ async function checkForUpdates() {
     btn.disabled = true;
     btn.textContent = "Checking…";
   }
-  setUpdateProgress(true, "Checking GitHub Releases…", "Please wait", null);
+  setUpdateProgress(true, "Checking GitHub Releases…", "Please wait", null, "checking");
   try {
     const st = await api("/update/check", { method: "POST" });
     renderUpdateUI(st);
@@ -210,15 +290,16 @@ function pollUntilVersion(targetVersion) {
   }
   let attempts = 0;
   const maxAttempts = 20;
-  setUpdateProgress(true, "Restarting ngodingmcp.service…", `0/${maxAttempts}`, 60);
+  setUpdateProgress(true, "Restarting ngodingmcp.service…", `0/${maxAttempts}`, 90, "restarting");
   pollTimer = window.setInterval(async () => {
     attempts++;
-    const pct = 60 + Math.round((attempts / maxAttempts) * 35);
+    const pct = 90 + Math.round((attempts / maxAttempts) * 9);
     setUpdateProgress(
       true,
       `Waiting for ${targetVersion} to come back online…`,
       `${attempts}/${maxAttempts}`,
       pct,
+      "restarting",
     );
     try {
       const info = await api("/info");
@@ -226,7 +307,7 @@ function pollUntilVersion(targetVersion) {
         window.clearInterval(pollTimer);
         pollTimer = null;
         updating = false;
-        setUpdateProgress(true, `Updated to ${info.version}`, "100%", 100);
+        setUpdateProgress(true, `Updated to ${info.version}`, "100%", 100, "done");
         setStatus("updated to " + info.version, false);
         const verEl = $("appVersion");
         if (verEl) {
@@ -272,23 +353,26 @@ async function applyUpdate() {
   updating = true;
   if (checkBtn) checkBtn.disabled = true;
   renderUpdateUI(latestStatus);
-  setUpdateProgress(true, `Downloading, verifying & replacing with ${target}…`, "In progress", null);
+  setUpdateProgress(true, `Downloading ${target}…`, "Starting", 0, "downloading");
+  startProgressPoll();
   setStatus("updating to " + target + "…", false);
   let waitingRestart = false;
   try {
     const res = await api("/update/apply", { method: "POST" });
+    stopProgressPoll();
     if (res && res.restarted) {
       waitingRestart = true;
       setStatus("restarting into " + target + "…", false);
       pollUntilVersion(target);
     } else {
-      setUpdateProgress(true, `Binary replaced with ${target}`, "Manual restart", 100);
+      setUpdateProgress(true, `Binary replaced with ${target}`, "Manual restart", 100, "done");
       await uiAlert((res && res.message) || "Binary replaced. Restart NgodingMCP manually.", {
         title: "Update complete",
       });
       setStatus("binary updated — manual restart required", false);
     }
   } catch (err) {
+    stopProgressPoll();
     setUpdateProgress(false);
     setStatus("update failed: " + err.message, true);
     await uiAlert("Update failed: " + err.message, { title: "Update failed" });

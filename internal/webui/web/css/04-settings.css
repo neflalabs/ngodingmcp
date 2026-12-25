@@ -591,6 +591,36 @@ progress.stats-bar::-moz-progress-bar {
   border: 1px solid var(--primary-border);
   background: color-mix(in srgb, var(--primary-bg) 55%, var(--bg-2));
 }
+.update-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.update-step {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  background: var(--bg);
+}
+.update-step.is-active {
+  color: var(--accent);
+  border-color: var(--primary-border);
+  background: var(--primary-bg);
+}
+.update-step.is-done {
+  color: var(--ok, var(--accent));
+  border-color: color-mix(in srgb, var(--ok, var(--accent)) 45%, var(--border));
+  background: color-mix(in srgb, var(--ok, var(--accent)) 12%, var(--bg));
+}
+.update-step.is-err {
+  color: var(--banner-err-text);
+  border-color: var(--banner-err-border);
+  background: var(--banner-err-bg);
+}
 .update-progress-row {
   display: flex;
   align-items: center;
