@@ -2,10 +2,18 @@
 
 **English** · [Bahasa Indonesia](service.id.md)
 
+## Download (Linux, macOS, Windows)
+
+Grab the latest release binary. See [README Quick Start](../README.md#quick-start)
+for the macOS and Windows commands; the Linux one-liner is:
+
+```sh
+curl -fL -o ngodingmcp.tmp "https://github.com/neflalabs/ngodingmcp/releases/latest/download/ngodingmcp-linux-$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')" && chmod +x ngodingmcp.tmp && mv ngodingmcp.tmp ngodingmcp && ./ngodingmcp version
+```
+
 Run NgodingMCP as a systemd user service so it stays up without an open terminal. No `sudo`/root required. Manage it from the Web UI or CLI.
 
 ```sh
-go build -o ngodingmcp .     # or: make build
 ./ngodingmcp install         # aliases: -d, --daemon
 ```
 

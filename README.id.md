@@ -56,7 +56,27 @@ Hingga 40 tool saat semua flag opt-in dan workspace aktif (31 inti + 5 workspace
 
 ## Quick Start
 
-Unduh binary dari [GitHub Releases](https://github.com/neflalabs/ngodingmcp/releases) atau build dari source (**Go 1.26.10+**):
+Ambil binary release terbaru dari GitHub Releases.
+
+**Linux** (deteksi otomatis `amd64`/`arm64`):
+
+```sh
+curl -fL -o ngodingmcp.tmp "https://github.com/neflalabs/ngodingmcp/releases/latest/download/ngodingmcp-linux-$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')" && chmod +x ngodingmcp.tmp && mv ngodingmcp.tmp ngodingmcp && ./ngodingmcp version
+```
+
+**macOS** (deteksi otomatis `amd64`/`arm64`):
+
+```sh
+curl -fL -o ngodingmcp.tmp "https://github.com/neflalabs/ngodingmcp/releases/latest/download/ngodingmcp-apple-$(uname -m | sed -e 's/x86_64/amd64/')" && chmod +x ngodingmcp.tmp && mv ngodingmcp.tmp ngodingmcp && ./ngodingmcp version
+```
+
+**Windows** (PowerShell, `amd64`):
+
+```powershell
+curl.exe -fL -o ngodingmcp.exe "https://github.com/neflalabs/ngodingmcp/releases/latest/download/ngodingmcp-windows-amd64.exe"; .\ngodingmcp.exe version
+```
+
+Asset release tercakup `checksums.txt.sig` yang ditandatangani, dan updater bawaan memverifikasi signature secara otomatis. Atau build dari source (**Go 1.26.10+**):
 
 ```sh
 make build               # atau: go build -o ngodingmcp .

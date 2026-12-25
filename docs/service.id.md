@@ -2,11 +2,19 @@
 
 [English](service.md) · **Bahasa Indonesia**
 
+## Download (Linux, macOS, Windows)
+
+Ambil binary release terbaru. Lihat [Quick Start README](../README.id.md#quick-start)
+untuk perintah macOS dan Windows; one-liner Linux:
+
+```sh
+curl -fL -o ngodingmcp.tmp "https://github.com/neflalabs/ngodingmcp/releases/latest/download/ngodingmcp-linux-$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')" && chmod +x ngodingmcp.tmp && mv ngodingmcp.tmp ngodingmcp && ./ngodingmcp version
+```
+
 Supaya NgodingMCP tetap jalan tanpa terminal terbuka, jadikan dia systemd user
 service. Tidak perlu `sudo`/root. Kontrolnya lewat Web UI atau CLI.
 
 ```sh
-go build -o ngodingmcp .     # atau: make build
 ./ngodingmcp install         # alias: -d, --daemon
 ```
 

@@ -56,7 +56,27 @@ Up to 40 tools when all opt-in flags and workspaces are enabled (31 core + 5 wor
 
 ## Quick Start
 
-Download the binary from [GitHub Releases](https://github.com/neflalabs/ngodingmcp/releases) or build from source (**Go 1.26.10+**):
+Grab the latest release binary from GitHub Releases.
+
+**Linux** (auto-detects `amd64`/`arm64`):
+
+```sh
+curl -fL -o ngodingmcp.tmp "https://github.com/neflalabs/ngodingmcp/releases/latest/download/ngodingmcp-linux-$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')" && chmod +x ngodingmcp.tmp && mv ngodingmcp.tmp ngodingmcp && ./ngodingmcp version
+```
+
+**macOS** (auto-detects `amd64`/`arm64`):
+
+```sh
+curl -fL -o ngodingmcp.tmp "https://github.com/neflalabs/ngodingmcp/releases/latest/download/ngodingmcp-apple-$(uname -m | sed -e 's/x86_64/amd64/')" && chmod +x ngodingmcp.tmp && mv ngodingmcp.tmp ngodingmcp && ./ngodingmcp version
+```
+
+**Windows** (PowerShell, `amd64`):
+
+```powershell
+curl.exe -fL -o ngodingmcp.exe "https://github.com/neflalabs/ngodingmcp/releases/latest/download/ngodingmcp-windows-amd64.exe"; .\ngodingmcp.exe version
+```
+
+Release assets are covered by signed `checksums.txt.sig`, and the built-in updater verifies signatures automatically. Or build from source (**Go 1.26.10+**):
 
 ```sh
 make build               # or: go build -o ngodingmcp .
