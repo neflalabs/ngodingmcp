@@ -89,6 +89,24 @@ func Classify(info buildinfo.Info) (ver CalVer, isDev bool) {
 	return v, false
 }
 
+// ReleaseAssetNames returns every published release asset name used by the
+// updater when reconstructing asset URLs from the Atom fallback.
+func ReleaseAssetNames() []string {
+	var out []string
+	for _, p := range []struct{ goos, goarch string }{
+		{"linux", "amd64"},
+		{"linux", "arm64"},
+		{"darwin", "amd64"},
+		{"darwin", "arm64"},
+		{"windows", "amd64"},
+	} {
+		if name, ok := AssetName(p.goos, p.goarch); ok {
+			out = append(out, name)
+		}
+	}
+	return append(out, ChecksumsAsset, SignatureAsset)
+}
+
 // AssetName returns the GitHub Release binary filename for goos/goarch.
 // It matches Makefile: macOS releases use "apple" instead of "darwin".
 func AssetName(goos, goarch string) (string, bool) {

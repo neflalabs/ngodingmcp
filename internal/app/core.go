@@ -371,10 +371,15 @@ func NewCore(cfg Config) (*Core, error) {
 		toolCount = 0
 	}
 
+	statePath, stateErr := updater.DefaultStatePath()
+	if stateErr != nil {
+		logger.Warn("updater state disabled", "err", stateErr)
+	}
 	upd := updater.New(updater.Options{
-		Logger:  logger,
-		InUnit:  func() bool { return selfrestart.InUnit("/proc/self/cgroup", selfrestart.Unit) },
-		Restart: restarter.Schedule,
+		Logger:    logger,
+		StatePath: statePath,
+		InUnit:    func() bool { return selfrestart.InUnit("/proc/self/cgroup", selfrestart.Unit) },
+		Restart:   restarter.Schedule,
 		AutoCheck: func() bool {
 			c := config.Load()
 			if c.AutoUpdateCheck != nil {

@@ -21,10 +21,20 @@ const MaxDownloadBytes int64 = 64 << 20
 const (
 	// MaxChecksumsBytes caps checksums.txt and signature downloads.
 	MaxChecksumsBytes int64 = 1 << 20
+	// MaxManifestBytes caps latest.json and latest.json.sig downloads.
+	MaxManifestBytes int64 = 256 << 10
+	// MaxAtomBytes caps the releases Atom feed download.
+	MaxAtomBytes int64 = 2 << 20
 	// ChecksumsAsset is the checksum manifest uploaded by release.yml.
 	ChecksumsAsset = "checksums.txt"
 	// SignatureAsset is the detached Ed25519 signature over checksums.txt.
 	SignatureAsset = "checksums.txt.sig"
+	// ManifestAsset is the signed release metadata uploaded by release.yml.
+	ManifestAsset = "latest.json"
+	// ManifestSignatureAsset is the detached Ed25519 signature over latest.json.
+	ManifestSignatureAsset = "latest.json.sig"
+	// ManifestSchema is the only supported latest.json schema version.
+	ManifestSchema = 1
 )
 
 var (
@@ -34,6 +44,7 @@ var (
 	ErrMissingSignature = errors.New("release is missing checksums.txt.sig")
 	ErrNoPublicKey      = errors.New("release signing public key is not configured in this build")
 	ErrTooLarge         = errors.New("downloaded file exceeds size limit")
+	ErrManifestInvalid  = errors.New("release manifest is invalid")
 )
 
 var sha256HexRE = regexp.MustCompile(`^[0-9a-f]{64}$`)

@@ -70,6 +70,15 @@ jobs:
           echo "create_tag=$CREATE_TAG" >> "$GITHUB_OUTPUT"
           echo "Resolved release version: $VERSION (create_tag=$CREATE_TAG)"
 
+      - name: Require release signing key
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.NGODINGMCP_RELEASE_ED25519_PRIVATE_KEY }}
+        run: |
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "NGODINGMCP_RELEASE_ED25519_PRIVATE_KEY secret is required for signed releases" >&2
+            exit 1
+          fi
+
       - name: Tag commit
         if: steps.calver.outputs.create_tag == 'true'
         run: |
@@ -91,8 +100,8 @@ jobs:
           RELEASE_SIGNING_KEY: ${{ secrets.NGODINGMCP_RELEASE_ED25519_PRIVATE_KEY }}
         run: |
           if [ -z "$RELEASE_SIGNING_KEY" ]; then
-            echo "NGODINGMCP_RELEASE_ED25519_PRIVATE_KEY secret not set; skipping checksums.txt.sig"
-            exit 0
+            echo "NGODINGMCP_RELEASE_ED25519_PRIVATE_KEY secret is required for signed releases" >&2
+            exit 1
           fi
           printf '%s' "$RELEASE_SIGNING_KEY" | tr -d '\r\n ' | base64 -d > /tmp/ngodingmcp-release.pem
           openssl pkeyutl -sign -inkey /tmp/ngodingmcp-release.pem -rawin -in checksums.txt -out /tmp/checksums.txt.sig
@@ -109,3 +118,58 @@ jobs:
           name: ${{ steps.calver.outputs.version }}
           generate_release_notes: true
           files: dist/*
+
+      - name: Generate and sign release manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SIGNING_KEY: ${{ secrets.NGODINGMCP_RELEASE_ED25519_PRIVATE_KEY }}
+          VERSION: ${{ steps.calver.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "NGODINGMCP_RELEASE_ED25519_PRIVATE_KEY secret is required for signed releases" >&2
+            exit 1
+          fi
+          for attempt in 1 2 3 4 5; do
+            if gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json tagName,name,body,url,publishedAt,createdAt > /tmp/release.json; then
+              break
+            fi
+            if [ "$attempt" = "5" ]; then
+              exit 1
+            fi
+            sleep 2
+          done
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+
+          release = json.load(open('/tmp/release.json'))
+          version = release.get('tagName') or os.environ['VERSION']
+          repo = os.environ['GITHUB_REPOSITORY']
+          dist = pathlib.Path('dist')
+          assets = []
+          for item in sorted(dist.iterdir()):
+              if not item.is_file() or item.name in ('latest.json', 'latest.json.sig'):
+                  continue
+              assets.append({
+                  'name': item.name,
+                  'size': item.stat().st_size,
+                  'browser_download_url': f'https://github.com/{repo}/releases/download/{version}/{item.name}',
+              })
+          manifest = {
+              'schema': 1,
+              'tag_name': version,
+              'name': release.get('name') or version,
+              'body': (release.get('body') or '')[:32000],
+              'html_url': release.get('url') or f'https://github.com/{repo}/releases/tag/{version}',
+              'published_at': release.get('publishedAt') or release.get('createdAt') or '',
+              'assets': assets,
+          }
+          (dist / 'latest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+          PY
+          printf '%s' "$RELEASE_SIGNING_KEY" | tr -d '\r\n ' | base64 -d > /tmp/ngodingmcp-release.pem
+          openssl pkeyutl -sign -inkey /tmp/ngodingmcp-release.pem -rawin -in dist/latest.json -out /tmp/latest.json.sig
+          base64 -w 0 /tmp/latest.json.sig > dist/latest.json.sig
+          rm -f /tmp/ngodingmcp-release.pem /tmp/latest.json.sig
+          gh release upload "$VERSION" dist/latest.json dist/latest.json.sig --repo "$GITHUB_REPOSITORY" --clobber

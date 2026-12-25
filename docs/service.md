@@ -79,14 +79,22 @@ logs go to stdout/stderr (captured by journald). If the port is already taken,
 ## Auto-update (Web UI)
 
 Open **Settings → Updates** (or click the version badge in the status bar) to
-check GitHub Releases (`neflalabs/ngodingmcp`) for newer CalVer binaries.
+check for newer CalVer binaries of `neflalabs/ngodingmcp`. Discovery uses the
+signed release manifest at
+`https://github.com/neflalabs/ngodingmcp/releases/latest/download/latest.json`
+and `latest.json.sig`, falls back to the GitHub releases Atom feed, and uses the
+GitHub REST API only as a last resort. State, ETag, and rate-limit reset times
+are cached in `~/.config/ngodingmcp/updater.json` so restarts keep the last
+known update and honor `Retry-After` / `X-RateLimit-Reset`.
+
 When an update is applied:
 
 1. The new binary is downloaded to a temporary file in the same directory as the
    running executable (preventing cross-device `EXDEV` rename errors).
-2. `checksums.txt` is verified with the embedded Ed25519 public key
-   (`ngodingmcp/internal/updater.ReleasePublicKeyBase64`) and the binary's
-   SHA-256 digest and `<tmp> version` output are checked before replacement.
+2. `checksums.txt` and `latest.json` are verified with the embedded Ed25519
+   public key (`ngodingmcp/internal/updater.ReleasePublicKeyBase64`) and the
+   binary's SHA-256 digest and `<tmp> version` output are checked before
+   replacement.
 3. The previous binary is kept as `<executable>.prev` (hardlink) and swapped via
    atomic `os.Rename`.
 4. When running inside `ngodingmcp.service`, the service restarts via the
@@ -94,6 +102,7 @@ When an update is applied:
    polls `/api/info` until the new version responds.
 
 Local dev and `.dirty` builds disable auto-update by default so uncommitted
-changes are not overwritten. Setting `NGODINGMCP_RELEASE_ED25519_PRIVATE_KEY`
-(base64 PEM) in GitHub Secrets enables `checksums.txt.sig` generation in
-`.github/workflows/release.yml`.
+changes are not overwritten. The release workflow requires the
+`NGODINGMCP_RELEASE_ED25519_PRIVATE_KEY` secret and publishes
+`checksums.txt.sig`, `latest.json`, and `latest.json.sig`; a missing secret
+fails the release instead of publishing an unsigned release.

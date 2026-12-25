@@ -47,9 +47,11 @@ type TestingOptions struct {
 	RootCAs       *x509.CertPool
 	AllowedHosts  []string
 	APIBaseURL    string
+	WebBaseURL    string
 }
 
 type githubRelease struct {
+	Schema      int           `json:"schema,omitempty"`
 	TagName     string        `json:"tag_name"`
 	Name        string        `json:"name"`
 	Body        string        `json:"body"`
@@ -70,6 +72,64 @@ type httpClient struct {
 	client       *http.Client
 	allowedHosts []string
 	apiBaseURL   string
+	webBaseURL   string
+}
+
+type httpStatusError struct {
+	host   string
+	status int
+}
+
+func (e *httpStatusError) Error() string {
+	return fmt.Sprintf("download %s returned HTTP %d", e.host, e.status)
+}
+
+type rateLimitError struct {
+	Reset time.Time
+}
+
+func (e *rateLimitError) Error() string {
+	if !e.Reset.IsZero() {
+		return fmt.Sprintf("GitHub API rate limit reached; try again at %s", e.Reset.Local().Format("15:04"))
+	}
+	return "GitHub API rate limit reached; please try again later"
+}
+
+func parseRateLimit(resp *http.Response) *rateLimitError {
+	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
+		return nil
+	}
+	if resp.StatusCode == http.StatusForbidden && strings.TrimSpace(resp.Header.Get("X-RateLimit-Remaining")) != "0" {
+		return nil
+	}
+	rl := &rateLimitError{}
+	if raw := strings.TrimSpace(resp.Header.Get("X-RateLimit-Reset")); raw != "" {
+		if unix, err := strconv.ParseInt(raw, 10, 64); err == nil && unix > 0 {
+			rl.Reset = time.Unix(unix, 0)
+		}
+	}
+	if rl.Reset.IsZero() {
+		if raw := strings.TrimSpace(resp.Header.Get("Retry-After")); raw != "" {
+			if secs, err := strconv.Atoi(raw); err == nil && secs >= 0 {
+				rl.Reset = time.Now().Add(time.Duration(secs) * time.Second)
+			} else if t, err := http.ParseTime(raw); err == nil {
+				rl.Reset = t
+			}
+		}
+	}
+	return rl
+}
+
+func responseError(resp *http.Response, host string) error {
+	if rl := parseRateLimit(resp); rl != nil {
+		return rl
+	}
+	return &httpStatusError{host: host, status: resp.StatusCode}
+}
+
+func isStatusError(err error, status int) bool {
+	var se *httpStatusError
+	return errors.As(err, &se) && se.status == status
 }
 
 func newHTTPClient(timeout time.Duration, testing TestingOptions) *httpClient {
@@ -80,6 +140,12 @@ func newHTTPClient(timeout time.Duration, testing TestingOptions) *httpClient {
 	baseURL := "https://api.github.com"
 	if strings.TrimSpace(testing.APIBaseURL) != "" {
 		baseURL = strings.TrimRight(strings.TrimSpace(testing.APIBaseURL), "/")
+	}
+	webBaseURL := "https://github.com"
+	if strings.TrimSpace(testing.WebBaseURL) != "" {
+		webBaseURL = strings.TrimRight(strings.TrimSpace(testing.WebBaseURL), "/")
+	} else if strings.TrimSpace(testing.APIBaseURL) != "" {
+		webBaseURL = baseURL
 	}
 
 	dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
@@ -122,6 +188,7 @@ func newHTTPClient(timeout time.Duration, testing TestingOptions) *httpClient {
 	hc := &httpClient{
 		allowedHosts: hosts,
 		apiBaseURL:   baseURL,
+		webBaseURL:   webBaseURL,
 	}
 	hc.client = &http.Client{
 		Transport: tr,
@@ -194,18 +261,7 @@ func (c *httpClient) fetchLatest(ctx context.Context, repo, etag string) (*githu
 		return nil, etag, true, nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
-			if resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.StatusCode == http.StatusTooManyRequests {
-				if rawReset := strings.TrimSpace(resp.Header.Get("X-RateLimit-Reset")); rawReset != "" {
-					if unix, err := strconv.ParseInt(rawReset, 10, 64); err == nil && unix > 0 {
-						resetAt := time.Unix(unix, 0).Local()
-						return nil, "", false, fmt.Errorf("GitHub API rate limit reached; try again at %s", resetAt.Format("15:04"))
-					}
-				}
-				return nil, "", false, errors.New("GitHub API rate limit reached; please try again later")
-			}
-		}
-		return nil, "", false, fmt.Errorf("github releases API returned HTTP %d", resp.StatusCode)
+		return nil, "", false, responseError(resp, "github releases API")
 	}
 	body, err := readLimited(resp.Body, MaxChecksumsBytes)
 	if err != nil {
@@ -237,7 +293,7 @@ func (c *httpClient) fetchBytes(ctx context.Context, rawURL string, maxBytes int
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("download %s returned HTTP %d", u.Hostname(), resp.StatusCode)
+		return nil, responseError(resp, u.Hostname())
 	}
 	return readLimited(resp.Body, maxBytes)
 }
@@ -279,7 +335,7 @@ func (c *httpClient) downloadToTemp(ctx context.Context, rawURL, targetDir strin
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", 0, fmt.Errorf("download %s returned HTTP %d", u.Hostname(), resp.StatusCode)
+		return "", 0, responseError(resp, u.Hostname())
 	}
 
 	tmp, err := os.CreateTemp(targetDir, ".ngodingmcp-update-*.tmp")

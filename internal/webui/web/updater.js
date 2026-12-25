@@ -17,9 +17,10 @@ function updateCheckButtonCooldown() {
   const btn = $("btnCheckUpdates");
   if (!btn) return;
   const remaining = Math.ceil((checkCooldownUntil - Date.now()) / 1000);
+  const formatLeft = (sec) => (sec >= 60 ? `${Math.ceil(sec / 60)}m` : `${sec}s`);
   if (remaining > 0) {
     btn.disabled = true;
-    btn.textContent = `Check (${remaining}s)`;
+    btn.textContent = `Check (${formatLeft(remaining)})`;
     if (!checkCooldownTimer) {
       checkCooldownTimer = window.setInterval(() => {
         const left = Math.ceil((checkCooldownUntil - Date.now()) / 1000);
@@ -34,7 +35,7 @@ function updateCheckButtonCooldown() {
           return;
         }
         b.disabled = true;
-        b.textContent = `Check (${left}s)`;
+        b.textContent = `Check (${formatLeft(left)})`;
       }, 1000);
     }
     return;
@@ -154,6 +155,13 @@ function setUpdateProgress(visible, label = "", step = "", pct = null, phase = "
 function renderUpdateUI(st) {
   if (!st) return;
   latestStatus = st;
+  if (st.retryAfter) {
+    const retryAt = Date.parse(st.retryAfter);
+    if (Number.isFinite(retryAt) && retryAt > checkCooldownUntil) {
+      checkCooldownUntil = retryAt;
+    }
+  }
+  updateCheckButtonCooldown();
 
   const pill = $("btnUpdatePill");
   const pillText = $("updatePillText");
@@ -316,7 +324,8 @@ async function checkForUpdates() {
     await refreshUpdateStatus();
   } finally {
     if (!updating) setUpdateProgress(false);
-    checkCooldownUntil = Date.now() + CHECK_COOLDOWN_MS;
+    const minCooldown = Date.now() + CHECK_COOLDOWN_MS;
+    if (checkCooldownUntil < minCooldown) checkCooldownUntil = minCooldown;
     updateCheckButtonCooldown();
   }
 }

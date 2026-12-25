@@ -38,6 +38,7 @@ type Status struct {
 	CanRestart      bool     `json:"canRestart"`
 	Reason          string   `json:"reason,omitempty"`
 	CheckedAt       string   `json:"checkedAt,omitempty"`
+	RetryAfter      string   `json:"retryAfter,omitempty"`
 	PublishedAt     string   `json:"publishedAt,omitempty"`
 	ReleaseURL      string   `json:"releaseUrl,omitempty"`
 	ReleaseNotes    string   `json:"releaseNotes,omitempty"`
@@ -71,6 +72,7 @@ type Options struct {
 	Restart       func() (string, error)
 	AutoCheck     func() bool
 	CheckInterval time.Duration
+	StatePath     string
 	Logger        *slog.Logger
 	Testing       TestingOptions
 }
@@ -89,16 +91,20 @@ type Manager struct {
 	autoCheck  func() bool
 	interval   time.Duration
 	logger     *slog.Logger
+	statePath  string
 	metaClient *httpClient
 	dlClient   *httpClient
 
-	mu        sync.RWMutex
-	etag      string
-	latest    *githubRelease
-	checkedAt time.Time
-	lastErr   string
-	progress  Progress
-	applying  atomic.Bool
+	checkMu      sync.Mutex
+	checking     bool
+	mu           sync.RWMutex
+	etag         string
+	latest       *githubRelease
+	checkedAt    time.Time
+	lastErr      string
+	blockedUntil time.Time
+	progress     Progress
+	applying     atomic.Bool
 }
 
 // New constructs a Manager with safe production defaults.
@@ -145,7 +151,7 @@ func New(opts Options) *Manager {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Manager{
+	m := &Manager{
 		repo:       repo,
 		infoFn:     infoFn,
 		goos:       goos,
@@ -158,9 +164,12 @@ func New(opts Options) *Manager {
 		autoCheck:  opts.AutoCheck,
 		interval:   interval,
 		logger:     logger,
+		statePath:  strings.TrimSpace(opts.StatePath),
 		metaClient: newHTTPClient(DefaultCheckTimeout, opts.Testing),
 		dlClient:   newHTTPClient(DefaultDownloadTimeout, opts.Testing),
 	}
+	m.loadState()
+	return m
 }
 
 func (m *Manager) isAutoCheckEnabled(isDev bool) bool {
@@ -228,6 +237,7 @@ func (m *Manager) Status() Status {
 	rel := m.latest
 	checkedAt := m.checkedAt
 	lastErr := m.lastErr
+	blockedUntil := m.blockedUntil
 	prog := m.progress
 	m.mu.RUnlock()
 
@@ -244,6 +254,9 @@ func (m *Manager) Status() Status {
 	}
 	if !checkedAt.IsZero() {
 		st.CheckedAt = checkedAt.UTC().Format(time.RFC3339)
+	}
+	if !blockedUntil.IsZero() && time.Now().Before(blockedUntil) {
+		st.RetryAfter = blockedUntil.UTC().Format(time.RFC3339)
 	}
 	if rel != nil {
 		st.LatestVersion = rel.TagName
@@ -282,32 +295,53 @@ func (m *Manager) Status() Status {
 	return st
 }
 
-// Check queries GitHub Releases for the latest release using ETag caching.
+// Check discovers the latest release via the signed manifest, Atom feed, or
+// GitHub REST fallback using ETag caching.
 func (m *Manager) Check(ctx context.Context) (Status, error) {
-	m.setProgress("checking", 0, 0, "Checking GitHub Releases…")
-	m.mu.RLock()
-	etag := m.etag
-	m.mu.RUnlock()
+	m.checkMu.Lock()
+	if m.checking {
+		m.checkMu.Unlock()
+		return m.Status(), errors.New("an update check is already in progress")
+	}
+	m.checking = true
+	m.checkMu.Unlock()
+	defer func() {
+		m.checkMu.Lock()
+		m.checking = false
+		m.checkMu.Unlock()
+	}()
 
-	rel, newETag, notModified, err := m.metaClient.fetchLatest(ctx, m.repo, etag)
+	m.setProgress("checking", 0, 0, "Checking for updates…")
+	m.mu.RLock()
+	blockedUntil := m.blockedUntil
+	m.mu.RUnlock()
+	now := time.Now()
+	if !blockedUntil.IsZero() && now.Before(blockedUntil) {
+		err := &rateLimitError{Reset: blockedUntil}
+		m.recordCheckFailure(err)
+		return m.Status(), err
+	}
+
+	rel, newETag, err := m.discover(ctx)
 	if err != nil {
-		m.mu.Lock()
-		m.lastErr = err.Error()
-		m.checkedAt = time.Now()
-		m.progress = Progress{Phase: "error", Message: err.Error()}
-		m.mu.Unlock()
+		m.recordCheckFailure(err)
+		return m.Status(), err
+	}
+	if rel == nil {
+		err := errors.New("no release metadata available")
+		m.recordCheckFailure(err)
 		return m.Status(), err
 	}
 
 	m.mu.Lock()
 	m.checkedAt = time.Now()
 	m.lastErr = ""
+	m.blockedUntil = time.Time{}
 	m.progress = Progress{}
-	if !notModified && rel != nil && !rel.Draft && !rel.Prerelease {
-		m.latest = rel
-		m.etag = newETag
-	}
+	m.latest = rel
+	m.etag = newETag
 	m.mu.Unlock()
+	m.saveState()
 	return m.Status(), nil
 }
 
