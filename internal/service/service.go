@@ -484,6 +484,27 @@ type Status struct {
 // Running reports whether the service is active.
 func (s *Status) Running() bool { return s.State == "active" }
 
+// EnableLinger attempts to enable systemd lingering for the current user so
+// the user service stays running after logout and starts at boot.
+func (m *Manager) EnableLinger(ctx context.Context) error {
+	if m.LingerPath == "" {
+		return errors.New("current user is unknown")
+	}
+	user := filepath.Base(m.LingerPath)
+	if user == "" || user == "." || user == "/" {
+		return errors.New("current user is unknown")
+	}
+	out, err := m.Cmd.Output(ctx, "loginctl", "enable-linger", user)
+	if err != nil {
+		msg := strings.TrimSpace(out)
+		if msg != "" {
+			return fmt.Errorf("%w: %s", err, msg)
+		}
+		return err
+	}
+	return nil
+}
+
 // Status collects the service state without changing anything.
 func (m *Manager) Status(ctx context.Context) *Status {
 	st := &Status{Installed: m.Installed(), Addr: m.Addr(), Exe: m.Exe, State: "inactive", Enabled: "disabled"}

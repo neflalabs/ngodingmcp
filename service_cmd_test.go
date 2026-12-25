@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -17,8 +18,15 @@ type fakeManager struct {
 	err           error
 	status        service.Status
 	stopped       bool
+	lingerErr     error
+	lingerCalled  bool
 	logLines      int
 	follow        bool
+}
+
+func (f *fakeManager) EnableLinger(context.Context) error {
+	f.lingerCalled = true
+	return f.lingerErr
 }
 
 func (f *fakeManager) Install(context.Context) (*service.InstallResult, error) {
@@ -102,17 +110,37 @@ func TestDaemonFlagPrintsWebUIAndLingerHint(t *testing.T) {
 		"MCP:       http://127.0.0.1:8080/mcp",
 		"workspace: /home/user/ngodingmcp",
 		"NGODINGMCP_TOKEN in /home/user/.config/ngodingmcp/env",
-		"loginctl enable-linger",
+		"Enabled systemd lingering",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output misses %q:\n%s", want, out)
 		}
 	}
+	if !f.lingerCalled {
+		t.Error("expected EnableLinger to be called when lingering is off")
+	}
 
-	// With lingering on, no hint; a moved binary is reported.
+	// If enabling linger fails (e.g. polkit requires root), install still
+	// succeeds and prints the manual sudo command.
+	f.lingerCalled = false
+	f.lingerErr = errors.New("access denied")
+	code, out, errOut = runSvc("-d")
+	if code != 0 || errOut != "" {
+		t.Fatalf("code=%d err=%q", code, errOut)
+	}
+	if !f.lingerCalled || !strings.Contains(out, "sudo loginctl enable-linger $USER") {
+		t.Errorf("expected manual sudo linger hint on failure:\n%s", out)
+	}
+
+	// With lingering on, no hint and EnableLinger is skipped; a moved binary is reported.
+	f.lingerCalled = false
+	f.lingerErr = nil
 	f.status.Linger = true
 	f.res = &service.InstallResult{Unit: service.UnitUpdated, OldExe: "/old/ngodingmcp", WasActive: true, Restarted: true, Addr: "127.0.0.1:8080"}
 	_, out, _ = runSvc("-d")
+	if f.lingerCalled {
+		t.Error("EnableLinger must not be called when lingering is already on")
+	}
 	if strings.Contains(out, "enable-linger") || !strings.Contains(out, "binary moved from /old/ngodingmcp") ||
 		!strings.Contains(out, "restarted") {
 		t.Errorf("second -d output:\n%s", out)

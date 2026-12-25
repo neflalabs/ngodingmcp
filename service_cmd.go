@@ -25,6 +25,7 @@ type serviceManager interface {
 	Restart(ctx context.Context) error
 	Logs(ctx context.Context, lines int, follow bool) error
 	Status(ctx context.Context) *service.Status
+	EnableLinger(ctx context.Context) error
 	Addr() string
 	EnvFile() string
 	ConfigDir() string
@@ -250,8 +251,16 @@ func cmdInstall(ctx context.Context, m serviceManager, out, errOut io.Writer) in
 	}
 	if st.LingerKnown && !st.Linger {
 		fmt.Fprintln(out)
-		fmt.Fprintln(out, "It runs while you are logged in. To keep it running after logout and start it at boot, run once:")
-		fmt.Fprintln(out, "  loginctl enable-linger $USER")
+		lingerCtx, lingerCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		err := m.EnableLinger(lingerCtx)
+		lingerCancel()
+		if err == nil {
+			fmt.Fprintln(out, "Enabled systemd lingering so NgodingMCP stays running after logout and starts at boot.")
+		} else {
+			fmt.Fprintf(out, "Could not enable lingering automatically (%v).\n", err)
+			fmt.Fprintln(out, "To keep it running after logout and start it at boot, run once:")
+			fmt.Fprintln(out, "  sudo loginctl enable-linger $USER")
+		}
 	}
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, "Manage it with: ngodingmcp status | ngodingmcp logs | ngodingmcp restart | ngodingmcp stop")
