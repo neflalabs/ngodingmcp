@@ -13,14 +13,18 @@ func TestNewWithPresetPrecedenceMatchesServe(t *testing.T) {
 	isolateConfig(t)
 	t.Setenv("NGODINGMCP_ALLOW_RUN", "")
 	t.Setenv("NGODINGMCP_OAUTH", "")
+	t.Setenv("NGODINGMCP_PUBLIC_URL", "")
 	off := false
-	if err := config.Save(config.Config{Root: "/cfg/root", Addr: "127.0.0.1:1", Token: "cfg", OAuth: &off}); err != nil {
+	if err := config.Save(config.Config{Root: "/cfg/root", Addr: "127.0.0.1:1", PublicURL: "https://cfg.example", Token: "cfg", OAuth: &off}); err != nil {
 		t.Fatal(err)
 	}
 
 	m := NewWithPreset("v-test", "", "", "")
 	if got := m.inputs[fieldRoot].Value(); got != "/cfg/root" {
 		t.Errorf("root from config = %q", got)
+	}
+	if got := m.inputs[fieldPublicURL].Value(); got != "https://cfg.example" {
+		t.Errorf("publicURL from config = %q", got)
 	}
 	if m.settings.OAuth {
 		t.Error("OAuth should be off from config.json")
@@ -30,12 +34,13 @@ func TestNewWithPresetPrecedenceMatchesServe(t *testing.T) {
 	// round in the TUI).
 	t.Setenv("NGODINGMCP_ROOT", "/env/root")
 	t.Setenv("NGODINGMCP_ADDR", "127.0.0.1:2")
+	t.Setenv("NGODINGMCP_PUBLIC_URL", "https://env.example")
 	t.Setenv("NGODINGMCP_TOKEN", "env")
 	t.Setenv("NGODINGMCP_OAUTH", "1")
 	m = NewWithPreset("v-test", "", "", "")
-	if m.inputs[fieldRoot].Value() != "/env/root" || m.inputs[fieldAddr].Value() != "127.0.0.1:2" || m.inputs[fieldToken].Value() != "env" {
-		t.Errorf("env did not beat config: root=%q addr=%q token=%q",
-			m.inputs[fieldRoot].Value(), m.inputs[fieldAddr].Value(), m.inputs[fieldToken].Value())
+	if m.inputs[fieldRoot].Value() != "/env/root" || m.inputs[fieldAddr].Value() != "127.0.0.1:2" || m.inputs[fieldPublicURL].Value() != "https://env.example" || m.inputs[fieldToken].Value() != "env" {
+		t.Errorf("env did not beat config: root=%q addr=%q publicURL=%q token=%q",
+			m.inputs[fieldRoot].Value(), m.inputs[fieldAddr].Value(), m.inputs[fieldPublicURL].Value(), m.inputs[fieldToken].Value())
 	}
 	if !m.settings.OAuth {
 		t.Error("NGODINGMCP_OAUTH=1 should beat config.json")

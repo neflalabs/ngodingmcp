@@ -176,10 +176,10 @@ func (m *Model) logLineCount(nprocs int) int {
 	if m.height == 0 {
 		return 8
 	}
-	// Three inputs take ~9 lines, three toggles ~9, plus status, help and
-	// headers ≈ 25 before counting wrapped help lines and optional rows.
+	// Four inputs take ~12 lines, three toggles ~9, plus status, help and
+	// headers ≈ 28 before counting wrapped help lines and optional rows.
 	helpLines := strings.Count(m.helpLine(), "\n") + 1
-	n := m.height - (25 + helpLines)
+	n := m.height - (28 + helpLines)
 	if m.running {
 		n-- // tools / run / guard summary line
 		if m.srv != nil && m.srv.TokenGenerated() {

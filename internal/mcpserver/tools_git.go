@@ -30,7 +30,7 @@ func addGitTools(s *mcp.Server, ws Workspace, on moduleSet) {
 		addGitWriteTools(s, ws, gw)
 	}
 	if on.enabled(ModuleGitRemote) {
-		addGitRemoteTools(s, gw)
+		addGitRemoteTools(s, ws, gw)
 	}
 }
 

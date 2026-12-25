@@ -68,12 +68,12 @@ func network(a *mcp.ToolAnnotations) *mcp.ToolAnnotations {
 	return a
 }
 
-func addGitRemoteTools(s *mcp.Server, g *gitwrite.Git) {
-	addGitRemoteTool(s, g)
+func addGitRemoteTools(s *mcp.Server, ws Workspace, g *gitwrite.Git) {
+	addGitRemoteTool(s, ws, g)
 	addGitHubTool(s, g)
 }
 
-func addGitRemoteTool(s *mcp.Server, g *gitwrite.Git) {
+func addGitRemoteTool(s *mcp.Server, ws Workspace, g *gitwrite.Git) {
 	addUntypedTool(s, &mcp.Tool{
 		Name:        "git_remote",
 		Description: "Manage remotes and sync with upstream. action: list (default), add, set_url, remove, fetch, pull (ff-only), push (no force/tags/delete) or merge (aborts on conflict).",
@@ -121,6 +121,7 @@ func addGitRemoteTool(s *mcp.Server, g *gitwrite.Git) {
 			if err != nil {
 				return nil, nil, err
 			}
+			notifyGitChange(ctx, ws, "fetch")
 			if res.UpToDate {
 				return textResult("fetched " + res.Remote + ": already up to date"), res, nil
 			}
@@ -132,6 +133,7 @@ func addGitRemoteTool(s *mcp.Server, g *gitwrite.Git) {
 			if err != nil {
 				return nil, nil, err
 			}
+			notifyGitChange(ctx, ws, "pull")
 			src := res.Remote + "/" + res.RemoteBranch
 			if res.UpToDate {
 				text := fmt.Sprintf("%s is up to date with %s", res.Branch, src)
@@ -156,6 +158,7 @@ func addGitRemoteTool(s *mcp.Server, g *gitwrite.Git) {
 			if err != nil {
 				return nil, nil, err
 			}
+			notifyGitChange(ctx, ws, "push")
 			text := fmt.Sprintf("%s: %s -> %s/%s", res.Status, res.Branch, res.Remote, res.RemoteBranch)
 			if res.Summary != "" && res.Summary != "[up to date]" {
 				text += " (" + res.Summary + ")"
@@ -175,6 +178,7 @@ func addGitRemoteTool(s *mcp.Server, g *gitwrite.Git) {
 				}
 				return nil, nil, err
 			}
+			notifyGitChange(ctx, ws, "merge")
 			if res.UpToDate {
 				return textResult(fmt.Sprintf("%s already contains %s", res.Branch, res.Ref)), res, nil
 			}

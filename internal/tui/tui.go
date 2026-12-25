@@ -18,6 +18,7 @@ import (
 const (
 	fieldRoot = iota
 	fieldAddr
+	fieldPublicURL
 	fieldToken
 	fieldRunEnabled
 	fieldAllowSensitive
@@ -28,6 +29,7 @@ const (
 var labels = [fieldCount]string{
 	"Workspace root",
 	"Listen address",
+	"Public URL (empty = local only)",
 	"Auth token (empty = generate)",
 	"Enable run_command & processes (space to toggle)",
 	"Allow sensitive files: .env, keys, .git (space to toggle)",
@@ -100,6 +102,7 @@ func NewWithPreset(version, root, addr, token string) *Model {
 	defaults := [fieldCount]string{
 		config.FirstNonEmpty(root, s.Root),
 		config.FirstNonEmpty(addr, s.Addr),
+		s.PublicURL,
 		config.FirstNonEmpty(token, s.Token),
 		"",
 		"",
@@ -292,7 +295,7 @@ func (m *Model) start() {
 		DownloadAllowHosts: config.SplitList(m.settings.DownloadHosts),
 		DownloadMaxBytes:   m.settings.DownloadMaxBytes,
 		UploadMaxBytes:     m.settings.UploadMaxBytes,
-		PublicURL:          m.settings.PublicURL,
+		PublicURL:          strings.TrimSpace(m.inputs[fieldPublicURL].Value()),
 		OAuthDisabled:      !m.settings.OAuth,
 		TrustedProxies:     config.SplitList(m.settings.TrustedProxies),
 		DisableTools:       config.SplitList(m.settings.DisableTools),
@@ -315,9 +318,11 @@ func (m *Model) start() {
 	m.logs.Add("server listening on " + srv.BaseURL())
 	// Update keeps the saved workspaces of the Web UI selector.
 	addr := strings.TrimSpace(m.inputs[fieldAddr].Value())
+	publicURL := strings.TrimSpace(m.inputs[fieldPublicURL].Value())
 	if err := config.Update(func(c *config.Config) {
 		c.Root = srv.Root()
 		c.Addr = addr
+		c.PublicURL = publicURL
 		c.Token = srv.Token()
 		c.Run.Enabled = m.runEnabled
 		c.AllowSensitive = m.allowSensitive
