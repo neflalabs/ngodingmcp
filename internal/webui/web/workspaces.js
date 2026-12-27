@@ -380,10 +380,14 @@ function renderActiveSessions(d) {
 
 // Refresh only the Active Sessions list (used by SSE/polling while the modal
 // is open) so live updates do not rebuild the workspace form/list mid-edit.
+let activeSessionsSeq = 0;
+
 export async function refreshActiveSessions() {
   if (!$("workspacesModal").open || wsState.busy) return;
+  const seq = ++activeSessionsSeq;
   try {
     const d = await api("/workspaces");
+    if (seq !== activeSessionsSeq) return;
     if (!wsState.data) {
       wsState.data = d;
       renderWorkspaceButton();
@@ -794,7 +798,8 @@ async function switchWorkspace(name) {
     ctx.connectWorkspaceEvents();
     await ctx.loadTree();
     if (!$("procPanel").classList.contains("hidden")) await ctx.loadProcesses();
-    setStatus("workspace: " + name);
+    const actualWorkspace = getActiveWorkspace();
+    setStatus(actualWorkspace ? "workspace: " + actualWorkspace : "workspace: default");
     $("workspacesModal").close();
   } catch (err) {
     setActiveWorkspace(previousWorkspace);

@@ -205,8 +205,9 @@ func (b *Buffer) saveSnapshotMemLocked(id string, data []byte) bool {
 	copy(cp, data)
 	b.snapshots[id] = cp
 	if len(b.snapshots) > b.capacity {
-		// Evict oldest snapshot not in current ring buffer.
-		keep := make(map[string]bool, b.count)
+		// Evict oldest snapshot not in current ring buffer, always keeping id.
+		keep := make(map[string]bool, b.count+1)
+		keep[id] = true
 		start := (b.head - b.count + b.capacity) % b.capacity
 		for i := 0; i < b.count; i++ {
 			keep[b.entries[(start+i)%b.capacity].ID] = true

@@ -28,12 +28,7 @@ const debouncedRefreshHighlight = debounce(() => {
 }, 120);
 
 function refreshHighlight() {
-  if (editor.value.length > 20 * 1024) {
-    debouncedRefreshHighlight();
-    return;
-  }
-  const codeEl = $("editorHighlightCode");
-  if (codeEl) updateHighlight(editor, codeEl, state.currentPath);
+  debouncedRefreshHighlight();
 }
 
 function syncEditorScroll() {
@@ -70,6 +65,10 @@ export function updateTokenEstimateNow() {
 }
 
 export const updateTokenEstimate = debounce(updateTokenEstimateNow, 150);
+
+// Debounced line-number refresh for typing: recounting the whole buffer on
+// every keystroke is O(n) and lags on large files.
+export const updateLineNumbersDebounced = debounce(() => updateLineNumbers(), 120);
 
 export function jumpToLine(lineNum) {
   const target = Math.max(1, Number(lineNum) || 1);
@@ -197,9 +196,13 @@ export async function openFile(path, lineNum = null, options = {}) {
   }
 }
 
+const saveSeqByPath = new Map();
+
 export async function saveFile() {
   if (!state.currentPath) return;
   const savingPath = state.currentPath;
+  const seq = (saveSeqByPath.get(savingPath) || 0) + 1;
+  saveSeqByPath.set(savingPath, seq);
   const savingContent = editor.value;
   state.lastSelfWritePath = savingPath;
   try {
@@ -207,6 +210,7 @@ export async function saveFile() {
       method: "PUT",
       body: { path: savingPath, content: savingContent },
     });
+    if (seq !== saveSeqByPath.get(savingPath)) return;
     if (state.lastSelfWritePath === savingPath) {
       state.lastSelfWriteAt = Date.now();
     }
@@ -228,6 +232,7 @@ export async function saveFile() {
     ctx.renderTabs();
     setStatus(`saved ${data.bytes} bytes at ${new Date().toLocaleTimeString()}`);
   } catch (err) {
+    if (seq !== saveSeqByPath.get(savingPath)) return;
     if (state.lastSelfWritePath === savingPath) {
       state.lastSelfWritePath = "";
     }
@@ -237,9 +242,16 @@ export async function saveFile() {
 
 export function updateCursor() {
   const pos = editor.selectionStart;
-  const before = editor.value.slice(0, pos);
-  const line = before.split("\n").length;
-  const col = pos - before.lastIndexOf("\n");
+  const value = editor.value;
+  let line = 1;
+  let lastNL = -1;
+  for (let i = 0; i < pos; i++) {
+    if (value.charCodeAt(i) === 10) {
+      line++;
+      lastNL = i;
+    }
+  }
+  const col = pos - lastNL;
   $("cursor").textContent = `Ln ${line}, Col ${col}`;
 }
 

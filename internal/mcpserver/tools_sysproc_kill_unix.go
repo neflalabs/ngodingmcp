@@ -4,6 +4,7 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -31,6 +32,13 @@ func runProcessKillPID(ctx context.Context, mgr *procman.Manager, pid int, force
 		return nil, nil, fmt.Errorf("refusing to kill the MCP server itself (pid %d)", pid)
 	}
 
+	// Read startTime before inspecting cwd so a PID recycled between the two
+	// checks is caught instead of adopting the new process's startTime.
+	startTime, hasStartTime := readProcStartTime(pid)
+	if !hasStartTime {
+		return nil, nil, fmt.Errorf("cannot verify identity for pid %d; aborting", pid)
+	}
+
 	wsRoot := resolveProcesses(ctx, mgr).Root()
 	resolvedRoot := wsRoot
 	if r, err := filepath.EvalSymlinks(wsRoot); err == nil {
@@ -43,8 +51,6 @@ func runProcessKillPID(ctx context.Context, mgr *procman.Manager, pid int, force
 	if _, ok := isPathWithinWorkspace(resolvedRoot, cwd); !ok {
 		return nil, nil, fmt.Errorf("refusing to kill pid %d: process cwd is outside active workspace", pid)
 	}
-
-	startTime, hasStartTime := readProcStartTime(pid)
 
 	proc, err := os.FindProcess(pid)
 	if err != nil {
@@ -106,7 +112,9 @@ func runProcessKillPID(ctx context.Context, mgr *procman.Manager, pid int, force
 	if err := verifySameProcess(); err != nil {
 		return textResult(fmt.Sprintf("stopped pid %d with SIGTERM (pid exited or reused)", pid)), processKillPIDOut{PID: pid, Signal: sigName, Alive: false}, nil
 	}
-	_ = proc.Signal(syscall.SIGKILL)
+	if err := proc.Signal(syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) && !errors.Is(err, os.ErrProcessDone) {
+		return nil, nil, fmt.Errorf("kill pid %d: %w", pid, err)
+	}
 	sigName = "SIGKILL"
 	time.Sleep(100 * time.Millisecond)
 	alive := pidAlive(pid)

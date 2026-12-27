@@ -187,24 +187,24 @@ func (m *Manager) remove(name string) {
 // RemoveExited removes a single non-running process entry from the manager.
 func (m *Manager) RemoveExited(name string) error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	p, ok := m.procs[name]
 	if !ok || p == nil {
+		m.mu.Unlock()
 		return fmt.Errorf("%w: %s", ErrNotFound, name)
 	}
 	if p.isRunning() {
+		m.mu.Unlock()
 		return fmt.Errorf("%w: %s", ErrProcessRunning, name)
 	}
 	m.removeLocked(name)
+	m.mu.Unlock()
+	m.saveState()
 	return nil
 }
 
 // ClearExited removes all non-running process entries and returns the count removed.
 func (m *Manager) ClearExited() int {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	removed := 0
 	for name, p := range m.procs {
 		if p == nil || p.isRunning() {
@@ -214,6 +214,7 @@ func (m *Manager) ClearExited() int {
 		removed++
 	}
 	if removed == 0 {
+		m.mu.Unlock()
 		return 0
 	}
 	kept := m.order[:0]
@@ -223,6 +224,8 @@ func (m *Manager) ClearExited() int {
 		}
 	}
 	m.order = kept
+	m.mu.Unlock()
+	m.saveState()
 	return removed
 }
 

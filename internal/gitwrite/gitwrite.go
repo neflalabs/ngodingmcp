@@ -167,7 +167,8 @@ func (g *Git) Add(ctx context.Context, o AddOptions) (AddResult, error) {
 			args = append(args, ":(literal)"+p)
 		}
 		if _, err := g.git(ctx, "", args...); err != nil {
-			return AddResult{}, err
+			res.Staged = res.Staged[:i]
+			return res, err
 		}
 	}
 	return res, nil

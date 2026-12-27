@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"ngodingmcp/internal/buildinfo"
 )
@@ -107,6 +108,11 @@ type Manager struct {
 	blockedUntil time.Time
 	progress     Progress
 	applying     atomic.Bool
+
+	writableMu    sync.Mutex
+	writableExe   string
+	writableOK    bool
+	writableUntil time.Time
 }
 
 // New constructs a Manager with safe production defaults.
@@ -237,7 +243,7 @@ func (m *Manager) Status() Status {
 	writable := false
 	if exe, err := m.resolveExe(); err == nil {
 		exePath = exe
-		writable = CheckWritable(exe) == nil
+		writable = m.exeWritable(exe)
 	}
 
 	m.mu.RLock()
@@ -300,9 +306,29 @@ func (m *Manager) Status() Status {
 	return st
 }
 
+// exeWritable caches CheckWritable per executable path for a short window so
+// Status() polling (every 250ms during an update) does not create and remove
+// a probe file on every call.
+func (m *Manager) exeWritable(exe string) bool {
+	m.writableMu.Lock()
+	defer m.writableMu.Unlock()
+	now := time.Now()
+	if m.writableExe == exe && now.Before(m.writableUntil) {
+		return m.writableOK
+	}
+	ok := CheckWritable(exe) == nil
+	m.writableExe = exe
+	m.writableOK = ok
+	m.writableUntil = now.Add(5 * time.Second)
+	return ok
+}
+
 // Check discovers the latest release via the signed manifest, Atom feed, or
 // GitHub REST fallback using ETag caching.
 func (m *Manager) Check(ctx context.Context) (Status, error) {
+	if m.applying.Load() {
+		return m.Status(), errors.New("an update is already being applied")
+	}
 	m.checkMu.Lock()
 	if m.checking {
 		m.checkMu.Unlock()
@@ -342,7 +368,9 @@ func (m *Manager) Check(ctx context.Context) (Status, error) {
 	m.checkedAt = time.Now()
 	m.lastErr = ""
 	m.blockedUntil = time.Time{}
-	m.progress = Progress{}
+	if !m.applying.Load() {
+		m.progress = Progress{}
+	}
 	m.latest = rel
 	m.etag = newETag
 	m.mu.Unlock()
@@ -590,5 +618,9 @@ func trimNotes(s string, maxLen int) string {
 	if len(s) <= maxLen {
 		return s
 	}
-	return s[:maxLen] + "\n…"
+	cut := maxLen
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "\n…"
 }

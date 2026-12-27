@@ -164,16 +164,29 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		delete(s.clients, victim)
 	}
 	s.clients[clientID] = client
-	err = s.persistLocked()
+	st, snapErr := s.snapshotStateLocked()
 	s.mu.Unlock()
+	if snapErr != nil {
+		err = snapErr
+	} else {
+		err = s.persistSnapshot(st)
+	}
 	if err != nil {
 		s.logger.Error("persist oauth state", "err", err)
 		s.mu.Lock()
 		delete(s.clients, clientID)
-		if hasEvicted {
-			s.clients[evictedID] = evictedClient
+		if hasEvicted && len(s.clients) < maxRegisteredClients {
+			if _, exists := s.clients[evictedID]; !exists {
+				s.clients[evictedID] = evictedClient
+			}
 		}
+		rollbackSt, rollbackSnapErr := s.snapshotStateLocked()
 		s.mu.Unlock()
+		if rollbackSnapErr == nil {
+			if rerr := s.persistSnapshot(rollbackSt); rerr != nil {
+				s.logger.Warn("persist oauth rollback state failed", "err", rerr)
+			}
+		}
 		writeRegisterError(w, http.StatusInternalServerError,
 			"invalid_client_metadata", "could not persist client registration")
 		return
@@ -224,6 +237,9 @@ func (s *Server) validateClientMetadata(req RegisterRequest) error {
 		}
 		if u.Fragment != "" {
 			return fmt.Errorf("redirect_uri %q must not contain a fragment", raw)
+		}
+		if !validRedirectHost(u.Host) {
+			return fmt.Errorf("redirect_uri %q has an invalid host", raw)
 		}
 		switch u.Scheme {
 		case "https":
@@ -286,6 +302,20 @@ func contains(list []string, want string) bool {
 	return false
 }
 
+// validRedirectHost rejects hosts that could break out of a URL or a CSP
+// header value (semicolons, whitespace, control characters, quotes).
+func validRedirectHost(host string) bool {
+	if host == "" {
+		return false
+	}
+	for _, r := range host {
+		if r <= 0x20 || r == 0x7f || r == ';' || r == '"' || r == '\'' || r == '\\' || r == ',' {
+			return false
+		}
+	}
+	return true
+}
+
 // pickEvictionLocked returns the ID of the least valuable client to evict: a
 // client that has never been used for a token exchange, oldest registration
 // first. Returns false when every registered client has been used at least
@@ -322,25 +352,64 @@ func responseTypesOrDefault(in []string) []string {
 	return append([]string{}, in...)
 }
 
+// stateSnapshot pairs a copied persistedState with a monotonic sequence number
+// so out-of-order writes outside s.mu cannot overwrite a newer state on disk.
+type stateSnapshot struct {
+	seq uint64
+	st  *persistedState
+}
+
 // persistLocked writes the whole OAuth state (signing key, clients, refresh
 // token hashes) to oauth.json. Caller must hold s.mu.
 func (s *Server) persistLocked() error {
+	snap, err := s.snapshotStateLocked()
+	if err != nil {
+		return err
+	}
+	return s.persistSnapshot(snap)
+}
+
+// snapshotStateLocked captures the persisted state under s.mu so the caller
+// can write it to disk after releasing the lock.
+func (s *Server) snapshotStateLocked() (*stateSnapshot, error) {
 	clients := make([]registeredClient, 0, len(s.clients))
 	for _, c := range s.clients {
 		clients = append(clients, c)
 	}
 	pemBytes, err := marshalSigningKey(s.key)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	live, consumed := s.snapshotRefreshLocked(time.Now())
-	st := &persistedState{
-		Version:               stateVersion,
-		SigningKeyPEM:         pemBytes,
-		SigningKeyID:          s.kid,
-		Clients:               clients,
-		RefreshTokens:         live,
-		ConsumedRefreshTokens: consumed,
+	s.stateSeq++
+	return &stateSnapshot{
+		seq: s.stateSeq,
+		st: &persistedState{
+			Version:               stateVersion,
+			SigningKeyPEM:         pemBytes,
+			SigningKeyID:          s.kid,
+			Clients:               clients,
+			RefreshTokens:         live,
+			ConsumedRefreshTokens: consumed,
+		},
+	}, nil
+}
+
+// persistSnapshot writes a snapshot taken under s.mu. Disk I/O runs without
+// holding s.mu so a slow fsync does not stall every OAuth request, while
+// persistMu and stateSeq prevent older snapshots from overwriting newer ones.
+func (s *Server) persistSnapshot(snap *stateSnapshot) error {
+	if snap == nil || snap.st == nil {
+		return nil
 	}
-	return saveState(s.statePath, st)
+	s.persistMu.Lock()
+	defer s.persistMu.Unlock()
+	if snap.seq <= s.lastPersistedSeq {
+		return nil
+	}
+	if err := saveState(s.statePath, snap.st); err != nil {
+		return err
+	}
+	s.lastPersistedSeq = snap.seq
+	return nil
 }

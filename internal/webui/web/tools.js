@@ -256,40 +256,52 @@ export async function executeSearchReplace(dryRun) {
     await uiAlert("Pattern is required", { title: "Search & Replace" });
     return;
   }
-  if (!dryRun && state.dirty) {
-    const ok = await uiConfirm("You have unsaved changes in " + state.currentPath + ". Execute replace and reload from disk?", {
-      danger: true,
-      okLabel: "Replace",
-    });
-    if (!ok) return;
-  }
-
-  resDiv.classList.remove("hidden");
-  resDiv.textContent = "Processing…";
-
+  if (executeSearchReplace.busy) return;
+  executeSearchReplace.busy = true;
+  const btnDry = $("btnSrDryRun");
+  const btnExec = $("btnSrExecute");
+  if (btnDry) btnDry.disabled = true;
+  if (btnExec) btnExec.disabled = true;
   try {
-    const res = await api("/search-replace", {
-      method: "POST",
-      body: { pattern, replacement, glob, dryRun, maxFiles: 50 },
-    });
-
-    let msg = `<b>${dryRun ? "[DRY RUN] Would change" : "Changed"} ${Number(res.filesChanged) || 0} files (${Number(res.totalReplacements) || 0} replacements):</b><br>`;
-    for (const f of res.files || []) {
-      msg += `• ${escapeHtml(f.path)}: ${Number(f.replacements) || 0} replacements<br>`;
+    if (!dryRun && state.dirty) {
+      const ok = await uiConfirm("You have unsaved changes in " + state.currentPath + ". Execute replace and reload from disk?", {
+        danger: true,
+        okLabel: "Replace",
+      });
+      if (!ok) return;
     }
-    if (res.truncated) {
-      msg += `<i>(Truncated at 50 files limit)</i><br>`;
-    }
-    resDiv.innerHTML = msg;
 
-    if (!dryRun) {
-      await ctx.loadTree();
-      if (state.currentPath) {
-        await ctx.openFile(state.currentPath, null, { force: true, preserveScroll: true });
+    resDiv.classList.remove("hidden");
+    resDiv.textContent = "Processing…";
+
+    try {
+      const res = await api("/search-replace", {
+        method: "POST",
+        body: { pattern, replacement, glob, dryRun, maxFiles: 50 },
+      });
+
+      let msg = `<b>${dryRun ? "[DRY RUN] Would change" : "Changed"} ${Number(res.filesChanged) || 0} files (${Number(res.totalReplacements) || 0} replacements):</b><br>`;
+      for (const f of res.files || []) {
+        msg += `• ${escapeHtml(f.path)}: ${Number(f.replacements) || 0} replacements<br>`;
       }
+      if (res.truncated) {
+        msg += `<i>(Truncated at 50 files limit)</i><br>`;
+      }
+      resDiv.innerHTML = msg;
+
+      if (!dryRun) {
+        await ctx.loadTree();
+        if (state.currentPath) {
+          await ctx.openFile(state.currentPath, null, { force: true, preserveScroll: true });
+        }
+      }
+    } catch (err) {
+      resDiv.innerHTML = `<span class="err-text">Error: ${escapeHtml(err.message)}</span>`;
     }
-  } catch (err) {
-    resDiv.innerHTML = `<span class="err-text">Error: ${escapeHtml(err.message)}</span>`;
+  } finally {
+    executeSearchReplace.busy = false;
+    if (btnDry) btnDry.disabled = false;
+    if (btnExec) btnExec.disabled = false;
   }
 }
 

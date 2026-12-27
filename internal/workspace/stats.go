@@ -4,7 +4,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 )
@@ -51,8 +50,8 @@ type statsEntry struct {
 // most recent files. Both Stats paths use it so their ordering stays in sync.
 func aggregateStats(entries []statsEntry) WorkspaceStats {
 	byExt := make(map[string]ExtStats)
-	largest := make([]LargestFile, 0, len(entries))
-	recent := make([]RecentFile, 0, len(entries))
+	var largest []LargestFile
+	var recent []RecentFile
 	var totalFiles, totalLines int
 	var totalBytes int64
 	for _, e := range entries {
@@ -64,26 +63,8 @@ func aggregateStats(entries []statsEntry) WorkspaceStats {
 		es.Lines += e.lines
 		es.Bytes += e.size
 		byExt[e.ext] = es
-		largest = append(largest, LargestFile{Path: e.rel, Lines: e.lines})
-		recent = append(recent, RecentFile{Path: e.rel, ModTime: e.mod})
-	}
-	sort.Slice(largest, func(i, j int) bool {
-		if largest[i].Lines != largest[j].Lines {
-			return largest[i].Lines > largest[j].Lines
-		}
-		return largest[i].Path < largest[j].Path
-	})
-	if len(largest) > 5 {
-		largest = largest[:5]
-	}
-	sort.Slice(recent, func(i, j int) bool {
-		if !recent[i].ModTime.Equal(recent[j].ModTime) {
-			return recent[i].ModTime.After(recent[j].ModTime)
-		}
-		return recent[i].Path < recent[j].Path
-	})
-	if len(recent) > 5 {
-		recent = recent[:5]
+		largest = insertLargest(largest, LargestFile{Path: e.rel, Lines: e.lines})
+		recent = insertRecent(recent, RecentFile{Path: e.rel, ModTime: e.mod})
 	}
 	return WorkspaceStats{
 		TotalFiles:   totalFiles,
@@ -93,6 +74,50 @@ func aggregateStats(entries []statsEntry) WorkspaceStats {
 		LargestFiles: largest,
 		RecentFiles:  recent,
 	}
+}
+
+const topStatsFiles = 5
+
+// insertLargest keeps the top 5 files by line count (descending), then path.
+func insertLargest(list []LargestFile, f LargestFile) []LargestFile {
+	pos := len(list)
+	for i, cur := range list {
+		if f.Lines > cur.Lines || (f.Lines == cur.Lines && f.Path < cur.Path) {
+			pos = i
+			break
+		}
+	}
+	if pos >= topStatsFiles {
+		return list
+	}
+	list = append(list, LargestFile{})
+	copy(list[pos+1:], list[pos:])
+	list[pos] = f
+	if len(list) > topStatsFiles {
+		list = list[:topStatsFiles]
+	}
+	return list
+}
+
+// insertRecent keeps the top 5 files by modification time (newest first), then path.
+func insertRecent(list []RecentFile, f RecentFile) []RecentFile {
+	pos := len(list)
+	for i, cur := range list {
+		if f.ModTime.After(cur.ModTime) || (f.ModTime.Equal(cur.ModTime) && f.Path < cur.Path) {
+			pos = i
+			break
+		}
+	}
+	if pos >= topStatsFiles {
+		return list
+	}
+	list = append(list, RecentFile{})
+	copy(list[pos+1:], list[pos:])
+	list[pos] = f
+	if len(list) > topStatsFiles {
+		list = list[:topStatsFiles]
+	}
+	return list
 }
 
 // Stats walks the entire workspace and returns aggregate statistics.

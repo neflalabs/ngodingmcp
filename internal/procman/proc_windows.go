@@ -3,9 +3,11 @@
 package procman
 
 import (
+	"context"
 	"os/exec"
 	"strconv"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -79,7 +81,9 @@ func (t *processTree) taskkill(force bool) error {
 	if force {
 		args = append([]string{"/F"}, args...)
 	}
-	cmd := exec.Command("taskkill", args...)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "taskkill", args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	return cmd.Run()
 }

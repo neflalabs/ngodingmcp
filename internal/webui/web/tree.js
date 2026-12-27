@@ -124,13 +124,16 @@ export async function renderDir(parent, dir, token = treeLoadToken) {
       }
       row.addEventListener("click", async (ev) => {
         ev.stopPropagation();
-        if (children.hidden && !children.dataset.loaded) {
+        if (children.hidden && !children.dataset.loaded && !children.dataset.loading) {
+          children.dataset.loading = "1";
           try {
             await renderDir(children, entry.path, treeLoadToken);
             children.dataset.loaded = "1";
           } catch (err) {
             setStatus(err.message, true);
             return;
+          } finally {
+            delete children.dataset.loading;
           }
         }
         children.hidden = !children.hidden;

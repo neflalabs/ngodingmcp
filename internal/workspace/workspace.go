@@ -344,22 +344,6 @@ func lineStartOffset(content string, line int) int {
 	return -1
 }
 
-func lineStartOffsetBytes(data []byte, line int) int {
-	if line <= 1 {
-		return 0
-	}
-	cur := 1
-	for i, b := range data {
-		if b == '\n' {
-			cur++
-			if cur == line {
-				return i + 1
-			}
-		}
-	}
-	return -1
-}
-
 func looksBinary(data []byte) bool {
 	probe := data
 	if len(probe) > 8192 {
@@ -416,6 +400,19 @@ func (w *Workspace) readAllBytes(rel string) (string, []byte, error) {
 	f, err := os.Open(full)
 	if err != nil {
 		return "", nil, err
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return "", nil, err
+	}
+	if fi.IsDir() {
+		_ = f.Close()
+		return "", nil, ErrIsDir
+	}
+	if !fi.Mode().IsRegular() {
+		_ = f.Close()
+		return "", nil, errors.New("source path must be a regular file")
 	}
 	data, err := io.ReadAll(io.LimitReader(f, w.MaxRead()+1))
 	_ = f.Close()

@@ -428,11 +428,13 @@ func checkGitBlockedArgs(argv []string) error {
 	}
 	for _, tok := range argv[1:] {
 		for _, flag := range gitBlockedFlags {
-			if tok == flag || strings.HasPrefix(tok, flag+"=") {
+			if tok == flag || strings.HasPrefix(tok, flag+"=") ||
+				(flag == "-c" && strings.HasPrefix(tok, "-c") && len(tok) > 2) {
 				return fmt.Errorf("%w: git argument %q is not allowed", ErrNotAllowed, tok)
 			}
 		}
-		if (sub == "clone" || sub == "fetch" || sub == "pull") && (tok == "-u" || strings.HasPrefix(tok, "-u=")) {
+		if (sub == "clone" || sub == "fetch" || sub == "pull") &&
+			(tok == "-u" || strings.HasPrefix(tok, "-u=") || (strings.HasPrefix(tok, "-u") && len(tok) > 2)) {
 			return fmt.Errorf("%w: git argument %q is not allowed on %s", ErrNotAllowed, tok, sub)
 		}
 		lower := strings.ToLower(tok)

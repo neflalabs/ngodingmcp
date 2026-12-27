@@ -35,9 +35,12 @@ func addResources(s *mcp.Server, ws Workspace, uri string) {
 		}}}, nil
 	})
 
-	skillsDir := func() string {
-		dir, _ := skills.DefaultDir()
-		return dir
+	skillsDir := func() (string, error) {
+		dir, err := skills.DefaultDir()
+		if err != nil || dir == "" {
+			return "", skills.ErrNotFound
+		}
+		return dir, nil
 	}
 	s.AddResource(&mcp.Resource{
 		URI:         "ngodingmcp://skills",
@@ -46,7 +49,11 @@ func addResources(s *mcp.Server, ws Workspace, uri string) {
 		Description: "Discovered skills under ~/.config/ngodingmcp/skills.",
 		MIMEType:    "application/json",
 	}, func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-		list, err := skills.ListFromDir(skillsDir())
+		dir, err := skillsDir()
+		if err != nil {
+			return nil, mcp.ResourceNotFoundError(req.Params.URI)
+		}
+		list, err := skills.ListFromDir(dir)
 		if err != nil {
 			return nil, mcp.ResourceNotFoundError(req.Params.URI)
 		}
@@ -72,7 +79,11 @@ func addResources(s *mcp.Server, ws Workspace, uri string) {
 		if !ok {
 			return nil, mcp.ResourceNotFoundError(req.Params.URI)
 		}
-		sk, err := skills.ReadSkill(skillsDir(), name)
+		dir, err := skillsDir()
+		if err != nil {
+			return nil, mcp.ResourceNotFoundError(req.Params.URI)
+		}
+		sk, err := skills.ReadSkill(dir, name)
 		if err != nil {
 			return nil, mcp.ResourceNotFoundError(req.Params.URI)
 		}
@@ -94,7 +105,11 @@ func addResources(s *mcp.Server, ws Workspace, uri string) {
 		if !ok {
 			return nil, mcp.ResourceNotFoundError(req.Params.URI)
 		}
-		content, err := skills.ReadFile(skillsDir(), name, relPath)
+		dir, err := skillsDir()
+		if err != nil {
+			return nil, mcp.ResourceNotFoundError(req.Params.URI)
+		}
+		content, err := skills.ReadFile(dir, name, relPath)
 		if err != nil {
 			return nil, mcp.ResourceNotFoundError(req.Params.URI)
 		}

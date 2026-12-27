@@ -112,7 +112,14 @@ self.addEventListener("fetch", (event) => {
             }
             return res;
           })
-          .catch(() => cached);
+          .catch(
+            () =>
+              cached ||
+              new Response("Offline", {
+                status: 503,
+                headers: { "Content-Type": "text/plain; charset=utf-8" },
+              })
+          );
         return cached || networkPromise;
       })
     );

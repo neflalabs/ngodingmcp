@@ -69,7 +69,8 @@ function setUpdateStepper(phase) {
 
 function stopProgressPoll() {
   if (progressPollTimer) {
-    window.clearInterval(progressPollTimer);
+    if (progressPollTimer.stop) progressPollTimer.stop();
+    if (progressPollTimer.timer) window.clearTimeout(progressPollTimer.timer);
     progressPollTimer = null;
   }
 }
@@ -109,7 +110,10 @@ function renderProgressFromStatus(st) {
 
 function startProgressPoll() {
   stopProgressPoll();
-  progressPollTimer = window.setInterval(async () => {
+  let stopped = false;
+  progressPollTimer = { stop: () => { stopped = true; } };
+  const tick = async () => {
+    if (stopped) return;
     try {
       const st = await api("/update/status");
       if (st && st.progress && st.progress.phase) {
@@ -118,7 +122,9 @@ function startProgressPoll() {
     } catch (_) {
       // Expected while server begins restarting.
     }
-  }, 250);
+    if (!stopped) progressPollTimer.timer = window.setTimeout(tick, 250);
+  };
+  progressPollTimer.timer = window.setTimeout(tick, 250);
 }
 
 function formatBytes(bytes) {

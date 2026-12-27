@@ -66,7 +66,7 @@ func (u *UI) recordYoloAudit(event string, r *http.Request, result, errMsg strin
 	var principalID, authMethod string
 	authMethod = "webui_reauth"
 	if r != nil {
-		principalID = clientIP(r)
+		principalID = u.clientIP(r)
 		if p, ok := auth.PrincipalFrom(r.Context()); ok {
 			if p.ID != "" {
 				principalID = p.ID + "@" + principalID
@@ -108,7 +108,7 @@ func (u *UI) handleEnableYolo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	key := "yolo:" + throttleKey(clientIP(r))
+	key := "yolo:" + throttleKey(u.clientIP(r))
 	switch u.verifyTokenWithThrottle(key, in.Token) {
 	case tokenCheckThrottled:
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed attempts; try again in a minute"})
@@ -155,7 +155,7 @@ func (u *UI) handleEnableYolo(w http.ResponseWriter, r *http.Request) {
 
 	u.recordYoloAudit("yolo_enabled", r, "ok", fmt.Sprintf("duration=%dm", in.DurationMinutes))
 	if u.logger != nil {
-		u.logger.Warn("yolo mode enabled", "duration_minutes", in.DurationMinutes, "ip", clientIP(r))
+		u.logger.Warn("yolo mode enabled", "duration_minutes", in.DurationMinutes, "ip", u.clientIP(r))
 	}
 	writeJSON(w, http.StatusOK, u.yoloPayload(r))
 }
@@ -177,7 +177,7 @@ func (u *UI) handleDisableYolo(w http.ResponseWriter, r *http.Request) {
 
 	u.recordYoloAudit("yolo_disabled", r, "ok", "")
 	if u.logger != nil {
-		u.logger.Info("yolo mode disabled", "ip", clientIP(r))
+		u.logger.Info("yolo mode disabled", "ip", u.clientIP(r))
 	}
 	writeJSON(w, http.StatusOK, u.yoloPayload(r))
 }

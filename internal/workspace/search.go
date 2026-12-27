@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -286,7 +287,11 @@ func (w *Workspace) searchText(rel, pattern, glob string, maxResults, offset int
 			}
 			overflowFiles := make([]string, 0, len(idx.overflow))
 			for _, p := range idx.overflow {
-				if globFilter(matchFullPath, globRe)(p) {
+				relP := filepath.ToSlash(p)
+				if r, rerr := filepath.Rel(w.Root(), p); rerr == nil {
+					relP = filepath.ToSlash(r)
+				}
+				if globFilter(matchFullPath, globRe)(relP) {
 					overflowFiles = append(overflowFiles, p)
 				}
 			}
@@ -398,7 +403,7 @@ func (w *Workspace) attachContextLines(matches []Match, ctxLines int) {
 				cache[m.Path] = nil
 				continue
 			}
-			lines = strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+			lines = strings.Split(strings.TrimSuffix(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n"), "\n")
 			if put != nil {
 				put()
 			}
@@ -456,8 +461,6 @@ type plannedEdit struct {
 // If dryRun is true, no files are written; results show what would change.
 // maxFiles caps the number of files modified/previewed (default 50).
 func (w *Workspace) SearchReplace(rel, pattern, replacement, glob string, dryRun bool, maxFiles int) (SearchReplaceResult, error) {
-	w.writeMu.Lock()
-	defer w.writeMu.Unlock()
 	if pattern == "" {
 		return SearchReplaceResult{}, errors.New("pattern must not be empty")
 	}
@@ -489,6 +492,8 @@ func (w *Workspace) SearchReplace(rel, pattern, replacement, glob string, dryRun
 		original string
 		updated  string
 	}
+	// Scan outside writeMu so a long search does not block edits; the apply
+	// phase re-reads and verifies every file under the lock.
 	results, truncated := mapFilesUntilEx(files, maxFiles, func(p string, budget int) (fileResult, int) {
 		if w.scriptWriteBlocked(p) {
 			return fileResult{}, 0
@@ -542,6 +547,8 @@ func (w *Workspace) SearchReplace(rel, pattern, replacement, glob string, dryRun
 	if len(planned) == 0 {
 		return result, nil
 	}
+	w.writeMu.Lock()
+	defer w.writeMu.Unlock()
 	if err := w.applyPlannedEdits(planned); err != nil {
 		return SearchReplaceResult{}, err
 	}

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -99,29 +100,38 @@ func (ks *KeyStore) load() error {
 	return nil
 }
 
-// maybeReload reloads keys.json if its mtime or size changed on disk.
+// maybeReload reloads keys.json if its mtime, size, or existence changed on
+// disk, and clears in-memory keys when the file was deleted so revoked keys do
+// not stay valid.
 func (ks *KeyStore) maybeReload() {
+	ks.mu.Lock()
+	defer ks.mu.Unlock()
+	ks.maybeReloadLocked()
+}
+
+// maybeReloadLocked reloads keys.json if its mtime, size, or existence changed
+// on disk. Caller must hold ks.mu.
+func (ks *KeyStore) maybeReloadLocked() {
 	if ks.path == "" {
 		return
 	}
 	info, err := os.Stat(ks.path)
 	if err != nil {
-		return
-	}
-	ks.mu.RLock()
-	unchanged := info.ModTime().Equal(ks.modTime) && info.Size() == ks.size
-	ks.mu.RUnlock()
-	if unchanged {
-		return
-	}
-	ks.mu.Lock()
-	defer ks.mu.Unlock()
-	if info2, err := os.Stat(ks.path); err == nil {
-		if info2.ModTime().Equal(ks.modTime) && info2.Size() == ks.size {
-			return
+		if errors.Is(err, os.ErrNotExist) {
+			if ks.modTime != (time.Time{}) || ks.size != 0 || len(ks.keys) > 0 {
+				ks.keys = nil
+				ks.modTime = time.Time{}
+				ks.size = 0
+			}
 		}
+		return
 	}
-	_ = ks.load()
+	if info.ModTime().Equal(ks.modTime) && info.Size() == ks.size {
+		return
+	}
+	if err := ks.load(); err != nil {
+		slog.Default().Warn("reload api keys failed", "path", ks.path, "err", err)
+	}
 }
 
 func (ks *KeyStore) saveLocked() error {
@@ -212,9 +222,9 @@ func (ks *KeyStore) Create(name string, scopes []Scope, ttl time.Duration) (stri
 		ExpiresAt: exp,
 	}
 
-	ks.maybeReload()
 	ks.mu.Lock()
 	defer ks.mu.Unlock()
+	ks.maybeReloadLocked()
 	ks.keys = append(ks.keys, rec)
 	if err := ks.saveLocked(); err != nil {
 		ks.keys = ks.keys[:len(ks.keys)-1]
@@ -242,9 +252,9 @@ func (ks *KeyStore) Revoke(idOrPrefix string) error {
 	if idOrPrefix == "" {
 		return errors.New("key id is required")
 	}
-	ks.maybeReload()
 	ks.mu.Lock()
 	defer ks.mu.Unlock()
+	ks.maybeReloadLocked()
 	now := time.Now().UTC()
 	targetIdx := -1
 	var prefixMatches []int

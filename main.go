@@ -300,9 +300,11 @@ func runServer(opts *serverOptions) error {
 	case <-ctx.Done():
 		logger.Info("shutting down")
 	case err := <-srv.Err():
-		// The HTTP listener died; there is nothing left to serve, so exit
-		// (runServerOrDie maps this to status 1 and the service manager
-		// restarts us).
+		// The HTTP listener died; shut down background workers/processes before
+		// exiting so the service manager can restart cleanly.
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdownCtx)
 		return fmt.Errorf("HTTP listener failed: %w", err)
 	}
 

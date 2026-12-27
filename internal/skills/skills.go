@@ -88,6 +88,9 @@ func ListFromDir(root string) ([]Skill, error) {
 			continue
 		}
 		skillPath := filepath.Join(skillDir, "SKILL.md")
+		if ensureContained(skillDir, skillPath) != nil {
+			continue
+		}
 		data, err := readSkillFileLimited(skillPath)
 		if err != nil {
 			continue
@@ -118,6 +121,12 @@ func ReadSkill(root, name string) (Skill, error) {
 		return Skill{}, err
 	}
 	skillPath := filepath.Join(skillDir, "SKILL.md")
+	if err := ensureContained(skillDir, skillPath); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return Skill{}, ErrNotFound
+		}
+		return Skill{}, err
+	}
 	data, err := readSkillFileLimited(skillPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -175,6 +184,11 @@ func WriteFile(root, name, relPath, content string) (string, error) {
 		cleanedRel = filepath.Clean(filepath.FromSlash(relPath))
 		if cleanedRel == "." || cleanedRel == "" || filepath.IsAbs(cleanedRel) || strings.HasPrefix(cleanedRel, ".."+string(filepath.Separator)) || cleanedRel == ".." {
 			return "", ErrInvalidSkill
+		}
+		for _, seg := range strings.Split(filepath.ToSlash(cleanedRel), "/") {
+			if !isSafeSegment(seg) {
+				return "", ErrInvalidSkill
+			}
 		}
 	}
 	if err := os.MkdirAll(root, 0o755); err != nil {

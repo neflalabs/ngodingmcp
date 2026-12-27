@@ -125,8 +125,27 @@ func TestUpdateBackupsListDeleteAndPrune(t *testing.T) {
 		t.Fatalf("unexpected list response: %+v", listResp)
 	}
 
+	// Reject malformed JSON and wrong Content-Type before pruning anything.
+	bad := httptest.NewRequest(http.MethodPost, "/update/backups/prune", strings.NewReader(`{"keepLast":"bad"}`))
+	bad.Header.Set("Content-Type", "application/json")
+	bad = bad.WithContext(auth.WithPrincipal(bad.Context(), admin))
+	bw := httptest.NewRecorder()
+	api.ServeHTTP(bw, bad)
+	if bw.Code != http.StatusBadRequest {
+		t.Fatalf("POST malformed /update/backups/prune = %d, want 400: %s", bw.Code, bw.Body.String())
+	}
+	wrongCT := httptest.NewRequest(http.MethodPost, "/update/backups/prune", strings.NewReader(`{}`))
+	wrongCT.Header.Set("Content-Type", "text/plain")
+	wrongCT = wrongCT.WithContext(auth.WithPrincipal(wrongCT.Context(), admin))
+	wcw := httptest.NewRecorder()
+	api.ServeHTTP(wcw, wrongCT)
+	if wcw.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("POST wrong Content-Type /update/backups/prune = %d, want 415: %s", wcw.Code, wcw.Body.String())
+	}
+
 	// Prune default (3)
 	pr := httptest.NewRequest(http.MethodPost, "/update/backups/prune", strings.NewReader(`{}`))
+	pr.Header.Set("Content-Type", "application/json")
 	pr = pr.WithContext(auth.WithPrincipal(pr.Context(), admin))
 	pw := httptest.NewRecorder()
 	api.ServeHTTP(pw, pr)

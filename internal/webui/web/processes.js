@@ -19,6 +19,7 @@ let hasRunningProcs = false;
 function scheduleProcessPoll() {
   if (!procPollEnabled) return;
   clearTimeout(procPollTimer);
+  if (document.hidden) return;
   procPollTimer = setTimeout(() => {
     if (!document.hidden) {
       loadProcesses();
@@ -28,8 +29,16 @@ function scheduleProcessPoll() {
   }, hasRunningProcs ? PROC_POLL_ACTIVE_MS : PROC_POLL_IDLE_MS);
 }
 
+let procVisibilityBound = false;
+
 export function startProcessPolling() {
   procPollEnabled = true;
+  if (!procVisibilityBound) {
+    procVisibilityBound = true;
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) scheduleProcessPoll();
+    });
+  }
   scheduleProcessPoll();
 }
 

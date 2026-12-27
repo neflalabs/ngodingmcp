@@ -164,6 +164,12 @@ func skillError(action, name string, err error) error {
 		return fmt.Errorf("skill %q or file not found; call skill with action=list", name)
 	case errors.Is(err, skills.ErrInvalidSkill):
 		return fmt.Errorf("invalid skill name or path")
+	case errors.Is(err, skills.ErrInvalidURL):
+		return fmt.Errorf("invalid GitHub URL")
+	case errors.Is(err, skills.ErrNoSkillFound):
+		return fmt.Errorf("no SKILL.md found in repository")
+	case errors.Is(err, skills.ErrArchiveTooBig):
+		return fmt.Errorf("archive exceeds size limit")
 	default:
 		return fmt.Errorf("cannot %s skill %q", action, name)
 	}

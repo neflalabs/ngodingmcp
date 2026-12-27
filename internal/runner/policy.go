@@ -434,6 +434,13 @@ func checkTierFlags(t Tier, argv []string) error {
 				}
 			}
 		}
+		if cmd == "pnpm" && len(argv) > 2 && argv[1] == "audit" {
+			for _, tok := range argv[2:] {
+				if tok == "--fix" || tok == "fix" {
+					return fmt.Errorf("%w: blocked: %q mutates dependencies and requires tier %q (active: %q)", ErrNotAllowed, FormatArgv(argv), TierBuild, t)
+				}
+			}
+		}
 	}
 	if (t == TierRead || t == TierBuild) && cmd == "git" && len(argv) > 1 && argv[1] == "branch" {
 		for _, tok := range argv[2:] {

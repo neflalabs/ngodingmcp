@@ -94,7 +94,10 @@ func publicProcessInfo(ctx context.Context, ws Workspace, info procman.Info) pro
 }
 
 // addProcessTools registers the consolidated process and sysproc tools backed by mgr.
-func addProcessTools(s *mcp.Server, ws Workspace, mgr *procman.Manager) {
+func addProcessTools(s *mcp.Server, ws Workspace, mgr *procman.Manager, namespace string) {
+	if namespace == "" {
+		namespace = defaultMetaNamespace
+	}
 	allowControl := processControlAllowed(mgr)
 	desc := "Manage background processes (no shell). action: start, list, logs, wait"
 	if allowControl {
@@ -208,7 +211,7 @@ func addProcessTools(s *mcp.Server, ws Workspace, mgr *procman.Manager) {
 			if !done {
 				// Token-efficient status line: never re-dump logs while running.
 				res := textResult(fmt.Sprintf("still running: %s (pid: %d, elapsed: %s)", info.Name, info.PID, formatDuration(info.DurationMS)))
-				res.Meta = mcp.Meta{defaultMetaNamespace + "/running": true}
+				res.Meta = mcp.Meta{namespace + "/running": true}
 				return res, processInfoOut{Info: info}, nil
 			}
 			_, logs, err := activeMgr.Logs(in.Name, 200, 0)
@@ -237,8 +240,8 @@ func addProcessTools(s *mcp.Server, ws Workspace, mgr *procman.Manager) {
 			}
 			res := textResult(b.String())
 			res.Meta = mcp.Meta{
-				defaultMetaNamespace + "/running":  false,
-				defaultMetaNamespace + "/exitCode": info.ExitCode,
+				namespace + "/running":  false,
+				namespace + "/exitCode": info.ExitCode,
 			}
 			return res, processInfoOut{Info: info}, nil
 		case "stop":

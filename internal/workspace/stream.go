@@ -81,10 +81,16 @@ func (w *Workspace) WriteStream(rel string, r io.Reader, opts StreamOptions) (St
 	}
 	full := filepath.Join(w.Root(), filepath.FromSlash(relp))
 	dir := filepath.Dir(full)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	tmpDir := dir
+	if opts.Overwrite {
+		if tgt, terr := w.writeTarget(full); terr == nil {
+			tmpDir = filepath.Dir(tgt)
+		}
+	}
+	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
 		return StreamResult{}, err
 	}
-	tmp, err := os.CreateTemp(dir, ".ngodingmcp-*")
+	tmp, err := os.CreateTemp(tmpDir, ".ngodingmcp-*")
 	if err != nil {
 		return StreamResult{}, err
 	}
@@ -151,9 +157,8 @@ func (w *Workspace) WriteStream(rel string, r io.Reader, opts StreamOptions) (St
 			}
 			return StreamResult{}, err
 		}
-		if err := os.Remove(tmpName); err != nil {
-			return StreamResult{}, err
-		}
+		// File is already linked in place; defer handles temp cleanup.
+		_ = os.Remove(tmpName)
 	} else {
 		if _, err := w.CheckWritable(relp, true); err != nil {
 			return StreamResult{}, err

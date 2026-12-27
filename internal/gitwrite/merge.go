@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"ngodingmcp/internal/workspace"
 )
@@ -123,8 +124,10 @@ func (g *Git) Merge(ctx context.Context, o MergeOptions) (MergeResult, error) {
 	}
 	args = append(args, ref)
 	if _, err := g.git(ctx, "", args...); err != nil {
-		files := g.conflictFiles(ctx)
-		aborted := g.abortMerge(ctx)
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		files := g.conflictFiles(cleanupCtx)
+		aborted := g.abortMerge(cleanupCtx)
 		if len(files) > 0 {
 			return res, &MergeConflictError{Branch: cur, Ref: ref, Files: files, Aborted: aborted}
 		}

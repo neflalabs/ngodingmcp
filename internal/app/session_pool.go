@@ -56,14 +56,22 @@ type persistedSession struct {
 	LastSeen time.Time `json:"lastSeen"`
 }
 
+type sessionSnapshot struct {
+	seq      uint64
+	path     string
+	sessions map[string]persistedSession
+}
+
 // sessionRegistry maps Mcp-Session-Id values to each client's active workspace.
 type sessionRegistry struct {
-	mu       sync.RWMutex
-	saveMu   sync.Mutex // serializes atomic file writes without holding mu
-	sessions map[string]*sessionState
-	subs     map[chan struct{}]struct{}
-	now      func() time.Time
-	filePath string
+	mu           sync.RWMutex
+	saveSeq      uint64     // guarded by mu
+	saveMu       sync.Mutex // serializes atomic file writes without holding mu
+	lastSavedSeq uint64     // guarded by saveMu
+	sessions     map[string]*sessionState
+	subs         map[chan struct{}]struct{}
+	now          func() time.Time
+	filePath     string
 }
 
 func newSessionRegistry() *sessionRegistry {
@@ -115,9 +123,9 @@ func (r *sessionRegistry) load() error {
 
 // snapshotLocked copies the current session map for off-lock persistence.
 // Caller must hold r.mu.
-func (r *sessionRegistry) snapshotLocked() (string, map[string]persistedSession) {
+func (r *sessionRegistry) snapshotLocked() sessionSnapshot {
 	if r.filePath == "" {
-		return "", nil
+		return sessionSnapshot{}
 	}
 	out := make(map[string]persistedSession, len(r.sessions))
 	for id, st := range r.sessions {
@@ -129,24 +137,29 @@ func (r *sessionRegistry) snapshotLocked() (string, map[string]persistedSession)
 			LastSeen: time.Unix(0, st.lastSeen.Load()),
 		}
 	}
-	return r.filePath, out
+	r.saveSeq++
+	return sessionSnapshot{seq: r.saveSeq, path: r.filePath, sessions: out}
 }
 
-// writeSnapshot atomically writes out to path without holding r.mu.
-func (r *sessionRegistry) writeSnapshot(path string, out map[string]persistedSession) error {
-	if path == "" || out == nil {
+// writeSnapshot atomically writes snap to disk without holding r.mu, skipping
+// snapshots older than lastSavedSeq.
+func (r *sessionRegistry) writeSnapshot(snap sessionSnapshot) error {
+	if snap.path == "" || snap.sessions == nil {
 		return nil
 	}
 	r.saveMu.Lock()
 	defer r.saveMu.Unlock()
-	data, err := json.MarshalIndent(out, "", "  ")
+	if snap.seq <= r.lastSavedSeq {
+		return nil
+	}
+	data, err := json.MarshalIndent(snap.sessions, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(snap.path), 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".sessions-*.tmp")
+	tmp, err := os.CreateTemp(filepath.Dir(snap.path), ".sessions-*.tmp")
 	if err != nil {
 		return err
 	}
@@ -169,10 +182,11 @@ func (r *sessionRegistry) writeSnapshot(path string, out map[string]persistedSes
 		_ = os.Remove(tmpPath)
 		return err
 	}
-	if err := os.Rename(tmpPath, path); err != nil {
+	if err := os.Rename(tmpPath, snap.path); err != nil {
 		_ = os.Remove(tmpPath)
 		return err
 	}
+	r.lastSavedSeq = snap.seq
 	return nil
 }
 
@@ -230,10 +244,7 @@ func (r *sessionRegistry) set(id, root, name, label string, explicit bool) {
 	if id == "" {
 		return
 	}
-	var (
-		savePath string
-		snap     map[string]persistedSession
-	)
+	var snap sessionSnapshot
 	r.mu.Lock()
 	prev, exists := r.sessions[id]
 	changed := !exists || prev.root != root || prev.name != name || prev.label != label || prev.explicit != explicit
@@ -246,12 +257,12 @@ func (r *sessionRegistry) set(id, root, name, label string, explicit bool) {
 	st.lastSeen.Store(r.now().UnixNano())
 	r.sessions[id] = st
 	if changed {
-		savePath, snap = r.snapshotLocked()
+		snap = r.snapshotLocked()
 		r.notifyLocked()
 	}
 	r.mu.Unlock()
 	if changed {
-		_ = r.writeSnapshot(savePath, snap)
+		_ = r.writeSnapshot(snap)
 	}
 }
 
@@ -262,10 +273,7 @@ func (r *sessionRegistry) rebindUnbound(root, name string) {
 	if root == "" {
 		return
 	}
-	var (
-		savePath string
-		snap     map[string]persistedSession
-	)
+	var snap sessionSnapshot
 	r.mu.Lock()
 	changed := false
 	for _, st := range r.sessions {
@@ -279,12 +287,12 @@ func (r *sessionRegistry) rebindUnbound(root, name string) {
 		}
 	}
 	if changed {
-		savePath, snap = r.snapshotLocked()
+		snap = r.snapshotLocked()
 		r.notifyLocked()
 	}
 	r.mu.Unlock()
 	if changed {
-		_ = r.writeSnapshot(savePath, snap)
+		_ = r.writeSnapshot(snap)
 	}
 }
 
@@ -309,10 +317,10 @@ func (r *sessionRegistry) delete(id string) {
 		return
 	}
 	delete(r.sessions, id)
-	savePath, snap := r.snapshotLocked()
+	snap := r.snapshotLocked()
 	r.notifyLocked()
 	r.mu.Unlock()
-	_ = r.writeSnapshot(savePath, snap)
+	_ = r.writeSnapshot(snap)
 }
 
 func (r *sessionRegistry) hasRoot(root string) bool {
@@ -370,10 +378,7 @@ func (r *sessionRegistry) list() []ActiveSession {
 func (r *sessionRegistry) sweepIdle(ttl time.Duration) int {
 	cutoff := r.now().Add(-ttl)
 	removed := 0
-	var (
-		savePath string
-		snap     map[string]persistedSession
-	)
+	var snap sessionSnapshot
 	r.mu.Lock()
 	for id, st := range r.sessions {
 		if time.Unix(0, st.lastSeen.Load()).Before(cutoff) {
@@ -382,12 +387,12 @@ func (r *sessionRegistry) sweepIdle(ttl time.Duration) int {
 		}
 	}
 	if removed > 0 {
-		savePath, snap = r.snapshotLocked()
+		snap = r.snapshotLocked()
 		r.notifyLocked()
 	}
 	r.mu.Unlock()
 	if removed > 0 {
-		_ = r.writeSnapshot(savePath, snap)
+		_ = r.writeSnapshot(snap)
 	}
 	return removed
 }

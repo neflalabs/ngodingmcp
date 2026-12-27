@@ -52,6 +52,7 @@ import {
 } from "./tree.js";
 import {
   updateLineNumbers,
+  updateLineNumbersDebounced,
   updateTokenEstimate,
   updateTokenEstimateNow,
   jumpToLine,
@@ -100,6 +101,7 @@ Object.assign(ctx, {
   jumpToLine,
   updateCursor,
   updateLineNumbers,
+  updateLineNumbersDebounced,
   updateTokenEstimate,
   updateTokenEstimateNow,
   markDirty,
@@ -242,6 +244,8 @@ function handleWorkspaceEvent(ev) {
   scheduleTreeRefresh();
 }
 
+let activeFileCheckSeq = 0;
+
 async function checkActiveFileAfterEvent(kind, path) {
   if (!state.currentPath || state.currentPath !== path) return;
   const tab = getTab(path);
@@ -249,8 +253,10 @@ async function checkActiveFileAfterEvent(kind, path) {
     showExternalConflict(`"${path}" was ${kind} on disk while you have unsaved edits.`);
     return;
   }
+  const seq = ++activeFileCheckSeq;
   try {
     const data = await api("/file?path=" + encodeURIComponent(path));
+    if (seq !== activeFileCheckSeq) return;
     if (state.currentPath !== path || state.dirty) return;
     if (data.content === editor.value) return;
     const prevScroll = editor.scrollTop;
@@ -596,7 +602,11 @@ function setSettingsTokenVisible(visible) {
   setTokenInputVisible("settingsToken", "btnToggleSettingsToken", visible);
 }
 
+let settingsOpening = false;
+
 async function openSettingsModal() {
+  if (settingsOpening || $("settingsModal").open) return;
+  settingsOpening = true;
   try {
     const s = await api("/settings");
     $("settingsAddr").value = s.addr || "";
@@ -669,6 +679,8 @@ async function openSettingsModal() {
     $("settingsModal").showModal();
   } catch (err) {
     setStatus("settings: " + err.message, true);
+  } finally {
+    settingsOpening = false;
   }
 }
 
@@ -982,9 +994,8 @@ function registerServiceWorker() {
       await loadProcesses();
       startProcessPolling();
       document.addEventListener("visibilitychange", () => {
-        if (!document.hidden) {
-          loadProcesses();
-          if (procLogs.name) pollProcLogs();
+        if (!document.hidden && procLogs.name) {
+          pollProcLogs();
         }
       });
     }

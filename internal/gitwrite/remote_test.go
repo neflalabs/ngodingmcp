@@ -59,8 +59,9 @@ func newRemoteSetup(t *testing.T) (*Git, string, string) {
 // cloneOther clones bare into a second working copy ("another developer").
 func cloneOther(t *testing.T, bare string) string {
 	t.Helper()
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file")
 	dir := t.TempDir()
-	gitOut(t, dir, "clone", "-q", bare, "other")
+	gitOut(t, dir, "-c", "protocol.file.allow=always", "clone", "-q", bare, "other")
 	return filepath.Join(dir, "other")
 }
 

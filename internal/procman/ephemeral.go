@@ -74,20 +74,22 @@ func autoProcessName(argv []string) string {
 // process, persisted, and returned with a short initial tail snippet.
 func (m *Manager) RunOrPromote(ctx context.Context, opts StartOptions, softTimeout time.Duration) (EphemeralResult, error) {
 	m.switchMu.RLock()
-	defer m.switchMu.RUnlock()
-
 	if err := m.runner().Check(opts.Argv); err != nil {
+		m.switchMu.RUnlock()
 		return EphemeralResult{}, err
 	}
 	if runner.IsRestart(opts.Argv) {
+		m.switchMu.RUnlock()
 		return EphemeralResult{}, fmt.Errorf("%s restarts this server; call it with run_command, not start_process", runner.RestartCommand)
 	}
 	dir, err := m.resolveDir(opts.Dir)
 	if err != nil {
+		m.switchMu.RUnlock()
 		return EphemeralResult{}, err
 	}
 	env, err := normalizeEnv(opts.Env)
 	if err != nil {
+		m.switchMu.RUnlock()
 		return EphemeralResult{}, err
 	}
 	if softTimeout <= 0 {
@@ -97,14 +99,17 @@ func (m *Manager) RunOrPromote(ctx context.Context, opts StartOptions, softTimeo
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
+		m.switchMu.RUnlock()
 		return EphemeralResult{}, ErrClosed
 	}
 	if m.runningLocked() >= m.maxProcesses {
 		m.mu.Unlock()
+		m.switchMu.RUnlock()
 		return EphemeralResult{}, ErrTooMany
 	}
 	if len(m.procs) >= maxEntries && !m.evictLocked() {
 		m.mu.Unlock()
+		m.switchMu.RUnlock()
 		return EphemeralResult{}, ErrTooMany
 	}
 
@@ -120,6 +125,7 @@ func (m *Manager) RunOrPromote(ctx context.Context, opts StartOptions, softTimeo
 	}
 	if _, exists := m.procs[name]; exists {
 		m.mu.Unlock()
+		m.switchMu.RUnlock()
 		return EphemeralResult{}, fmt.Errorf("%w: %s", ErrExists, name)
 	}
 
@@ -144,6 +150,7 @@ func (m *Manager) RunOrPromote(ctx context.Context, opts StartOptions, softTimeo
 	cmd.WaitDelay = pipeWaitDelay
 	if err := cmd.Start(); err != nil {
 		m.mu.Unlock()
+		m.switchMu.RUnlock()
 		return EphemeralResult{}, fmt.Errorf("start %s: %w", runner.FormatArgv(opts.Argv), err)
 	}
 
@@ -152,6 +159,7 @@ func (m *Manager) RunOrPromote(ctx context.Context, opts StartOptions, softTimeo
 		_ = cmd.Process.Kill()
 		go func() { _ = cmd.Wait() }()
 		m.mu.Unlock()
+		m.switchMu.RUnlock()
 		return EphemeralResult{}, fmt.Errorf("attach %s: %w", runner.FormatArgv(opts.Argv), err)
 	}
 	p.cmd = cmd
@@ -163,6 +171,9 @@ func (m *Manager) RunOrPromote(ctx context.Context, opts StartOptions, softTimeo
 
 	go p.wait()
 	m.mu.Unlock()
+	// Release the switch lock before waiting for the soft timeout so a
+	// workspace switch is not blocked while a long command runs.
+	m.switchMu.RUnlock()
 
 	timer := time.NewTimer(softTimeout)
 	defer timer.Stop()

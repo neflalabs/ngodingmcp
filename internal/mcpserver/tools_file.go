@@ -181,7 +181,7 @@ func addListFiles(s *mcp.Server, ws Workspace) {
 		opts := workspace.ListOptions{
 			Recursive:  in.Recursive,
 			Depth:      clampInt(in.Depth, 0, 10),
-			MaxEntries: clampInt(in.MaxEntries, 0, 1000),
+			MaxEntries: clampInt(in.MaxEntries, 0, workspace.MaxListEntries),
 		}
 		entries, truncated, err := resolveWorkspace(ctx, ws).ListFilesWithOptions(in.Path, opts)
 		if err != nil {

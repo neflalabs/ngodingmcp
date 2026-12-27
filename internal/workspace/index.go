@@ -29,6 +29,9 @@ type workspaceIndex struct {
 	// neg remembers files rejected by readForBulk (binary, unreadable) by
 	// size and mtime so they are not re-read on every rescan.
 	neg map[string]cachedFile
+	// gen is bumped by clearIndex so a rebuild that started before a
+	// workspace switch cannot publish a stale snapshot afterwards.
+	gen uint64
 }
 
 type indexSnapshot struct {
@@ -41,6 +44,7 @@ func (w *Workspace) clearIndex() {
 	w.idx.cache = nil
 	w.idx.snap = nil
 	w.idx.neg = nil
+	w.idx.gen++
 	w.idx.mu.Unlock()
 }
 
@@ -49,11 +53,17 @@ func (w *Workspace) clearIndex() {
 // contents (matched by path, size and mtime) so search/stats do not re-read
 // the whole workspace on every call. Snapshots are immutable: a rebuild
 // publishes a new struct and fresh slices instead of mutating old ones.
+//
+// The walk and file reads run outside w.idx.mu so concurrent searches and
+// stats do not serialize on disk I/O; only the cache swap is locked.
 func (w *Workspace) getIndex() (*indexSnapshot, error) {
 	w.idx.mu.Lock()
-	defer w.idx.mu.Unlock()
-
 	old := w.idx.cache
+	oldNeg := w.idx.neg
+	oldSnap := w.idx.snap
+	gen := w.idx.gen
+	w.idx.mu.Unlock()
+
 	root := w.Root()
 	type rawFile struct {
 		path      string
@@ -111,6 +121,7 @@ func (w *Workspace) getIndex() (*indexSnapshot, error) {
 	slots := make([]cachedFile, len(rawFiles))
 	haveSlot := make([]bool, len(rawFiles))
 	next := make(map[string]cachedFile, len(rawFiles))
+	nextNeg := make(map[string]cachedFile)
 	var cachedBytes int64
 	var toLoad []string
 	var toLoadSlots []int
@@ -135,7 +146,8 @@ func (w *Workspace) getIndex() (*indexSnapshot, error) {
 			}
 			continue
 		}
-		if n, ok := w.idx.neg[rf.path]; ok && n.size == fi.Size() && n.modTime.Equal(fi.ModTime()) {
+		if n, ok := oldNeg[rf.path]; ok && n.size == fi.Size() && n.modTime.Equal(fi.ModTime()) {
+			nextNeg[rf.path] = n
 			continue
 		}
 		toLoad = append(toLoad, rf.path)
@@ -166,14 +178,6 @@ func (w *Workspace) getIndex() (*indexSnapshot, error) {
 			}
 		})
 		for j, r := range mapped {
-			if !r.ok {
-				if fi, err := os.Stat(toLoad[j]); err == nil {
-					if w.idx.neg == nil {
-						w.idx.neg = map[string]cachedFile{}
-					}
-					w.idx.neg[toLoad[j]] = cachedFile{size: fi.Size(), modTime: fi.ModTime()}
-				}
-			}
 			if r.ok {
 				cf := r.cf
 				slots[toLoadSlots[j]] = cf
@@ -200,10 +204,21 @@ func (w *Workspace) getIndex() (*indexSnapshot, error) {
 		}
 	}
 
-	if len(toLoad) == 0 && len(overflow) == 0 && w.idx.snap != nil && len(files) == len(old) && len(w.idx.snap.files) == len(old) {
-		return w.idx.snap, nil
+	w.idx.mu.Lock()
+	defer w.idx.mu.Unlock()
+	if w.idx.gen != gen {
+		// A workspace switch cleared the index while this rebuild was in
+		// flight; do not publish a snapshot for the old root.
+		if w.idx.snap != nil {
+			return w.idx.snap, nil
+		}
+		return &indexSnapshot{}, nil
+	}
+	if len(toLoad) == 0 && len(overflow) == 0 && oldSnap != nil && len(files) == len(old) && len(oldSnap.files) == len(old) {
+		return oldSnap, nil
 	}
 	w.idx.cache = next
+	w.idx.neg = nextNeg
 	snap := &indexSnapshot{files: files, overflow: overflow}
 	w.idx.snap = snap
 	return snap, nil

@@ -139,8 +139,9 @@ func (u *UI) handleUpdateBackupsPrune(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		KeepLast *int `json:"keepLast"`
 	}
-	if r.Body != nil {
-		_ = decodeJSON(r, &req)
+	if err := decodeOptionalJSON(r, &req); err != nil {
+		writeErr(w, err)
+		return
 	}
 	keepLast := updater.DefaultBackupKeepLast
 	if req.KeepLast != nil {

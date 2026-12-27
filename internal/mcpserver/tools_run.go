@@ -60,12 +60,16 @@ func addRunCommand(s *mcp.Server, ws Workspace, run *runner.Runner, mgr *procman
 			// A shorter caller deadline stays an error (ErrCallerDeadline).
 			// At or above the runner timeout, let the runner enforce its own
 			// limit so a capped request still reports a timedOut result.
-			requested := time.Duration(in.TimeoutSeconds) * time.Second
-			if requested > 0 && requested < timeout {
-				shortCallerTimeout = true
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, requested)
-				defer cancel()
+			// Compare in seconds before converting to time.Duration to avoid
+			// int64 overflow for huge values.
+			if int64(in.TimeoutSeconds) < int64(timeout/time.Second) {
+				requested := time.Duration(in.TimeoutSeconds) * time.Second
+				if requested > 0 && requested < timeout {
+					shortCallerTimeout = true
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithTimeout(ctx, requested)
+					defer cancel()
+				}
 			}
 		}
 

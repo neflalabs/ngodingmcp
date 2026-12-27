@@ -236,8 +236,10 @@ func parseRange(s string) (start, count int, err error) {
 // matching (no fuzz). It returns the updated content or an error naming the
 // failing hunk.
 func ApplyFilePatch(content string, pf PatchFile) (string, error) {
-	hasCRLF := strings.Contains(content, "\r\n")
-	if hasCRLF {
+	crlfCount := strings.Count(content, "\r\n")
+	lfOnlyCount := strings.Count(content, "\n") - crlfCount
+	hasCRLF := crlfCount > 0 && crlfCount >= lfOnlyCount
+	if crlfCount > 0 {
 		content = strings.ReplaceAll(content, "\r\n", "\n")
 	}
 	hasTrailingNL := strings.HasSuffix(content, "\n")

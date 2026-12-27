@@ -127,13 +127,3 @@ func restoreRefreshTokens(st *persistedState, now time.Time) (live map[string]*r
 	}
 	return live, consumed, skipped
 }
-
-// saveTokensLocked writes the state file after a refresh-token change
-// (issue, rotate, revoke). It is best effort: the change already happened in
-// memory, so a failed write is logged and the token keeps working until the
-// next restart. Caller must hold s.mu.
-func (s *Server) saveTokensLocked(event string) {
-	if err := s.persistLocked(); err != nil {
-		s.logger.Warn("persist oauth state", "event", event, "err", err)
-	}
-}

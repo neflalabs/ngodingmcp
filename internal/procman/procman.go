@@ -205,36 +205,43 @@ func (m *Manager) Start(name string, argv []string) (Info, error) {
 // until they pass, the process exits, or the timeout fires.
 func (m *Manager) StartWithOptions(opts StartOptions) (Info, error) {
 	m.switchMu.RLock()
-	defer m.switchMu.RUnlock()
 	if err := m.runner().Check(opts.Argv); err != nil {
+		m.switchMu.RUnlock()
 		return Info{}, err
 	}
 	if runner.IsRestart(opts.Argv) {
+		m.switchMu.RUnlock()
 		return Info{}, fmt.Errorf("%s restarts this server; call it with run_command, not start_process", runner.RestartCommand)
 	}
 	name := strings.TrimSpace(opts.Name)
 	if name != "" && !nameRE.MatchString(name) {
+		m.switchMu.RUnlock()
 		return Info{}, fmt.Errorf("invalid process name %q (use letters, digits, _ or -)", opts.Name)
 	}
 	dir, err := m.resolveDir(opts.Dir)
 	if err != nil {
+		m.switchMu.RUnlock()
 		return Info{}, err
 	}
 	env, err := normalizeEnv(opts.Env)
 	if err != nil {
+		m.switchMu.RUnlock()
 		return Info{}, err
 	}
 	readyRE, err := compileReady(opts.ReadyLog)
 	if err != nil {
+		m.switchMu.RUnlock()
 		return Info{}, err
 	}
 	if opts.ReadyPort < 0 || opts.ReadyPort > 65535 {
+		m.switchMu.RUnlock()
 		return Info{}, fmt.Errorf("%w: %d", ErrInvalidPort, opts.ReadyPort)
 	}
 	// A listener that already owns the port means the new child can never
 	// bind it, and waitReady would wrongly credit that foreign listener.
 	// Refuse before launching anything.
 	if opts.ReadyPort > 0 && portOpen(opts.ReadyPort) {
+		m.switchMu.RUnlock()
 		return Info{}, fmt.Errorf("%w: %d", ErrPortBusy, opts.ReadyPort)
 	}
 	timeout := opts.ReadyTimeout
@@ -248,6 +255,7 @@ func (m *Manager) StartWithOptions(opts StartOptions) (Info, error) {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
+		m.switchMu.RUnlock()
 		return Info{}, ErrClosed
 	}
 	if name == "" {
@@ -255,14 +263,17 @@ func (m *Manager) StartWithOptions(opts StartOptions) (Info, error) {
 	}
 	if _, exists := m.procs[name]; exists {
 		m.mu.Unlock()
+		m.switchMu.RUnlock()
 		return Info{}, fmt.Errorf("%w: %s", ErrExists, name)
 	}
 	if m.runningLocked() >= m.maxProcesses {
 		m.mu.Unlock()
+		m.switchMu.RUnlock()
 		return Info{}, ErrTooMany
 	}
 	if len(m.procs) >= maxEntries && !m.evictLocked() {
 		m.mu.Unlock()
+		m.switchMu.RUnlock()
 		return Info{}, ErrTooMany
 	}
 
@@ -290,6 +301,7 @@ func (m *Manager) StartWithOptions(opts StartOptions) (Info, error) {
 	cmd.WaitDelay = pipeWaitDelay
 	if err := cmd.Start(); err != nil {
 		m.mu.Unlock()
+		m.switchMu.RUnlock()
 		return Info{}, fmt.Errorf("start %s: %w", runner.FormatArgv(opts.Argv), err)
 	}
 
@@ -301,6 +313,7 @@ func (m *Manager) StartWithOptions(opts StartOptions) (Info, error) {
 		// pipes via p.logs.
 		go func() { _ = cmd.Wait() }()
 		m.mu.Unlock()
+		m.switchMu.RUnlock()
 		return Info{}, fmt.Errorf("attach %s: %w", runner.FormatArgv(opts.Argv), err)
 	}
 	p.cmd = cmd
@@ -312,6 +325,10 @@ func (m *Manager) StartWithOptions(opts StartOptions) (Info, error) {
 
 	go p.wait()
 	m.mu.Unlock()
+	// The process is launched and registered; release the switch lock before
+	// waiting for readiness so a workspace switch is not blocked for up to
+	// MaxReadyTimeout.
+	m.switchMu.RUnlock()
 	m.saveState()
 
 	if readyRE != nil || opts.ReadyPort > 0 {

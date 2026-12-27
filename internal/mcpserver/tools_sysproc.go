@@ -184,7 +184,7 @@ func scanListeningPorts(ctx context.Context, filter []int) []ListeningPort {
 			if pid, ok := inodes[inode]; ok {
 				lp.PID = pid
 				lp.Process = readProcComm(pid)
-				lp.Cmdline = sanitizeProcCmdline(readProcCmdline(pid))
+				lp.Cmdline = readProcCmdline(pid)
 			}
 			out = append(out, lp)
 		}
@@ -309,11 +309,10 @@ func findOSProcesses(ctx context.Context, query string, cwdOnly bool, wsRoot str
 			continue
 		}
 		name := readProcComm(pid)
-		rawCmdline := readProcCmdline(pid)
-		if name == "" && rawCmdline == "" {
+		cmdline := readProcCmdline(pid)
+		if name == "" && cmdline == "" {
 			continue
 		}
-		cmdline := sanitizeProcCmdline(rawCmdline)
 		var cwd string
 		if cwdOnly && resolvedRoot != "" {
 			link, err := os.Readlink(filepath.Join("/proc", e.Name(), "cwd"))
@@ -359,22 +358,20 @@ func readProcCmdline(pid int) string {
 			strs = append(strs, string(p))
 		}
 	}
-	return strings.Join(strs, " ")
+	return sanitizeProcArgv(strs)
 }
 
-func sanitizeProcCmdline(cmdline string) string {
-	if cmdline == "" {
+func sanitizeProcArgv(argv []string) string {
+	if len(argv) == 0 {
 		return ""
 	}
-	fields := strings.Fields(cmdline)
-	if len(fields) == 0 {
-		return ""
-	}
+	out := make([]string, len(argv))
+	copy(out, argv)
 	redactNext := false
-	for i := 1; i < len(fields); i++ {
-		tok := fields[i]
+	for i := 1; i < len(out); i++ {
+		tok := out[i]
 		if redactNext {
-			fields[i] = "[REDACTED]"
+			out[i] = "[REDACTED]"
 			redactNext = false
 			continue
 		}
@@ -382,15 +379,20 @@ func sanitizeProcCmdline(cmdline string) string {
 		if k, _, hasEq := strings.Cut(lower, "="); hasEq {
 			if isSensitiveCmdToken(k) {
 				origKey, _, _ := strings.Cut(tok, "=")
-				fields[i] = origKey + "=[REDACTED]"
+				out[i] = origKey + "=[REDACTED]"
 			}
+			continue
+		}
+		if k, _, hasColon := strings.Cut(lower, ":"); hasColon && isSensitiveCmdToken(strings.TrimSpace(k)) {
+			origKey, _, _ := strings.Cut(tok, ":")
+			out[i] = origKey + ": [REDACTED]"
 			continue
 		}
 		if strings.HasPrefix(lower, "-") && isSensitiveCmdToken(lower) {
 			redactNext = true
 		}
 	}
-	return strings.Join(fields, " ")
+	return strings.Join(out, " ")
 }
 
 func isSensitiveCmdToken(s string) bool {

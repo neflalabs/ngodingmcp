@@ -227,6 +227,7 @@ func ExtractSkillsFromZip(root string, archive []byte, repoName, subpath, nameOv
 
 	// Collect regular files stripped of the GitHub top-level wrapper directory.
 	files := make(map[string]*zip.File, len(zr.File))
+	seenDirs := make(map[string]bool)
 	var skillMDDirs []string
 	for _, f := range zr.File {
 		if f.FileInfo().IsDir() || f.Mode()&os.ModeSymlink != 0 {
@@ -241,12 +242,15 @@ func ExtractSkillsFromZip(root string, archive []byte, repoName, subpath, nameOv
 			continue
 		}
 		files[rest] = f
-		if path.Base(rest) == "SKILL.md" {
+		if strings.EqualFold(path.Base(rest), "SKILL.md") {
 			dir := path.Dir(rest)
 			if dir == "." {
 				dir = ""
 			}
-			skillMDDirs = append(skillMDDirs, dir)
+			if !seenDirs[dir] {
+				seenDirs[dir] = true
+				skillMDDirs = append(skillMDDirs, dir)
+			}
 		}
 	}
 
@@ -257,8 +261,7 @@ func ExtractSkillsFromZip(root string, archive []byte, repoName, subpath, nameOv
 		if !isSafeRelPath(subClean) {
 			return nil, ErrInvalidSkill
 		}
-		prefix := subClean + "/SKILL.md"
-		if _, ok := files[prefix]; !ok {
+		if !seenDirs[subClean] {
 			return nil, fmt.Errorf("%w at %q", ErrNoSkillFound, subClean)
 		}
 		selected = []string{subClean}

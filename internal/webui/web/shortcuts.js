@@ -538,7 +538,7 @@ export function bindShortcuts({ openTabs = [], openFile, closeTab } = {}) {
     if (openModalButton("btnActivityHistory")) {
       const tabMap = { changes: "hubTabChanges", git: "hubTabGit", logs: "hubTabLogs" };
       const id = tabMap[lens];
-      if (id) setTimeout(() => openModalButton(id), 0);
+      if (id) openModalButton(id);
     }
   }
 

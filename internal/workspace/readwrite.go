@@ -93,11 +93,7 @@ func (w *Workspace) ReadFile(rel string, offset, limit int) (ReadResult, error) 
 	if limit > 0 && offset+limit-1 < total {
 		endLine = offset + limit - 1
 	}
-	start := lineStartOffsetBytes(data, offset)
-	end := lineStartOffsetBytes(data, endLine+1)
-	if end == -1 {
-		end = len(data)
-	}
+	start, end := lineSpanBytes(data, offset, endLine)
 	return ReadResult{
 		Path:       w.relPath(full),
 		Content:    string(data[start:end]),
@@ -107,6 +103,37 @@ func (w *Workspace) ReadFile(rel string, offset, limit int) (ReadResult, error) 
 		Size:       int64(len(data)),
 		Hash:       hash,
 	}, nil
+}
+
+// lineSpanBytes returns the byte range covering 1-based lines [offset, endLine]
+// in one pass over data. endLine is clamped to the file's line count.
+func lineSpanBytes(data []byte, offset, endLine int) (start, end int) {
+	start = -1
+	end = -1
+	if offset <= 1 {
+		start = 0
+	}
+	cur := 1
+	for i, b := range data {
+		if b != '\n' {
+			continue
+		}
+		cur++
+		if start == -1 && cur == offset {
+			start = i + 1
+		}
+		if cur == endLine+1 {
+			end = i + 1
+			break
+		}
+	}
+	if start == -1 {
+		start = 0
+	}
+	if end == -1 {
+		end = len(data)
+	}
+	return start, end
 }
 
 // WriteFile writes content to rel atomically, creating parent directories.

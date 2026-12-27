@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
@@ -84,39 +85,53 @@ func (s *SessionStore) saveLocked() {
 	}
 	data, err := json.Marshal(persist)
 	if err != nil {
+		s.lastSave = now
+		slog.Default().Warn("marshal web sessions failed", "err", err)
 		return
 	}
 	dir := filepath.Dir(s.path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
+		s.lastSave = now
+		slog.Default().Warn("create web sessions dir failed", "path", dir, "err", err)
 		return
 	}
 	tmpFile, err := os.CreateTemp(dir, ".sessions-*.tmp")
 	if err != nil {
+		s.lastSave = now
+		slog.Default().Warn("create web sessions temp file failed", "path", s.path, "err", err)
 		return
 	}
 	tmp := tmpFile.Name()
 	if _, err := tmpFile.Write(data); err != nil {
 		_ = tmpFile.Close()
 		_ = os.Remove(tmp)
+		s.lastSave = now
+		slog.Default().Warn("write web sessions temp file failed", "path", s.path, "err", err)
 		return
 	}
 	if err := tmpFile.Sync(); err != nil {
 		_ = tmpFile.Close()
 		_ = os.Remove(tmp)
+		s.lastSave = now
+		slog.Default().Warn("sync web sessions temp file failed", "path", s.path, "err", err)
 		return
 	}
 	if err := tmpFile.Close(); err != nil {
 		_ = os.Remove(tmp)
+		s.lastSave = now
+		slog.Default().Warn("close web sessions temp file failed", "path", s.path, "err", err)
 		return
 	}
 	if err := os.Chmod(tmp, 0o600); err != nil {
 		_ = os.Remove(tmp)
+		s.lastSave = now
+		slog.Default().Warn("chmod web sessions temp file failed", "path", s.path, "err", err)
 		return
 	}
-	if err := os.Rename(tmp, s.path); err == nil {
-		s.lastSave = now
-	} else {
+	s.lastSave = now
+	if err := os.Rename(tmp, s.path); err != nil {
 		_ = os.Remove(tmp)
+		slog.Default().Warn("persist web sessions failed", "path", s.path, "err", err)
 	}
 }
 

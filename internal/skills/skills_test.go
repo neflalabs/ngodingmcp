@@ -96,3 +96,28 @@ func TestWriteAndDeleteSkill(t *testing.T) {
 		t.Fatalf("ReadSkill after dir delete = %v, want ErrNotFound", err)
 	}
 }
+
+func TestSkillMarkdownSymlinkEscapeRejected(t *testing.T) {
+	root := t.TempDir()
+	skillDir := filepath.Join(root, "evil")
+	if err := os.MkdirAll(skillDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	if err := os.WriteFile(outside, []byte("TOP SECRET"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(skillDir, "SKILL.md")); err != nil {
+		t.Skipf("symlink unsupported: %v", err)
+	}
+	if _, err := ReadSkill(root, "evil"); err == nil {
+		t.Fatal("ReadSkill followed a symlinked SKILL.md outside the skill dir")
+	}
+	list, err := ListFromDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 0 {
+		t.Fatalf("ListFromDir included symlink-escaped skill: %+v", list)
+	}
+}

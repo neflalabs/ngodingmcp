@@ -133,7 +133,7 @@ func RegisterTools(s *mcp.Server, ws Workspace, opts Options) {
 		addRunCommand(s, ws, opts.Runner, opts.Processes, namespace) // run_command
 	}
 	if opts.Processes != nil {
-		addProcessTools(s, ws, opts.Processes) // process + sysproc
+		addProcessTools(s, ws, opts.Processes, namespace) // process + sysproc
 	}
 	if opts.Downloader != nil {
 		addDownloadFile(s, ws, opts.Downloader) // download_file
@@ -170,8 +170,8 @@ func NewWithOptions(ws Workspace, version string, opts Options) *mcp.Server {
 	// hold the workspace for the whole call (a Web UI switch waits for it),
 	// then (optionally) log one activity line per call.
 	s.AddReceivingMiddleware(scopeMiddleware(false))
-	s.AddReceivingMiddleware(safeErrorMiddleware(ws))
 	s.AddReceivingMiddleware(holdWorkspaceMiddleware(ws))
+	s.AddReceivingMiddleware(safeErrorMiddleware(ws))
 	if opts.Logger != nil {
 		s.AddReceivingMiddleware(activityMiddleware(opts.Logger, namespace))
 	}

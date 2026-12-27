@@ -80,6 +80,10 @@ type Server struct {
 
 	statePath string
 
+	stateSeq         uint64 // guarded by mu; bumped on each state snapshot
+	persistMu        sync.Mutex
+	lastPersistedSeq uint64 // guarded by persistMu
+
 	// testRotateGap pauses a rotation after the old token is consumed.
 	// Test-only: lets tests force the replay/rotation interleaving.
 	testRotateGap func()
@@ -95,6 +99,7 @@ type authCode struct {
 	redirectURI   string
 	codeChallenge string
 	scope         string
+	resource      string
 	sessionID     string
 	issuedAt      time.Time
 	expiresAt     time.Time

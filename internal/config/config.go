@@ -3,6 +3,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -124,7 +125,9 @@ func Path() (string, error) {
 // Load reads the config, returning an empty Config when the file is missing.
 // A file that exists but cannot be parsed is moved aside to
 // config.json.corrupt instead of being silently replaced by an empty config,
-// so the user can see and recover their real settings.
+// so the user can see and recover their real settings. Load never renames a
+// file that Save() is mid-way through replacing atomically; that window only
+// shows a missing or complete file.
 func Load() Config {
 	p, err := Path()
 	if err != nil {
@@ -136,9 +139,39 @@ func Load() Config {
 	}
 	var c Config
 	if err := json.Unmarshal(data, &c); err != nil {
+		// A truncated / empty file is a WC-atomic replace in progress; only
+		// quarantine a file whose exact bytes stay unchanged and invalid.
+		time.Sleep(20 * time.Millisecond)
+		data2, readErr := os.ReadFile(p)
+		if readErr != nil || !bytes.Equal(data, data2) {
+			return Config{}
+		}
 		aside := p + ".corrupt"
 		_ = os.Rename(p, aside)
 		fmt.Fprintf(os.Stderr, "config: %s is not valid JSON; moved it to %s (%v)\n", p, aside, err)
+		return Config{}
+	}
+	return c
+}
+
+// LoadForRead is Load for read-only callers (status, settings render, service
+// probing). It never quarantines the file, so a transient partial write
+// cannot cost the user their config and token; a damaged file returns an
+// empty Config until it is fixed or rewritten.
+func LoadForRead() Config {
+	if c, err := LoadReadOnly(); err == nil {
+		return c
+	}
+	p, err := Path()
+	if err != nil {
+		return Config{}
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return Config{}
+	}
+	var c Config
+	if err := json.Unmarshal(data, &c); err != nil {
 		return Config{}
 	}
 	return c

@@ -163,7 +163,7 @@ func (b *logBuffer) Read(tailLines int, afterSeq int64) LogsResult {
 			}
 		}
 	}
-	if len(b.partial) > 0 {
+	if len(b.partial) > 0 && (afterSeq <= 0 || b.nextSeq > afterSeq) {
 		out = append(out, LogLine{Seq: b.nextSeq, Time: time.Now(), Text: sanitizeLine(string(b.partial))})
 	}
 	return LogsResult{

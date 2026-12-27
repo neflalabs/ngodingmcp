@@ -195,8 +195,9 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 	// the browser is signed in to the Web UI: leaving the field blank would
 	// silently bind the connector to the shared session instead of the
 	// client token the administrator intended to use.
-	data.NeedsToken = !s.hasSession(r) || (s.auth != nil && s.auth.HasClientTokens())
-	if s.hasSession(r) {
+	hasSession := s.hasSession(r)
+	data.NeedsToken = !hasSession || (s.auth != nil && s.auth.HasClientTokens())
+	if hasSession {
 		// Bind a single-use CSRF token to the session for the consent
 		// form. Without a session the shared token in the form is the
 		// secret instead.
@@ -368,6 +369,7 @@ func (s *Server) handleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		redirectURI:   in.redirectURI,
 		codeChallenge: in.codeChallenge,
 		scope:         in.scope,
+		resource:      in.resource,
 		sessionID:     sessionID,
 		issuedAt:      now,
 		expiresAt:     now.Add(authCodeTTL),

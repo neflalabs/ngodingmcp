@@ -34,6 +34,7 @@ export const ctx = {
   jumpToLine: () => {},
   updateCursor: () => {},
   updateLineNumbers: () => {},
+  updateLineNumbersDebounced: () => {},
   updateTokenEstimate: () => {},
   updateTokenEstimateNow: () => {},
   markDirty: () => {},

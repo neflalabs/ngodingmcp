@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -47,6 +48,9 @@ func runKeyCreate(args []string, out, errOut io.Writer) int {
 	fs.DurationVar(&ttl, "ttl", 0, "optional key lifetime (e.g. 720h; 0 = never expires)")
 	fs.StringVar(&keysFile, "keys-file", "", "override keys.json path")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 	if ttl < 0 {
@@ -100,6 +104,9 @@ func runKeyList(args []string, out, errOut io.Writer) int {
 	var keysFile string
 	fs.StringVar(&keysFile, "keys-file", "", "override keys.json path")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 	p, err := resolveKeysPath(keysFile)
@@ -135,6 +142,9 @@ func runKeyRevoke(args []string, out, errOut io.Writer) int {
 	var keysFile string
 	fs.StringVar(&keysFile, "keys-file", "", "override keys.json path")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
 		return 2
 	}
 	if fs.NArg() != 1 {

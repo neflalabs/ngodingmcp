@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	mayamcpapi "github.com/neflalabs/mayamcp/api"
@@ -122,7 +123,7 @@ func activityMiddleware(logger *slog.Logger, namespace string) mcp.Middleware {
 			if summary := parsedArgs.summary(); len(summary) > 0 {
 				attrs = append(attrs, "args", summary)
 			}
-			if size, measured := mayamcpapi.MeasureActivity(res); measured {
+			if size, measured := measureActivity(res); measured {
 				line += size.Suffix(true)
 				attrs = append(attrs,
 					"content_bytes", size.ContentBytes,
@@ -139,6 +140,84 @@ func activityMiddleware(logger *slog.Logger, namespace string) mcp.Middleware {
 			return res, err
 		}
 	}
+}
+
+// measureActivity computes the same byte/token counts as
+// mayamcpapi.MeasureActivity without JSON-encoding the whole result. Text
+// content is counted directly; structured content is only encoded when it is
+// present (most tools use addTextTool and carry none).
+func measureActivity(res mcp.Result) (mayamcpapi.ActivitySize, bool) {
+	r, ok := res.(*mcp.CallToolResult)
+	if !ok || r == nil {
+		return mayamcpapi.ActivitySize{}, false
+	}
+	var size mayamcpapi.ActivitySize
+	if len(r.Content) > 0 {
+		size.ContentBytes = contentJSONBytes(r.Content)
+		size.ContentTokens = size.ContentBytes / 4
+	}
+	if r.StructuredContent != nil {
+		if raw, err := json.Marshal(r.StructuredContent); err == nil {
+			size.StructuredBytes = int64(len(raw))
+			size.StructuredTokens = size.StructuredBytes / 4
+		}
+	}
+	return size, true
+}
+
+// contentJSONBytes returns len(json.Marshal(content)) without building the
+// JSON buffer for the common single-text-content case.
+func contentJSONBytes(content []mcp.Content) int64 {
+	if len(content) == 1 {
+		if tc, ok := content[0].(*mcp.TextContent); ok && tc != nil && tc.Meta == nil && tc.Annotations == nil {
+			if n := jsonStringLen(tc.Text); n >= 0 {
+				// [{"type":"text","text":<quoted>}]
+				return int64(len(`[{"type":"text","text":`)) + int64(n) + 2
+			}
+		}
+	}
+	raw, err := json.Marshal(content)
+	if err != nil {
+		return 0
+	}
+	return int64(len(raw))
+}
+
+// jsonStringLen returns the length of s encoded as a JSON string, including
+// the surrounding quotes, matching encoding/json's default HTML escaping.
+// It returns -1 when s contains invalid UTF-8 so the caller can fall back to
+// json.Marshal.
+func jsonStringLen(s string) int {
+	n := 2
+	for i := 0; i < len(s); {
+		c := s[i]
+		switch {
+		case c == '"' || c == '\\' || c == '\b' || c == '\f' || c == '\n' || c == '\r' || c == '\t':
+			n += 2
+			i++
+		case c < 0x20:
+			n += 6
+			i++
+		case c == '<' || c == '>' || c == '&':
+			n += 6
+			i++
+		case c < 0x80:
+			n++
+			i++
+		default:
+			r, size := utf8.DecodeRuneInString(s[i:])
+			if r == utf8.RuneError && size == 1 {
+				return -1
+			}
+			if r == '\u2028' || r == '\u2029' {
+				n += 6
+			} else {
+				n += size
+			}
+			i += size
+		}
+	}
+	return n
 }
 
 // activityOutcome uses the default _meta namespace; tests and callers that

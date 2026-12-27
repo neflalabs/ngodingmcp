@@ -97,14 +97,14 @@ func PreflightExecutable(ctx context.Context, binPath string) (string, error) {
 func PreflightVersion(ctx context.Context, binPath, wantTag string) error {
 	pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(pctx, binPath, "version").CombinedOutput()
+	out, err := exec.CommandContext(pctx, binPath, "version").Output()
 	if err != nil {
 		return fmt.Errorf("preflight version check failed: %w", err)
 	}
 	firstLine := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
-	wantPrefix := "ngodingmcp " + wantTag
-	if !strings.HasPrefix(firstLine, wantPrefix) {
-		return fmt.Errorf("preflight version mismatch: got %q, want prefix %q", firstLine, wantPrefix)
+	fields := strings.Fields(firstLine)
+	if len(fields) < 2 || fields[0] != "ngodingmcp" || fields[1] != wantTag {
+		return fmt.Errorf("preflight version mismatch: got %q, want %q", firstLine, "ngodingmcp "+wantTag)
 	}
 	return nil
 }
@@ -126,13 +126,21 @@ func AtomicReplaceWithVersion(targetExe, tmpPath, version string) (string, error
 	}
 	dir := filepath.Dir(targetExe)
 	if runtime.GOOS == "windows" {
-		backup := filepath.Join(dir, backupFileName(targetExe, version, time.Now()))
-		_ = os.Remove(backup)
+		if existing, ok := findMatchingBackup(targetExe, targetExe); ok {
+			backup := existing
+			if err := os.Rename(tmpPath, targetExe); err != nil {
+				return backup, fmt.Errorf("install new binary: %w", err)
+			}
+			return backup, nil
+		}
+		backup := uniqueBackupPath(targetExe, version, time.Now())
 		if err := os.Rename(targetExe, backup); err != nil {
 			return "", fmt.Errorf("move old binary aside: %w", err)
 		}
 		if err := os.Rename(tmpPath, targetExe); err != nil {
-			_ = os.Rename(backup, targetExe)
+			if rbErr := os.Rename(backup, targetExe); rbErr != nil {
+				return backup, fmt.Errorf("install new binary: %w (rollback failed: %v)", err, rbErr)
+			}
 			return "", fmt.Errorf("install new binary: %w", err)
 		}
 		return backup, nil

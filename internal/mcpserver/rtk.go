@@ -21,18 +21,26 @@ var (
 	rtkStats  RTKStats
 )
 
+func cloneRTKConfig(cfg config.RTKConfig) config.RTKConfig {
+	if cfg.Enabled != nil {
+		v := *cfg.Enabled
+		cfg.Enabled = &v
+	}
+	return cfg
+}
+
 // SetRTKConfig updates the active RTK compaction policy used by run_command and process.
 func SetRTKConfig(cfg config.RTKConfig) {
 	rtkMu.Lock()
 	defer rtkMu.Unlock()
-	rtkConfig = cfg
+	rtkConfig = cloneRTKConfig(cfg)
 }
 
 // GetRTKConfig returns the active RTK compaction policy.
 func GetRTKConfig() config.RTKConfig {
 	rtkMu.RLock()
 	defer rtkMu.RUnlock()
-	return rtkConfig
+	return cloneRTKConfig(rtkConfig)
 }
 
 // GetRTKStats returns a snapshot of in-memory RTK byte savings.

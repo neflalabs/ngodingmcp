@@ -114,21 +114,37 @@ func (w *Workspace) readForBulkPooled(path string) ([]byte, fs.FileInfo, func(),
 		buf = (*bp)[:size]
 		put = func() { bulkBufPool.Put(bp) }
 		n, err := io.ReadFull(f, buf)
-		_ = f.Close()
-		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
-			put()
+		grown := false
+		if err == nil {
+			// The file may have grown since Stat; read one more byte so a
+			// grown file is not silently truncated.
+			var extra [1]byte
+			if m, _ := f.Read(extra[:]); m > 0 {
+				grown = true
+			}
+		}
+		if !grown {
+			_ = f.Close()
+			if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+				put()
+				return nil, nil, nil, false
+			}
+			data := buf[:n]
+			if n == 0 {
+				put()
+				return nil, info, nil, true
+			}
+			if looksBinary(data) {
+				put()
+				return nil, nil, nil, false
+			}
+			return data, info, put, true
+		}
+		put()
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			_ = f.Close()
 			return nil, nil, nil, false
 		}
-		data := buf[:n]
-		if n == 0 {
-			put()
-			return nil, info, nil, true
-		}
-		if looksBinary(data) {
-			put()
-			return nil, nil, nil, false
-		}
-		return data, info, put, true
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxRead+1))
 	_ = f.Close()
@@ -246,9 +262,6 @@ func mapFilesUntilEx[T any](files []string, budget int, fn func(fullPath string,
 				// callbacks never exceed the remaining budget when each uses >= 1.
 				if int(inFlight.Add(1)) > rem {
 					inFlight.Add(-1)
-					if int(nextIdx.Load()) < len(files) {
-						truncatedAtomic.Store(true)
-					}
 					return
 				}
 				idx := int(nextIdx.Add(1) - 1)

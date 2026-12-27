@@ -204,6 +204,38 @@ func pathHasTool(pathEnv, tool, goos string) bool {
 	return false
 }
 
+func unquoteExecArg(s string) string {
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		s = s[1 : len(s)-1]
+	} else {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			if i+1 < len(s) && (s[i+1] == '\\' || s[i+1] == '"') {
+				i++
+			}
+			b.WriteByte(s[i])
+		case '%':
+			if i+1 < len(s) && s[i+1] == '%' {
+				i++
+			}
+			b.WriteByte('%')
+		case '$':
+			if i+1 < len(s) && s[i+1] == '$' {
+				i++
+			}
+			b.WriteByte('$')
+		default:
+			b.WriteByte(s[i])
+		}
+	}
+	return b.String()
+}
+
 func unitPATHFromContent(content string) string {
 	for _, line := range strings.Split(content, "\n") {
 		line = strings.TrimSpace(line)
@@ -211,7 +243,7 @@ func unitPATHFromContent(content string) string {
 			continue
 		}
 		val := strings.TrimPrefix(line, "Environment=")
-		val = strings.Trim(val, `"`)
+		val = unquoteExecArg(val)
 		if p, ok := strings.CutPrefix(val, "PATH="); ok {
 			return p
 		}

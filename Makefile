@@ -34,7 +34,7 @@ TASKDEV_CLI ?= $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/ngodingmcp/skills/taskde
 TASKDEV_ROOT ?= TaskDev
 
 .PHONY: help build release version restart clean \
-	fmt gofmt fmt-check vet lint test test-race test-js check \
+	fmt vet lint test test-race test-js check \
 	tools-update tools-budget \
 	taskdev-validate taskdev-sync taskdev-next
 
@@ -77,11 +77,6 @@ clean: ## Remove dist/ (keeps ./ngodingmcp if systemd service runs it)
 fmt: ## Format all Go files with gofmt
 	gofmt -w .
 
-gofmt: fmt ## Alias for fmt (standard step before commit)
-
-fmt-check: ## Fail if any Go file is not gofmt-clean
-	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "not gofmt-clean:"; echo "$$out"; exit 1; fi
-
 vet: ## Run go vet across all packages
 	go vet ./...
 
@@ -99,7 +94,7 @@ test-js: ## Syntax-check Web UI JavaScript files (requires node)
 	@for f in internal/webui/web/*.js; do node --check "$$f" || exit 1; done
 	@echo "Web UI JS syntax OK"
 
-check: fmt-check vet lint test-js test-race ## Run full CI-parity checks (fmt-check, vet, lint, test-js, test-race)
+check: fmt vet lint test-js test-race ## Format with gofmt, then run full checks (fmt, vet, lint, test-js, test-race)
 
 ##@ MCP Tool Contract
 

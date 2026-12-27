@@ -32,6 +32,7 @@ import (
 	"errors"
 	"fmt"
 	"ngodingmcp/internal/gitutil"
+	"ngodingmcp/internal/workspace"
 	"strconv"
 	"strings"
 	"time"
@@ -190,6 +191,17 @@ func (g *Git) Pull(ctx context.Context, o PullOptions) (PullResult, error) {
 	if ahead > 0 {
 		return res, fmt.Errorf("cannot pull: local branch %s and %s/%s have diverged (%d local commit(s) not on the remote, %d remote commit(s) not here). git_pull only fast-forwards and changed nothing. Merge with git_merge ref=%s/%s (a conflict is aborted automatically), then git_push", cur, remote, rb, ahead, behind, remote, rb)
 	}
+	if !g.ws.AllowSensitive() {
+		diffOut, err := g.gitExact(ctx, "diff", "-z", "--name-only", "HEAD..."+ref)
+		if err != nil {
+			return res, fmt.Errorf("pull refused: unable to inspect changed files for %s: %w", ref, err)
+		}
+		for _, f := range strings.Split(diffOut, "\x00") {
+			if f = strings.TrimSpace(f); f != "" && workspace.IsSensitive(f) {
+				return res, fmt.Errorf("pull refused: %s touches sensitive file %q", ref, f)
+			}
+		}
+	}
 	res.From = g.short(ctx, "HEAD")
 	if _, err := g.git(ctx, "", "merge", "--ff-only", "--no-edit", ref); err != nil {
 		return res, localChangesHint(err)
@@ -266,6 +278,24 @@ func (g *Git) Push(ctx context.Context, o PushOptions) (PushResult, error) {
 	res := PushResult{Remote: remote, Branch: branch, RemoteBranch: rb}
 	if err := ValidBranch(rb); err != nil {
 		return res, err
+	}
+	if !g.ws.AllowSensitive() {
+		remoteRef := "refs/remotes/" + remote + "/" + rb
+		var listOut string
+		var listErr error
+		if _, err := g.git(ctx, "", "rev-parse", "--verify", "--quiet", remoteRef); err == nil {
+			listOut, listErr = g.gitExact(ctx, "diff", "-z", "--name-only", remoteRef+"...refs/heads/"+branch)
+		} else {
+			listOut, listErr = g.gitExact(ctx, "ls-tree", "-r", "--name-only", "-z", "refs/heads/"+branch)
+		}
+		if listErr != nil {
+			return res, fmt.Errorf("push refused: unable to inspect outgoing files for %s: %w", branch, listErr)
+		}
+		for _, f := range strings.Split(listOut, "\x00") {
+			if f != "" && workspace.IsSensitive(f) {
+				return res, fmt.Errorf("push refused: %s touches sensitive file %q", branch, f)
+			}
+		}
 	}
 	pin, err := g.prepareNetworkPlan(ctx, remote, true)
 	if err != nil {

@@ -178,13 +178,30 @@ func (w *Workspace) ListFilesWithOptions(rel string, o ListOptions) ([]Entry, bo
 			})
 		}
 	}
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].IsDir != entries[j].IsDir {
-			return entries[i].IsDir
-		}
-		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
-	})
+	sortEntries(entries)
 	return entries, truncated, nil
+}
+
+// sortEntries orders directories first, then case-insensitive name. Lowercase
+// keys are precomputed once so large listings do not allocate per comparison.
+func sortEntries(entries []Entry) {
+	type keyed struct {
+		entry Entry
+		key   string
+	}
+	keys := make([]keyed, len(entries))
+	for i, e := range entries {
+		keys[i] = keyed{entry: e, key: strings.ToLower(e.Name)}
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].entry.IsDir != keys[j].entry.IsDir {
+			return keys[i].entry.IsDir
+		}
+		return keys[i].key < keys[j].key
+	})
+	for i := range keys {
+		entries[i] = keys[i].entry
+	}
 }
 
 // listDepth is the number of path segments in rel, where the direct children

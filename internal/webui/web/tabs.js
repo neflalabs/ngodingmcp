@@ -112,15 +112,20 @@ export function syncMarkdownView() {
   if (btnPreview) btnPreview.classList.toggle("active", showPreview);
 
   if (showPreview) {
-    previewEl.innerHTML = renderMarkdown(editor.value);
-    const ws = getActiveWorkspace();
-    previewEl.querySelectorAll("img[src]").forEach((img) => {
-      const rawSrc = img.getAttribute("src") || "";
-      if (!rawSrc || /^(?:https?:|data:|\/)/i.test(rawSrc)) return;
-      const target = resolveRelativePath(state.currentPath, rawSrc);
-      if (!target) return;
-      img.src = "/api/raw?path=" + encodeURIComponent(target) + (ws ? "&ws=" + encodeURIComponent(ws) : "");
-    });
+    const source = editor.value;
+    if (previewEl.dataset.renderedSource !== source || previewEl.dataset.renderedPath !== state.currentPath) {
+      previewEl.innerHTML = renderMarkdown(source);
+      previewEl.dataset.renderedSource = source;
+      previewEl.dataset.renderedPath = state.currentPath;
+      const ws = getActiveWorkspace();
+      previewEl.querySelectorAll("img[src]").forEach((img) => {
+        const rawSrc = img.getAttribute("src") || "";
+        if (!rawSrc || /^(?:https?:|data:|\/)/i.test(rawSrc)) return;
+        const target = resolveRelativePath(state.currentPath, rawSrc);
+        if (!target) return;
+        img.src = "/api/raw?path=" + encodeURIComponent(target) + (ws ? "&ws=" + encodeURIComponent(ws) : "");
+      });
+    }
     previewEl.classList.remove("hidden");
     if (stack) stack.classList.add("hidden");
     editor.classList.add("hidden");
@@ -170,7 +175,7 @@ export function updateUI() {
   document.title = (state.dirty ? "● " : "") + (state.currentPath || "NgodingMCP");
   syncCurrentTab();
   ctx.updateLineNumbers();
-  ctx.updateTokenEstimateNow();
+  ctx.updateTokenEstimate();
   renderTabs();
 }
 
@@ -386,7 +391,7 @@ export function markDirty() {
   if (!state.dirty) {
     state.dirty = true;
   } else {
-    ctx.updateLineNumbers();
+    ctx.updateLineNumbersDebounced();
     ctx.updateTokenEstimate();
   }
 }

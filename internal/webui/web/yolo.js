@@ -6,6 +6,7 @@ let yoloExpiresAtMs = 0;
 let yoloTickTimer = null;
 let yoloPollTimer = null;
 let yoloAvailable = false;
+let yoloPrevTier = "ops";
 
 function formatMMSS(totalSec) {
   const s = Math.max(0, Math.floor(totalSec));
@@ -55,6 +56,7 @@ function applyYoloStatus(data) {
   yoloAvailable = !!data?.available;
   const active = !!data?.active;
   const prevTier = data?.prevTier || "ops";
+  yoloPrevTier = prevTier;
 
   if (active && data.expiresAt) {
     yoloExpiresAtMs = Date.parse(data.expiresAt);
@@ -69,7 +71,7 @@ function applyYoloStatus(data) {
           refreshYoloStatus();
           return;
         }
-        updateYoloDOM(true, left, prevTier);
+        updateYoloDOM(true, left, yoloPrevTier);
       }, 1000);
     }
   } else {

@@ -334,13 +334,13 @@ func (g *Git) Show(ctx context.Context, ref, relPath string) (CommitShow, error)
 		commit = entries[0]
 	}
 
-	nsArgs := append(append([]string{}, base...), "--name-status", "--format=", ref)
+	nsArgs := append(append([]string{}, base...), "--name-status", "-z", "--format=", ref)
 	nsRes, err := g.runPrepared(showCtx, bin, nsArgs, paths)
 	if err != nil {
 		return CommitShow{}, err
 	}
 
-	numArgs := append(append([]string{}, base...), "--numstat", "--format=", ref)
+	numArgs := append(append([]string{}, base...), "--numstat", "-z", "--format=", ref)
 	numRes, err := g.runPrepared(showCtx, bin, numArgs, paths)
 	if err != nil {
 		return CommitShow{}, err
@@ -358,40 +358,55 @@ func mergeCommitFiles(nameStatus, numstat string) []CommitFile {
 	files := make([]CommitFile, 0)
 	byPath := make(map[string]int)
 
-	for _, line := range strings.Split(nameStatus, "\n") {
-		line = strings.TrimRight(line, "\r")
-		if line == "" {
+	nsTokens := strings.Split(nameStatus, "\x00")
+	for i := 0; i < len(nsTokens); {
+		status := strings.TrimLeft(nsTokens[i], "\r\n")
+		i++
+		if status == "" {
 			continue
 		}
-		parts := strings.Split(line, "\t")
-		if len(parts) < 2 {
-			continue
-		}
-		status := parts[0]
 		flag := normalizeStatusFlag(status[0])
 		f := CommitFile{Flag: flag}
-		if (status[0] == 'R' || status[0] == 'C') && len(parts) >= 3 {
-			f.OldPath = parts[1]
-			f.Path = parts[2]
+		if status[0] == 'R' || status[0] == 'C' {
+			if i+1 >= len(nsTokens) {
+				break
+			}
+			f.OldPath = nsTokens[i]
+			f.Path = nsTokens[i+1]
+			i += 2
 		} else {
-			f.Path = parts[1]
+			if i >= len(nsTokens) {
+				break
+			}
+			f.Path = nsTokens[i]
+			i++
+		}
+		if f.Path == "" {
+			continue
 		}
 		byPath[f.Path] = len(files)
 		files = append(files, f)
 	}
 
-	for _, line := range strings.Split(numstat, "\n") {
-		line = strings.TrimRight(line, "\r")
-		if line == "" {
+	numTokens := strings.Split(numstat, "\x00")
+	for i := 0; i < len(numTokens); {
+		rec := strings.TrimLeft(numTokens[i], "\r\n")
+		i++
+		if rec == "" {
 			continue
 		}
-		parts := strings.Split(line, "\t")
+		parts := strings.SplitN(rec, "\t", 3)
 		if len(parts) < 3 {
 			continue
 		}
 		addStr, remStr, p := parts[0], parts[1], parts[2]
-		if len(parts) >= 4 {
-			p = parts[3]
+		if p == "" {
+			if i+1 >= len(numTokens) {
+				break
+			}
+			// Rename/copy entry in -z numstat: "add\trem\t\0old\0new\0".
+			p = numTokens[i+1]
+			i += 2
 		}
 		idx, ok := byPath[p]
 		if !ok {

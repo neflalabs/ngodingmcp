@@ -297,12 +297,13 @@ export function closeLogsStream() {
 }
 
 let lastLogsAuthProbe = 0;
+let logsResyncSeq = 0;
 
 async function resyncLogsFromServer() {
+  const seq = ++logsResyncSeq;
   try {
     const data = await api("/logs?limit=200");
-    logState.entries = [];
-    logState.seenSeqs.clear();
+    if (seq !== logsResyncSeq) return;
     if (data && Array.isArray(data.entries)) {
       for (const e of data.entries) addEntry(e);
     }
@@ -366,6 +367,8 @@ export async function openLogsLens() {
   logState.statusLevel = "ok";
   updateStatusDot();
   logState.loadError = "";
+  logState.entries = [];
+  logState.seenSeqs.clear();
 
   try {
     const data = await api("/logs?limit=200");

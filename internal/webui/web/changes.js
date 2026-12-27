@@ -28,13 +28,17 @@ function loadUnreadCount() {
 }
 
 function saveUnreadCount() {
-  try {
-    const map = readUnreadMap();
-    const key = workspaceKey();
-    if (unreadCount <= 0) delete map[key];
-    else map[key] = unreadCount;
-    localStorage.setItem(UNREAD_STORAGE_KEY, JSON.stringify(map));
-  } catch (_) { /* storage blocked */ }
+  if (unreadSaveTimer) return;
+  unreadSaveTimer = setTimeout(() => {
+    unreadSaveTimer = null;
+    try {
+      const map = readUnreadMap();
+      const key = workspaceKey();
+      if (unreadCount <= 0) delete map[key];
+      else map[key] = unreadCount;
+      localStorage.setItem(UNREAD_STORAGE_KEY, JSON.stringify(map));
+    } catch (_) { /* storage blocked */ }
+  }, 250);
 }
 
 function setUnreadCount(n) {
@@ -52,6 +56,7 @@ export function clearTreeChangeBadge(path) {
 }
 
 let unreadCount = loadUnreadCount();
+let unreadSaveTimer = null;
 let activeLens = "changes"; // "changes" | "git" | "logs"
 let lastChangesGroup = "working"; // "working" | "staged" | "mcp"
 let lastCommitId = "";
@@ -586,6 +591,9 @@ function renderDiffContent(file, rawDiff, emptyMsg) {
   }
 
   const useSplit = diffMode === "split";
+  const MAX_DIFF_ROWS = 4000;
+  const capped = parsed.length > MAX_DIFF_ROWS;
+  const rows = capped ? parsed.slice(0, MAX_DIFF_ROWS) : parsed;
   const table = document.createElement("table");
   table.className = useSplit ? "diff-split-table" : "diff-table";
   const colgroup = document.createElement("colgroup");
@@ -599,7 +607,7 @@ function renderDiffContent(file, rawDiff, emptyMsg) {
   const tbody = document.createElement("tbody");
 
   if (!useSplit) {
-    for (const l of parsed) {
+    for (const l of rows) {
       const tr = document.createElement("tr");
       if (l.type === "hunk") {
         tr.className = "diff-row-hunk";
@@ -623,8 +631,8 @@ function renderDiffContent(file, rawDiff, emptyMsg) {
       tbody.appendChild(tr);
     }
   } else {
-    for (let i = 0; i < parsed.length; i++) {
-      const l = parsed[i];
+    for (let i = 0; i < rows.length; i++) {
+      const l = rows[i];
       const tr = document.createElement("tr");
       if (l.type === "hunk") {
         tr.className = "diff-row-hunk";
@@ -639,8 +647,8 @@ function renderDiffContent(file, rawDiff, emptyMsg) {
           makeCell("diff-num", String(l.newN)),
           makeCell("split-cell last", l.text || " "),
         );
-      } else if (l.type === "del" && parsed[i + 1] && parsed[i + 1].type === "add") {
-        const r = parsed[++i];
+      } else if (l.type === "del" && rows[i + 1] && rows[i + 1].type === "add") {
+        const r = rows[++i];
         tr.append(
           makeCell("diff-num", String(l.oldN)),
           makeCell("split-cell del", l.text || " "),
@@ -667,6 +675,12 @@ function renderDiffContent(file, rawDiff, emptyMsg) {
   }
   table.appendChild(tbody);
   diffEl.appendChild(table);
+  if (capped) {
+    const note = document.createElement("div");
+    note.className = "logs-empty";
+    note.textContent = `Diff truncated to ${MAX_DIFF_ROWS} of ${parsed.length} lines.`;
+    diffEl.appendChild(note);
+  }
 }
 
 function makeCell(cls, text) {
@@ -735,6 +749,11 @@ function renderInspectorHeader(group) {
     });
     actions.appendChild(copyBtn);
   }
+}
+
+function selectFileRow(listEl, idx) {
+  const rows = listEl.querySelectorAll(".changes-file-row");
+  rows.forEach((row, i) => row.classList.toggle("is-selected", i === idx));
 }
 
 function renderFilesAndLoadDiff(group) {
@@ -864,7 +883,8 @@ function renderFilesAndLoadDiff(group) {
       selectedFileIdx = idx;
       mobileView = "diff";
       syncMobileView();
-      renderFilesAndLoadDiff(group);
+      selectFileRow(listEl, idx);
+      loadSelectedFileDiff(group, files[idx]);
     });
     listEl.appendChild(btn);
   });
@@ -902,14 +922,25 @@ async function loadSelectedFileDiff(group, file) {
 }
 
 async function ensureCommitFiles(commit) {
-  if (!commit || commitFilesCache.has(commit.hash)) return;
-  try {
-    const res = await api(`/git/show/${encodeURIComponent(commit.hash)}`);
-    commitFilesCache.set(commit.hash, { commit: res.commit || commit, files: res.files || [], error: "" });
-  } catch (err) {
-    commitFilesCache.set(commit.hash, { commit, files: [], error: err.message || "unknown error" });
-    setStatus("git show: " + err.message, true);
-  }
+  if (!commit) return;
+  const cached = commitFilesCache.get(commit.hash);
+  if (cached && !cached.error) return;
+  if (ensureCommitFiles.pending?.has(commit.hash)) return ensureCommitFiles.pending.get(commit.hash);
+  if (!ensureCommitFiles.pending) ensureCommitFiles.pending = new Map();
+  const inflight = (async () => {
+    try {
+      const res = await api(`/git/show/${encodeURIComponent(commit.hash)}`);
+      commitFilesCache.set(commit.hash, { commit: res.commit || commit, files: res.files || [], error: "" });
+    } catch (err) {
+      // Do not keep transient failures pinned in the cache across refreshes.
+      commitFilesCache.delete(commit.hash);
+      setStatus("git show: " + err.message, true);
+    } finally {
+      ensureCommitFiles.pending.delete(commit.hash);
+    }
+  })();
+  ensureCommitFiles.pending.set(commit.hash, inflight);
+  return inflight;
 }
 
 let selectGroupSeq = 0;
@@ -963,7 +994,12 @@ function renderAllChanges() {
   renderRail();
   renderInspectorHeader(group);
   if (activeLens === "git" && group && group.kind === "commit" && group.commit) {
-    ensureCommitFiles(group.commit).then(() => renderFilesAndLoadDiff(getSelectedGroup()));
+    const seq = hubLoadSeq;
+    const targetId = group.id;
+    ensureCommitFiles(group.commit).then(() => {
+      if (seq !== hubLoadSeq || selectedGroupId !== targetId) return;
+      renderFilesAndLoadDiff(getSelectedGroup());
+    });
   } else {
     renderFilesAndLoadDiff(group);
   }
@@ -1019,7 +1055,8 @@ export async function loadChanges() {
       staged: (statusRes && Array.isArray(statusRes.staged) ? statusRes.staged : []),
       commits: isRepo && logRes && Array.isArray(logRes.entries) ? logRes.entries : [],
     };
-    commitFilesCache.clear();
+    // Keep cached commit file lists across SSE refreshes; commits are immutable
+    // so re-fetching the selected commit's file list on every refresh is waste.
     if (!getAllGroups().some((g) => g.id === selectedGroupId)) {
       selectedGroupId = isRepo && gitState.working.length > 0 ? "working" : "mcp";
     }
@@ -1128,10 +1165,34 @@ export function notifyWorkspaceChangeEvent(ev) {
 }
 
 export function resetChanges() {
+  if (refreshTimer) {
+    clearTimeout(refreshTimer);
+    refreshTimer = null;
+  }
+  hubLoadSeq++;
+  diffLoadSeq++;
   mcpChanges = [];
+  gitState = {
+    isRepo: false,
+    reason: "",
+    branch: "",
+    upstream: "",
+    ahead: 0,
+    behind: 0,
+    upstreamGone: false,
+    detached: false,
+    working: [],
+    staged: [],
+    commits: [],
+  };
   commitFilesCache.clear();
   recentFileBadges.clear();
+  lastCommitId = "";
+  selectedGroupId = lastChangesGroup || "working";
   selectedFileIdx = 0;
+  currentDiffText = "";
+  currentDiffPath = "";
+  currentDiffCanOpen = false;
   unreadCount = loadUnreadCount();
   updateUnreadBadge();
   const modal = $("activityHistoryModal");
@@ -1261,13 +1322,16 @@ export function bindChanges() {
       if (btnPause) btnPause.click();
     } else if ((ev.key === "j" || ev.key === "k" || ev.key === "ArrowDown" || ev.key === "ArrowUp") && activeLens === "git") {
       ev.preventDefault();
-      const commits = gitState.commits.map((c) => "commit:" + c.hash);
+      const q = railQuery.trim().toLowerCase();
+      const commits = gitState.commits
+        .filter((c) => !q || `${c.subject || ""} ${c.shortHash || ""} ${c.author || ""}`.toLowerCase().includes(q))
+        .map((c) => "commit:" + c.hash);
       const idx = commits.indexOf(selectedGroupId);
       const down = ev.key === "j" || ev.key === "ArrowDown";
       const next = down ? Math.min(commits.length - 1, idx + 1) : Math.max(0, idx - 1);
       if (next !== idx && commits[next]) {
         selectGroup(commits[next], false);
-        const railSel = modal.querySelector(".changes-rail-item.is-selected, .hub-commit.is-selected, [data-group-id].is-selected");
+        const railSel = modal.querySelector(".rail-commit-row.is-selected");
         if (railSel && typeof railSel.scrollIntoView === "function") {
           railSel.scrollIntoView({ block: "nearest" });
         }
@@ -1281,7 +1345,9 @@ export function bindChanges() {
       const nextIdx = down ? Math.min(files.length - 1, selectedFileIdx + 1) : Math.max(0, selectedFileIdx - 1);
       if (nextIdx !== selectedFileIdx) {
         selectedFileIdx = nextIdx;
-        renderFilesAndLoadDiff(grp);
+        const listEl = $("hubFilesList");
+        if (listEl) selectFileRow(listEl, nextIdx);
+        loadSelectedFileDiff(grp, files[nextIdx]);
         const selectedRow = $("hubFilesList")?.querySelector(".changes-file-row.is-selected");
         if (selectedRow && typeof selectedRow.scrollIntoView === "function") {
           selectedRow.scrollIntoView({ block: "nearest" });

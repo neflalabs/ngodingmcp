@@ -4,7 +4,6 @@
 package gitutil
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -68,7 +67,7 @@ func (b *CappedBuffer) Truncated() bool {
 // system config are trusted; .git/config can be written by anything in the
 // workspace. Git lowercases section and variable names in --list output.
 var UntrustedLocalKeys = []*regexp.Regexp{
-	regexp.MustCompile(`^core\.(sshcommand|askpass|gitproxy|fsmonitor|editor|pager|attributesfile|excludesfile|alternaterefscommand)$`),
+	regexp.MustCompile(`^core\.(sshcommand|askpass|gitproxy|fsmonitor|editor|pager|attributesfile|excludesfile|alternaterefscommand|worktree)$`),
 	regexp.MustCompile(`^credential\.(.+\.)?helper$`),
 	regexp.MustCompile(`^url\..+\.(insteadof|pushinsteadof)$`),
 	regexp.MustCompile(`^remote\..+\.(uploadpack|receivepack)$`),
@@ -125,9 +124,14 @@ func CheckLocalConfig(ctx context.Context, root string) error {
 	cmd.Dir = root
 	cmd.Env = append(SanitizeEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 	cmd.WaitDelay = 5 * time.Second
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	Detach(cmd)
+	stderr := NewCappedBuffer(MaxOutputBytes)
+	cmd.Stderr = stderr
+	// Cap stdout: .git/config is workspace-writable and a huge config must
+	// not buffer unbounded output on every git tool call.
+	stdout := NewCappedBuffer(MaxOutputBytes)
+	cmd.Stdout = stdout
+	err = cmd.Run()
 	if err != nil {
 		// Exit code 1 means the local config has no entries (or does not exist).
 		// Any timeout/cancellation or unexpected execution failure fails closed.
@@ -149,8 +153,11 @@ func CheckLocalConfig(ctx context.Context, root string) error {
 		}
 		return fmt.Errorf("check local git config: %w", err)
 	}
+	if stdout.Truncated() {
+		return fmt.Errorf("check local git config: .git/config output exceeds %d bytes; refusing to run", MaxOutputBytes)
+	}
 	var bad []string
-	for _, key := range strings.Split(string(out), "\n") {
+	for _, key := range strings.Split(stdout.String(), "\n") {
 		key = strings.TrimSpace(key)
 		low := strings.ToLower(key)
 		if low == "" {

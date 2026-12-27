@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
@@ -142,9 +143,10 @@ func (g *Git) prepareNetworkPlan(ctx context.Context, remote string, push bool) 
 		return nil, err
 	}
 	readKey := func(key string) ([]string, error) {
-		raw, stderr, err := g.run(ctx, runOpts{noGuard: true, exactOutput: true}, "config", "--get-all", key)
+		raw, _, err := g.run(ctx, runOpts{noGuard: true, exactOutput: true}, "config", "--get-all", key)
 		if err != nil {
-			if strings.TrimSpace(raw) == "" && strings.TrimSpace(stderr) == "" {
+			var ee *exec.ExitError
+			if errors.As(err, &ee) && ee.ExitCode() == 1 {
 				return nil, nil
 			}
 			return nil, fmt.Errorf("inspect %s: %w", key, err)
