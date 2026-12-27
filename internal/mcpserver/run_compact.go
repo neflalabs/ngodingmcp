@@ -17,9 +17,6 @@ const (
 	// compactHeadLines and compactTailLines bound a non-go-test transcript.
 	compactHeadLines = 40
 	compactTailLines = 40
-	// compactMinLines leaves short output untouched; below this the saving
-	// does not justify the extra note.
-	compactMinLines = compactHeadLines + compactTailLines
 )
 
 // compactRunOutput shortens a command transcript. compacted is false when the
