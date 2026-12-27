@@ -183,7 +183,7 @@ func formatRunResult(res runner.Result, timeout time.Duration, full bool) string
 	fmt.Fprintf(&b, "duration: %dms\n", res.DurationMS)
 	output, compacted := res.Output, false
 	if !full {
-		output, compacted = compactRunOutput(res.Argv, output)
+		output, compacted = applyRTKCompaction(res.Argv, output, false)
 	}
 	if output != "" {
 		b.WriteString("\n")

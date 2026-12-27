@@ -35,6 +35,7 @@ type settingsRequest struct {
 	LockScripts    *bool                 `json:"lockScripts"`
 	AllowDownload  *bool                 `json:"allowDownload"`
 	DisableTools   *[]string             `json:"disableTools"`
+	RTK            *config.RTKConfig     `json:"rtk"`
 }
 
 type settingsResponse struct {
@@ -54,7 +55,17 @@ type settingsResponse struct {
 	LockScripts     bool                 `json:"lockScripts"`
 	AllowDownload   bool                 `json:"allowDownload"`
 	DisableTools    []string             `json:"disableTools"`
+	RTK             rtkSettingsResponse  `json:"rtk"`
+	RTKStats        mcpserver.RTKStats   `json:"rtkStats"`
 	RestartRequired bool                 `json:"restartRequired"`
+}
+
+type rtkSettingsResponse struct {
+	Enabled        bool   `json:"enabled"`
+	Mode           string `json:"mode"`
+	HeadLines      int    `json:"headLines"`
+	TailLines      int    `json:"tailLines"`
+	ApplyToProcess bool   `json:"applyToProcess"`
 }
 
 // maskedTokenPlaceholder is returned by GET /api/settings instead of plaintext
@@ -98,6 +109,22 @@ func (u *UI) settingsResponse(c config.Config) settingsResponse {
 	if customDeny == nil {
 		customDeny = []string{}
 	}
+	rtkEnabled := true
+	if c.RTK.Enabled != nil {
+		rtkEnabled = *c.RTK.Enabled
+	}
+	rtkMode := strings.TrimSpace(c.RTK.Mode)
+	if rtkMode == "" {
+		rtkMode = "balanced"
+	}
+	rtkHead := c.RTK.HeadLines
+	if rtkHead <= 0 {
+		rtkHead = 40
+	}
+	rtkTail := c.RTK.TailLines
+	if rtkTail <= 0 {
+		rtkTail = 40
+	}
 	return settingsResponse{
 		PublicURL:       c.PublicURL,
 		OAuth:           oauthEnabled,
@@ -115,6 +142,14 @@ func (u *UI) settingsResponse(c config.Config) settingsResponse {
 		LockScripts:     c.LockScripts,
 		AllowDownload:   c.AllowDownload,
 		DisableTools:    disabled,
+		RTK: rtkSettingsResponse{
+			Enabled:        rtkEnabled,
+			Mode:           rtkMode,
+			HeadLines:      rtkHead,
+			TailLines:      rtkTail,
+			ApplyToProcess: c.RTK.ApplyToProcess,
+		},
+		RTKStats:        mcpserver.GetRTKStats(),
 		RestartRequired: true,
 	}
 }
@@ -340,6 +375,28 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		in.DisableTools = &norm
 	}
+	if in.RTK != nil {
+		r := *in.RTK
+		r.Mode = strings.ToLower(strings.TrimSpace(r.Mode))
+		if r.Mode == "" {
+			r.Mode = "balanced"
+		}
+		switch r.Mode {
+		case "conservative", "balanced", "aggressive":
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid rtk.mode: must be conservative, balanced, or aggressive"})
+			return
+		}
+		if r.HeadLines != 0 && (r.HeadLines < 5 || r.HeadLines > 500) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "rtk.headLines must be between 5 and 500"})
+			return
+		}
+		if r.TailLines != 0 && (r.TailLines < 5 || r.TailLines > 500) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "rtk.tailLines must be between 5 and 500"})
+			return
+		}
+		in.RTK = &r
+	}
 
 	var saved config.Config
 	var liveSensitive *bool
@@ -401,6 +458,33 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		if in.DisableTools != nil {
 			c.DisableTools = *in.DisableTools
 		}
+		if in.RTK != nil {
+			rtk := *in.RTK
+			mode := strings.ToLower(strings.TrimSpace(rtk.Mode))
+			if mode == "" {
+				mode = "balanced"
+			}
+			switch mode {
+			case "conservative", "balanced", "aggressive":
+				rtk.Mode = mode
+			default:
+				valErr = errStr("rtk.mode must be conservative, balanced, or aggressive")
+				return
+			}
+			if rtk.HeadLines == 0 {
+				rtk.HeadLines = 40
+			} else if rtk.HeadLines < 5 || rtk.HeadLines > 500 {
+				valErr = errStr("rtk.headLines must be between 5 and 500")
+				return
+			}
+			if rtk.TailLines == 0 {
+				rtk.TailLines = 40
+			} else if rtk.TailLines < 5 || rtk.TailLines > 500 {
+				valErr = errStr("rtk.tailLines must be between 5 and 500")
+				return
+			}
+			c.RTK = rtk
+		}
 		saved = *c
 	})
 	if valErr != nil {
@@ -414,8 +498,14 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save settings"})
 		return
 	}
+	if in.RTK != nil {
+		mcpserver.SetRTKConfig(saved.RTK)
+	}
 	// The sensitive-file guard is read on every file operation, so it can be
 	// applied live rather than only on restart.
+	if in.RTK != nil {
+		mcpserver.SetRTKConfig(saved.RTK)
+	}
 	if liveSensitive != nil {
 		if u.ws != nil {
 			u.ws.SetAllowSensitive(*liveSensitive)

@@ -494,6 +494,66 @@
           <label class="checkbox-row" for="settingsDisableGitWrite"><input type="checkbox" id="settingsDisableGitWrite" name="settingsDisableTools" value="git_write"> <code>git_write</code></label>
           <label class="checkbox-row" for="settingsDisableGitRemote"><input type="checkbox" id="settingsDisableGitRemote" name="settingsDisableTools" value="git_remote"> <code>git_remote</code></label>
         </div>
+        <div class="form-divider"></div>
+        <div class="form-group">
+          <label>RTK Output Compaction</label>
+          <label class="checkbox-row" for="settingsRTKEnabled"><input type="checkbox" id="settingsRTKEnabled" checked> Enable RTK compaction</label>
+          <div class="upload-hint">Applies immediately to <code>run_command</code>. Always bypassed when <code>full=true</code>.</div>
+        </div>
+        <div class="form-group">
+          <label for="settingsRTKMode">Compaction mode</label>
+          <select id="settingsRTKMode">
+            <option value="conservative">conservative</option>
+            <option value="balanced">balanced</option>
+            <option value="aggressive">aggressive</option>
+          </select>
+        </div>
+        <div class="form-group" style="display:flex;gap:8px;">
+          <div style="flex:1;">
+            <label for="settingsRTKHead">Head lines (5–500)</label>
+            <input type="number" id="settingsRTKHead" min="5" max="500" value="40">
+          </div>
+          <div style="flex:1;">
+            <label for="settingsRTKTail">Tail lines (5–500)</label>
+            <input type="number" id="settingsRTKTail" min="5" max="500" value="40">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="checkbox-row" for="settingsRTKProcess"><input type="checkbox" id="settingsRTKProcess"> Apply to background process logs</label>
+        </div>
+        <div class="form-group">
+          <div class="upload-hint" id="settingsRTKStats">Savings: no compacted calls yet</div>
+        </div>
+        <div class="form-divider"></div>
+        <div class="form-group">
+          <label>RTK Output Compaction</label>
+          <label class="checkbox-row" for="settingsRTKEnabled"><input type="checkbox" id="settingsRTKEnabled" checked> Enable RTK compaction</label>
+          <div class="upload-hint">Applies immediately to <code>run_command</code>. Set <code>full=true</code> to bypass.</div>
+        </div>
+        <div class="form-group">
+          <label for="settingsRTKMode">Compaction mode</label>
+          <select id="settingsRTKMode">
+            <option value="conservative">conservative</option>
+            <option value="balanced" selected>balanced</option>
+            <option value="aggressive">aggressive</option>
+          </select>
+        </div>
+        <div class="form-group" style="display:flex;gap:8px;">
+          <div style="flex:1;">
+            <label for="settingsRTKHeadLines">Head lines (5-500)</label>
+            <input id="settingsRTKHeadLines" type="number" min="5" max="500" value="40">
+          </div>
+          <div style="flex:1;">
+            <label for="settingsRTKTailLines">Tail lines (5-500)</label>
+            <input id="settingsRTKTailLines" type="number" min="5" max="500" value="40">
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="checkbox-row" for="settingsRTKProcess"><input type="checkbox" id="settingsRTKProcess"> Apply to background process logs</label>
+        </div>
+        <div class="form-group">
+          <div id="settingsRTKStats" class="upload-hint">Savings: 0 calls, 0 B saved (0.0%)</div>
+        </div>
       </section>
 
       <!-- Tab 4: Network & OAuth -->

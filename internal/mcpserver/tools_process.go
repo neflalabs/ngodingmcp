@@ -218,7 +218,7 @@ func addProcessTools(s *mcp.Server, ws Workspace, mgr *procman.Manager) {
 			raw := formatLogLines(logs, false)
 			output, compacted := raw, false
 			if !in.Full {
-				output, compacted = compactRunOutput(info.Argv, raw)
+				output, compacted = applyRTKCompaction(info.Argv, raw, true)
 			}
 			var b strings.Builder
 			fmt.Fprintf(&b, "%s (exited, exit code: %d, duration: %s)\n", info.Name, info.ExitCode, formatDuration(info.DurationMS))

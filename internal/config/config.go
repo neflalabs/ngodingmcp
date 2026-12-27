@@ -52,6 +52,22 @@ type Config struct {
 	// Releases (never auto-applies or restarts). Nil uses the default (true
 	// for clean CalVer releases, false for dev/dirty builds).
 	AutoUpdateCheck *bool `json:"autoUpdateCheck,omitempty"`
+	// RTK configures command-aware output compaction for run_command and
+	// optional background process logs.
+	RTK RTKConfig `json:"rtk,omitempty"`
+}
+
+// RTKConfig configures command-aware output compaction (RTK-style).
+type RTKConfig struct {
+	// Enabled toggles command-aware output compaction. Nil/default follows true.
+	Enabled *bool `json:"enabled,omitempty"`
+	// Mode selects aggressiveness: "conservative", "balanced", "aggressive".
+	Mode string `json:"mode,omitempty"`
+	// HeadLines / TailLines override fallback truncation (default 40/40).
+	HeadLines int `json:"headLines,omitempty"`
+	TailLines int `json:"tailLines,omitempty"`
+	// ApplyToProcess enables RTK compaction on process(action="logs"|"wait").
+	ApplyToProcess bool `json:"applyToProcess,omitempty"`
 }
 
 // ClientToken is an extra per-client token for /mcp access. The main Token

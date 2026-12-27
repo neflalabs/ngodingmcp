@@ -25,12 +25,24 @@ const (
 // compactRunOutput shortens a command transcript. compacted is false when the
 // output was returned unchanged.
 func compactRunOutput(argv []string, output string) (text string, compacted bool) {
+	return compactRunOutputWithLimits(argv, output, compactHeadLines, compactTailLines)
+}
+
+// compactRunOutputWithLimits shortens a command transcript using command-aware
+// RTK filters first, falling back to head+tail truncation with the given limits.
+func compactRunOutputWithLimits(argv []string, output string, headLines, tailLines int) (text string, compacted bool) {
 	trimmed := strings.TrimSuffix(output, "\n")
 	if strings.TrimSpace(trimmed) == "" {
 		return output, false
 	}
+	if headLines <= 0 {
+		headLines = compactHeadLines
+	}
+	if tailLines <= 0 {
+		tailLines = compactTailLines
+	}
 	lines := strings.Split(trimmed, "\n")
-	if len(lines) <= compactMinLines {
+	if len(lines) <= headLines+tailLines {
 		return output, false
 	}
 	if isGoTestCommand(argv) {
@@ -43,14 +55,19 @@ func compactRunOutput(argv []string, output string) (text string, compacted bool
 			return output, false
 		}
 	}
-	omitted := len(lines) - compactHeadLines - compactTailLines
+	if isBunTestCommand(argv) {
+		if kept, ok := compactBunTest(lines); ok {
+			return strings.Join(kept, "\n") + "\n", true
+		}
+	}
+	omitted := len(lines) - headLines - tailLines
 	var b strings.Builder
-	for _, line := range lines[:compactHeadLines] {
+	for _, line := range lines[:headLines] {
 		b.WriteString(line)
 		b.WriteByte('\n')
 	}
 	fmt.Fprintf(&b, "... %d lines omitted ...\n", omitted)
-	for _, line := range lines[len(lines)-compactTailLines:] {
+	for _, line := range lines[len(lines)-tailLines:] {
 		b.WriteString(line)
 		b.WriteByte('\n')
 	}
@@ -59,6 +76,68 @@ func compactRunOutput(argv []string, output string) (text string, compacted bool
 
 func isGoTestCommand(argv []string) bool {
 	return len(argv) >= 2 && filepath.Base(argv[0]) == "go" && argv[1] == "test"
+}
+
+func isBunTestCommand(argv []string) bool {
+	return len(argv) >= 2 && filepath.Base(argv[0]) == "bun" && argv[1] == "test"
+}
+
+// compactBunTest keeps the header, failing test blocks with their file header,
+// and final summary lines while dropping passing test lines. ok=false means no
+// bun test failure/summary markers were found, so the caller should fall back.
+func compactBunTest(lines []string) (kept []string, ok bool) {
+	keep := make([]bool, len(lines))
+	changed := false
+	inFail := false
+	lastFileHeader := -1
+	for i, line := range lines {
+		t := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(t, "bun test "):
+			keep[i] = true
+		case strings.HasSuffix(t, ":") && (strings.Contains(t, ".test.") || strings.Contains(t, ".spec.")):
+			lastFileHeader = i
+			inFail = false
+		case strings.HasPrefix(t, "(pass) "):
+			changed = true
+			inFail = false
+		case strings.HasPrefix(t, "(fail) "):
+			changed = true
+			inFail = true
+			if lastFileHeader >= 0 {
+				keep[lastFileHeader] = true
+			}
+			keep[i] = true
+		case strings.HasPrefix(t, "Ran ") && strings.Contains(t, "tests across"):
+			keep[i] = true
+			inFail = false
+		case strings.Contains(t, " pass") && len(strings.Fields(t)) == 2 && strings.HasSuffix(t, " pass"):
+			keep[i] = true
+			inFail = false
+		case strings.Contains(t, " fail") && len(strings.Fields(t)) == 2 && strings.HasSuffix(t, " fail"):
+			keep[i] = true
+			inFail = false
+		case inFail:
+			if t == "" {
+				inFail = false
+			} else {
+				keep[i] = true
+			}
+		}
+	}
+	if !changed {
+		return nil, false
+	}
+	kept = make([]string, 0, len(lines))
+	for i, line := range lines {
+		if keep[i] {
+			kept = append(kept, line)
+		}
+	}
+	if len(kept) == 0 {
+		return nil, false
+	}
+	return kept, true
 }
 
 // parse modes for compactGoTest.

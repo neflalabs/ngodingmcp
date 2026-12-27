@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -119,5 +120,57 @@ func TestFormatSearchMatchesGroupsByPath(t *testing.T) {
 	want := "a.go (2 matches)\n  1: first\n  9: second\nb.go (1 match)\n  3: third\n"
 	if text != want {
 		t.Fatalf("grouped output =\n%q\nwant\n%q", text, want)
+	}
+}
+
+func TestCompactRTKFixturesBaseline(t *testing.T) {
+	cases := []struct {
+		name string
+		argv []string
+		file string
+	}{
+		{"go_test", []string{"go", "test", "-v", "./..."}, "testdata/rtk_gotest.txt"},
+		{"bun_test", []string{"bun", "test"}, "testdata/rtk_buntest.txt"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := os.ReadFile(tc.file)
+			if err != nil {
+				t.Fatalf("read fixture %s: %v", tc.file, err)
+			}
+			got, compacted := compactRunOutput(tc.argv, string(raw))
+			pct := 0.0
+			if len(raw) > 0 {
+				pct = (1.0 - float64(len(got))/float64(len(raw))) * 100.0
+			}
+			t.Logf("baseline %s: raw=%dB compacted=%dB saved=%.1f%% compacted_flag=%t",
+				tc.name, len(raw), len(got), pct, compacted)
+		})
+	}
+}
+
+func BenchmarkCompactGoTest(b *testing.B) {
+	raw, err := os.ReadFile("testdata/rtk_gotest.txt")
+	if err != nil {
+		b.Fatal(err)
+	}
+	in := string(raw)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_, _ = compactRunOutput([]string{"go", "test", "-v", "./..."}, in)
+	}
+}
+
+func BenchmarkCompactBunTest(b *testing.B) {
+	raw, err := os.ReadFile("testdata/rtk_buntest.txt")
+	if err != nil {
+		b.Fatal(err)
+	}
+	in := string(raw)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_, _ = compactRunOutput([]string{"bun", "test"}, in)
 	}
 }
