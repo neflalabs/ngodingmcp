@@ -301,11 +301,22 @@ func (g *Git) ViewGitHubRun(ctx context.Context, o GitHubRunViewOptions) (GitHub
 
 	if o.FailedLogs {
 		logsOut, truncated, logErr := g.ghTail(ctx, maxFailedLogBytes, "run", "view", idStr, "--log-failed")
+		if logErr == nil {
+			logsOut = strings.TrimSpace(logsOut)
+		}
+		// Reusable workflows (workflow_call) sometimes return empty output for
+		// `gh run view <id> --log-failed`; fall back to querying each failed job.
+		if logErr == nil && logsOut == "" {
+			jobLogs, jobTrunc, ok := g.fetchFailedJobLogs(ctx, detail.Jobs)
+			if ok {
+				logsOut = jobLogs
+				truncated = jobTrunc
+			}
+		}
 		if logErr != nil {
 			// If the run hasn't failed or has no failed logs yet, record note instead of failing whole view.
 			detail.FailedLogs = "(no failed step logs available: " + logErr.Error() + ")"
 		} else {
-			logsOut = strings.TrimSpace(logsOut)
 			if len(logsOut) > maxFailedLogBytes {
 				// Keep the tail of failed logs because errors are usually at the bottom.
 				logsOut = logsOut[len(logsOut)-maxFailedLogBytes:]
@@ -317,6 +328,50 @@ func (g *Git) ViewGitHubRun(ctx context.Context, o GitHubRunViewOptions) (GitHub
 	}
 
 	return detail, nil
+}
+
+func (g *Git) fetchFailedJobLogs(ctx context.Context, jobs []GitHubRunJob) (string, bool, bool) {
+	var failed []GitHubRunJob
+	for _, j := range jobs {
+		if j.DatabaseID > 0 && j.Conclusion == "failure" {
+			failed = append(failed, j)
+		}
+	}
+	if len(failed) == 0 {
+		return "", false, false
+	}
+	var sections []string
+	truncated := false
+	for _, j := range failed {
+		jobID := strconv.FormatInt(j.DatabaseID, 10)
+		out, trunc, err := g.ghTail(ctx, maxFailedLogBytes, "run", "view", "--job", jobID, "--log-failed")
+		if err != nil {
+			continue
+		}
+		out = strings.TrimSpace(out)
+		if out == "" {
+			out, trunc, err = g.ghTail(ctx, maxFailedLogBytes, "run", "view", "--job", jobID, "--log")
+			if err != nil {
+				continue
+			}
+			out = strings.TrimSpace(out)
+		}
+		if out == "" {
+			continue
+		}
+		if trunc {
+			truncated = true
+		}
+		if len(failed) > 1 {
+			sections = append(sections, "=== Job: "+j.Name+" ===\n"+out)
+		} else {
+			sections = append(sections, out)
+		}
+	}
+	if len(sections) == 0 {
+		return "", false, false
+	}
+	return strings.Join(sections, "\n\n"), truncated, true
 }
 
 // RerunGitHubRun triggers a re-run of a GitHub Actions workflow run (all jobs or failed jobs only).
