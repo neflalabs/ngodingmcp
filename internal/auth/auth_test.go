@@ -3,6 +3,7 @@ package auth
 import (
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 )
 
@@ -185,3 +186,25 @@ func TestMultiClientTokensMatchAndIsolateUI(t *testing.T) {
 		t.Fatalf("revoked client token still has label %q", got)
 	}
 }
+
+func TestAllowsOAuthConcurrentWithSetAuthMode(t *testing.T) {
+	a := testAuth()
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 200; i++ {
+			a.SetAuthMode("oauth")
+			a.SetAuthMode("token")
+			a.SetAuthMode("mixed")
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 600; i++ {
+			_ = a.AllowsOAuth()
+		}
+	}()
+	wg.Wait()
+}
+

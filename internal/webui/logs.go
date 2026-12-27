@@ -97,7 +97,9 @@ func (u *UI) handleLogsStream(w http.ResponseWriter, r *http.Request) {
 		"seq": lastSeq,
 		"op":  "hello",
 	})
-	_, _ = fmt.Fprintf(w, "data: %s\n\n", initPayload)
+	if _, err := fmt.Fprintf(w, "data: %s\n\n", initPayload); err != nil {
+		return
+	}
 	flusher.Flush()
 
 	if u.logBuf == nil {

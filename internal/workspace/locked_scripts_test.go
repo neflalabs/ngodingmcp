@@ -70,3 +70,40 @@ func TestLockScriptsGuardsMutations(t *testing.T) {
 		t.Fatalf("WriteFile(src/main.go) should remain allowed: %v", err)
 	}
 }
+
+func TestLockScriptsBlocksSearchReplace(t *testing.T) {
+	ws := newTestWorkspace(t)
+	mustWrite(t, ws, "package.json", `{"scripts":{"build":"echo needle"}}`)
+	mustWrite(t, ws, "src/main.go", "package main\n// needle\n")
+	ws.SetLockScripts(true)
+
+	// Dry-run must exclude locked scripts.
+	dry, err := ws.SearchReplace(".", "needle", "replaced", "", true, 10)
+	if err != nil {
+		t.Fatalf("dry-run SearchReplace: %v", err)
+	}
+	for _, f := range dry.Files {
+		if f.Path == "package.json" {
+			t.Fatalf("dry-run SearchReplace included locked script package.json: %+v", dry.Files)
+		}
+	}
+	if len(dry.Files) != 1 || dry.Files[0].Path != "src/main.go" {
+		t.Fatalf("dry-run SearchReplace files = %+v, want only src/main.go", dry.Files)
+	}
+
+	// Real write must update src/main.go and leave package.json untouched.
+	res, err := ws.SearchReplace(".", "needle", "replaced", "", false, 10)
+	if err != nil {
+		t.Fatalf("SearchReplace: %v", err)
+	}
+	if res.FilesChanged != 1 {
+		t.Fatalf("FilesChanged = %d, want 1 (%+v)", res.FilesChanged, res.Files)
+	}
+	gotPkg, err := ws.ReadFile("package.json", 0, 0)
+	if err != nil {
+		t.Fatalf("ReadFile(package.json): %v", err)
+	}
+	if gotPkg.Content != `{"scripts":{"build":"echo needle"}}` {
+		t.Fatalf("locked package.json was modified: %q", gotPkg.Content)
+	}
+}

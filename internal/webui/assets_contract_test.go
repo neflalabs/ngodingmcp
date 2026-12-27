@@ -157,3 +157,36 @@ func TestHTMLIconsExistInSprite(t *testing.T) {
 		}
 	}
 }
+
+func TestAcceptsGzipQualityZero(t *testing.T) {
+	cases := []struct {
+		header string
+		want   bool
+	}{
+		{"gzip", true},
+		{"br, gzip;q=0.8", true},
+		{"gzip;q=0", false},
+		{"gzip;q=0.0", false},
+		{"gzip;q=0.000", false},
+		{"gzip; q=0, br", false},
+		{"deflate, br", false},
+		{"", false},
+	}
+	for _, tc := range cases {
+		if got := acceptsGzip(tc.header); got != tc.want {
+			t.Errorf("acceptsGzip(%q) = %v, want %v", tc.header, got, tc.want)
+		}
+	}
+
+	ui := newTestUI(t)
+	req := httptest.NewRequest(http.MethodGet, "/static/style.css", nil)
+	req.Header.Set("Accept-Encoding", "gzip;q=0")
+	rec := httptest.NewRecorder()
+	ui.Static().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /static/style.css with gzip;q=0 = %d, want 200", rec.Code)
+	}
+	if ce := rec.Header().Get("Content-Encoding"); ce == "gzip" {
+		t.Fatalf("Content-Encoding = %q, must not be gzip when gzip;q=0", ce)
+	}
+}

@@ -430,3 +430,26 @@ func TestMatchCustomRuleBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckTierFlagsNormalizesBaseName(t *testing.T) {
+	blocked := []struct {
+		tier Tier
+		argv []string
+	}{
+		{TierRead, []string{"./gofmt", "-w", "main.go"}},
+		{TierRead, []string{"/usr/bin/go", "vet", "-fix", "./..."}},
+		{TierRead, []string{"./git", "branch", "-D", "feature"}},
+		{TierBuild, []string{"./git", "branch", "-D", "feature"}},
+		{TierRead, []string{"./node", "-e", "console.log(1)"}},
+		{TierBuild, []string{"/usr/local/bin/node", "-e", "console.log(1)"}},
+	}
+	for _, tc := range blocked {
+		err := checkTierFlags(tc.tier, tc.argv)
+		if !errors.Is(err, ErrNotAllowed) {
+			t.Errorf("checkTierFlags(%q, %v) = %v, want ErrNotAllowed", tc.tier, tc.argv, err)
+		}
+	}
+	if err := checkTierFlags(TierOps, []string{"./node", "-e", "console.log(1)"}); err != nil {
+		t.Errorf("checkTierFlags(ops, ./node -e) = %v, want nil", err)
+	}
+}

@@ -274,7 +274,11 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 		writeTokenError(w, http.StatusInternalServerError, "server_error", "could not issue token")
 		return
 	}
-	nextRefresh, err := randomSecret()
+	genRefresh := randomSecret
+	if s.testRandomSecret != nil {
+		genRefresh = s.testRandomSecret
+	}
+	nextRefresh, err := genRefresh()
 	if err != nil {
 		s.mu.Unlock()
 		writeTokenError(w, http.StatusInternalServerError, "server_error", "could not issue token")

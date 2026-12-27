@@ -4,10 +4,12 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"ngodingmcp/internal/logbuf"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -123,3 +125,75 @@ func TestHandleLogsStreamHelloAndLiveEntry(t *testing.T) {
 		t.Fatalf("unexpected live entry line: %q", entryLine)
 	}
 }
+
+type failAfterHelloWriter struct {
+	hdr     http.Header
+	writes  int
+	flushed atomic.Int32
+}
+
+func (f *failAfterHelloWriter) Header() http.Header { return f.hdr }
+func (f *failAfterHelloWriter) WriteHeader(int)     {}
+func (f *failAfterHelloWriter) Flush()              { f.flushed.Add(1) }
+func (f *failAfterHelloWriter) Write(p []byte) (int, error) {
+	f.writes++
+	if f.writes == 1 {
+		return len(p), nil
+	}
+	return 0, errors.New("broken pipe")
+}
+
+func TestHandleLogsStreamStopsOnWriteError(t *testing.T) {
+	buf := logbuf.New(10)
+	ui := New(nil, nil, "test")
+	ui.SetLogBuffer(buf)
+
+	req := httptest.NewRequest(http.MethodGet, "/logs/stream", nil)
+	w := &failAfterHelloWriter{hdr: make(http.Header)}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ui.handleLogsStream(w, req)
+	}()
+
+	// Wait briefly until hello is flushed, then emit an entry that triggers the write error.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if w.flushed.Load() >= 1 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	buf.Append(logbuf.Entry{Level: "info", Category: "mcp", Msg: "after_disconnect"})
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("handleLogsStream did not exit after write error")
+	}
+}
+
+type failOnHelloWriter struct {
+	hdr     http.Header
+	flushed int
+}
+
+func (f *failOnHelloWriter) Header() http.Header         { return f.hdr }
+func (f *failOnHelloWriter) WriteHeader(int)             {}
+func (f *failOnHelloWriter) Flush()                      { f.flushed++ }
+func (f *failOnHelloWriter) Write([]byte) (int, error)   { return 0, errors.New("broken pipe") }
+
+func TestHandleLogsStreamStopsOnHelloWriteError(t *testing.T) {
+	buf := logbuf.New(10)
+	ui := New(nil, nil, "test")
+	ui.SetLogBuffer(buf)
+
+	req := httptest.NewRequest(http.MethodGet, "/logs/stream", nil)
+	w := &failOnHelloWriter{hdr: make(http.Header)}
+	ui.handleLogsStream(w, req)
+	if w.flushed != 0 {
+		t.Fatalf("Flush called %d times after hello write error, want 0", w.flushed)
+	}
+}
+
+

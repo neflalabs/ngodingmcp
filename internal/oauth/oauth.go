@@ -83,6 +83,9 @@ type Server struct {
 	// testRotateGap pauses a rotation after the old token is consumed.
 	// Test-only: lets tests force the replay/rotation interleaving.
 	testRotateGap func()
+	// testRandomSecret overrides refresh token generation in tests to verify
+	// RNG failure never invalidates the caller's current refresh token.
+	testRandomSecret func() (string, error)
 }
 
 // authCode holds the PKCE inputs for a pending authorize request plus the
