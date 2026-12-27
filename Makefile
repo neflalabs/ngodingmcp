@@ -1,3 +1,5 @@
+.DEFAULT_GOAL := help
+
 BINARY := ngodingmcp
 PKG := ngodingmcp/internal/buildinfo
 
@@ -33,51 +35,87 @@ UNIT_FILE := $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/systemd/user/ngodingmcp.se
 TASKDEV_CLI ?= $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/ngodingmcp/skills/taskdev/scripts/taskdev_cli.py
 TASKDEV_ROOT ?= TaskDev
 
-.PHONY: build release clean test check version taskdev-validate taskdev-sync taskdev-next
+.PHONY: help build release version restart clean \
+	fmt fmt-check vet lint test test-race test-js check \
+	tools-update tools-budget \
+	taskdev-validate taskdev-sync taskdev-next
 
-# Static, self-contained binary (no libc dependency).
-build:
+help: ## Show available make targets
+	@awk 'BEGIN {FS = ":.*## "}; \
+		/^##@/ {printf "\n\033[1m%s\033[0m\n", substr($$0, 5)} \
+		/^[a-zA-Z0-9_.-]+:.*## / {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@echo ""
+
+##@ Build & Service
+
+build: ## Build static ./ngodingmcp binary (CGO_ENABLED=0)
 	CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BINARY) .
 
-# Cross-compiled binaries in dist/.
-release:
+release: ## Cross-compile release binaries into dist/
 	@mkdir -p dist
-	CGO_ENABLED=0 GOOS=linux  GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-linux-amd64 .
-	CGO_ENABLED=0 GOOS=linux  GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-linux-arm64 .
-	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-apple-amd64 .
-	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-apple-arm64 .
+	CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-linux-amd64 .
+	CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-linux-arm64 .
+	CGO_ENABLED=0 GOOS=darwin  GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-apple-amd64 .
+	CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-apple-arm64 .
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-windows-amd64.exe .
 	@ls -lh dist/
 
-# Build, then print the version of the new binary.
-version: build
+version: build ## Build and print embedded version
 	./$(BINARY) version
 
-test:
-	go test ./...
+restart: ## Restart ngodingmcp.service safely via CLI hook
+	./$(BINARY) restart
 
-taskdev-validate:
-	python3 "$(TASKDEV_CLI)" validate --root "$(TASKDEV_ROOT)"
-
-taskdev-sync:
-	python3 "$(TASKDEV_CLI)" sync --root "$(TASKDEV_ROOT)"
-
-taskdev-next:
-	python3 "$(TASKDEV_CLI)" next --root "$(TASKDEV_ROOT)"
-
-# The same checks as CI: gofmt, vet, staticcheck and the race-enabled tests.
-check:
-	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "not gofmt-clean:"; echo "$$out"; exit 1; fi
-	go vet ./...
-	go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./...
-	go test -count=1 -race ./...
-
-# Removes dist/ and ./ngodingmcp, but keeps the binary while the systemd user
-# service runs it, so `make clean` cannot break `ngodingmcp -d`.
-clean:
+clean: ## Remove dist/ (keeps ./ngodingmcp if systemd service runs it)
 	rm -rf dist
 	@if grep -qsF 'ExecStart="$(CURDIR)/$(BINARY)"' "$(UNIT_FILE)"; then \
 		echo "kept ./$(BINARY): ngodingmcp.service runs it (make build replaces it in place)"; \
 	else \
 		rm -f $(BINARY); echo "rm -f $(BINARY)"; \
 	fi
+
+##@ Verification & Quality
+
+fmt: ## Format all Go files with gofmt
+	gofmt -w .
+
+fmt-check: ## Fail if any Go file is not gofmt-clean
+	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "not gofmt-clean:"; echo "$$out"; exit 1; fi
+
+vet: ## Run go vet across all packages
+	go vet ./...
+
+lint: ## Run staticcheck (pinned version matching CI)
+	go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./...
+
+test: ## Run Go unit tests
+	go test ./...
+
+test-race: ## Run uncached Go tests with race detector (matches CI)
+	go test -count=1 -race ./...
+
+test-js: ## Syntax-check Web UI JavaScript files (requires node)
+	@command -v node >/dev/null 2>&1 || { echo "node not found; skipping test-js"; exit 0; }
+	@for f in internal/webui/web/*.js; do node --check "$$f" || exit 1; done
+	@echo "Web UI JS syntax OK"
+
+check: fmt-check vet lint test-js test-race ## Run full CI-parity checks (fmt-check, vet, lint, test-js, test-race)
+
+##@ MCP Tool Contract
+
+tools-update: ## Update testdata/tools.golden.json after tool schema changes
+	go test ./internal/mcpserver -run TestToolContract -args -update
+
+tools-budget: ## Check tools/list payload size budget
+	go test -v ./internal/mcpserver -run TestToolsListBudget
+
+##@ TaskDev
+
+taskdev-validate: ## Validate TaskDev structure and metadata
+	python3 "$(TASKDEV_CLI)" validate --root "$(TASKDEV_ROOT)"
+
+taskdev-sync: ## Sync TaskDev index files
+	python3 "$(TASKDEV_CLI)" sync --root "$(TASKDEV_ROOT)"
+
+taskdev-next: ## Show next pending TaskDev task
+	python3 "$(TASKDEV_CLI)" next --root "$(TASKDEV_ROOT)"

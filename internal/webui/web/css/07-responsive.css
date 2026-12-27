@@ -93,7 +93,7 @@ height: calc(100dvh - 46px);
 .node.active .node-actions,
 .node:focus-within .node-actions { display: flex; }
 .node-actions button { padding: 4px 7px; font-size: 11px; min-height: 28px; }
-.tab-close { width: 26px; height: 26px; }
+.tab-close-btn { width: 26px; height: 26px; }
 
 .editor-pane {
   height: 100%;
