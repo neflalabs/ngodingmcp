@@ -161,3 +161,43 @@ esac
 		t.Fatalf("expected fallback job log, got %q", detail.FailedLogs)
 	}
 }
+
+func TestGitHubActionsViewFallbackReportsError(t *testing.T) {
+	g, _ := newGit(t)
+	ctx := context.Background()
+	if _, err := g.Init(ctx, "main"); err != nil {
+		t.Fatal(err)
+	}
+
+	fakeGH(t, `
+case "$1 $2" in
+  "run view")
+    if [ "$3" = "--job" ] && [ "$4" = "111" ]; then
+      echo "job log fetch denied" >&2
+      exit 1
+    elif [ "$4" = "--log-failed" ]; then
+      exit 0
+    else
+      cat <<'JSON'
+{"databaseId":987654321,"number":88,"workflowName":"Release","displayTitle":"test reusable err","event":"push","headBranch":"main","headSha":"abcdef1234567890","status":"completed","conclusion":"failure","url":"https://example.invalid/actions/runs/987654321","createdAt":"2026-12-27T00:00:00Z","updatedAt":"2026-12-27T00:01:00Z","jobs":[{"databaseId":111,"name":"test / check","status":"completed","conclusion":"failure","startedAt":"2026-12-27T00:00:05Z","completedAt":"2026-12-27T00:00:55Z","steps":[{"number":1,"name":"test","status":"completed","conclusion":"failure"}]}]}
+JSON
+    fi
+    ;;
+  *)
+    echo "unexpected args: $@" >&2
+    exit 1
+    ;;
+esac
+`)
+
+	detail, err := g.ViewGitHubRun(ctx, GitHubRunViewOptions{
+		RunID:      987654321,
+		FailedLogs: true,
+	})
+	if err != nil {
+		t.Fatalf("ViewGitHubRun: %v", err)
+	}
+	if !strings.Contains(detail.FailedLogs, "no failed step logs available") || !strings.Contains(detail.FailedLogs, "job log fetch denied") {
+		t.Fatalf("expected surfaced fallback error, got %q", detail.FailedLogs)
+	}
+}
