@@ -18,7 +18,7 @@ import {
   ctx,
 } from "./core.js";
 import { initYoloUI } from "./yolo.js";
-import { initUpdateUI, refreshUpdateStatus } from "./updater.js";
+import { initUpdateUI, refreshUpdateStatus, refreshUpdateBackups } from "./updater.js";
 import { bindShortcuts } from "./shortcuts.js";
 import {
   openTabs,
@@ -476,6 +476,9 @@ function switchSettingsTab(tabName) {
     panel.classList.toggle("is-active", active);
     panel.hidden = !active;
   });
+  if (tabName === "updates") {
+    refreshUpdateBackups();
+  }
 }
 
 function arraysEqual(a, b) {

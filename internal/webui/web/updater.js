@@ -448,7 +448,19 @@ export function initUpdateUI({ openSettingsTab }) {
   }
   if (checkBtn) checkBtn.addEventListener("click", checkForUpdates);
   if (applyBtn) applyBtn.addEventListener("click", applyUpdate);
-  if (refreshBackupsBtn) refreshBackupsBtn.addEventListener("click", refreshUpdateBackups);
+  if (refreshBackupsBtn) {
+    refreshBackupsBtn.addEventListener("click", async () => {
+      const prev = refreshBackupsBtn.textContent;
+      refreshBackupsBtn.disabled = true;
+      refreshBackupsBtn.textContent = "Refreshing…";
+      try {
+        await refreshUpdateBackups({ reportError: true });
+      } finally {
+        refreshBackupsBtn.disabled = false;
+        refreshBackupsBtn.textContent = prev;
+      }
+    });
+  }
   if (pruneBackupsBtn) pruneBackupsBtn.addEventListener("click", pruneBackups);
   if (autoToggle) {
     autoToggle.addEventListener("change", async () => {
@@ -539,12 +551,23 @@ function renderUpdateBackups(data) {
   }
 }
 
-async function refreshUpdateBackups() {
+export async function refreshUpdateBackups({ reportError = false } = {}) {
+  const listEl = $("updateBackupsList");
   try {
     const data = await api("/update/backups");
     renderUpdateBackups(data);
-  } catch (_) {
-    // Non-admin or updater unconfigured; keep default empty hint.
+  } catch (err) {
+    const msg = (err && err.message) ? err.message : "request failed";
+    if (listEl) {
+      listEl.textContent = "";
+      const note = document.createElement("div");
+      note.className = "upload-hint";
+      note.textContent = `Failed to load snapshots: ${msg}`;
+      listEl.appendChild(note);
+    }
+    if (reportError) {
+      setStatus("backups: " + msg, true);
+    }
   }
 }
 
