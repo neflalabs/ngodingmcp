@@ -150,4 +150,3 @@ func TestUpdateBackupsListDeleteAndPrune(t *testing.T) {
 		t.Fatalf("DELETE /update/backups/%s = %d, want 200: %s", names[3], dw.Code, dw.Body.String())
 	}
 }
-

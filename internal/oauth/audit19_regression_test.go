@@ -109,4 +109,3 @@ func TestRefreshTokenGrantPreservesTokenOnRNGFailure(t *testing.T) {
 		t.Fatal("current refresh token was marked consumed despite RNG failure")
 	}
 }
-

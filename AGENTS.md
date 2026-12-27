@@ -48,7 +48,7 @@ editor, pencarian, inspect, dan git. Ada TUI (default), Web UI, dan mode
    (`read_files`). Gunakan `if_changed_since` untuk melewati file yang sama.
 4. Edit dengan `replace_text`/`edit_file`; `write_file` hanya untuk file baru
    atau rewrite total.
-5. Setelah perubahan: `go test ./...`; sebelum selesai: `make check`.
+5. Sebelum commit: jalankan `make gofmt` (wajib standar), lalu `go test ./...`; sebelum selesai: `make check`.
 
 ## Perintah
 

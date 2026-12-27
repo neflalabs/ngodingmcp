@@ -7,15 +7,13 @@ PKG := ngodingmcp/internal/buildinfo
 # The commit is embedded by go build itself. The CalVer line is
 #   - the exact v20* git tag on HEAD, if there is one;
 #   - VERSION when given: make release VERSION=v2026.12.0;
-#   - otherwise v<commit date>-dev, worked out by buildinfo, so `make build`
-#     and a plain `go build -o ngodingmcp .` print the same version.
+#   - otherwise v<YYYY.MM.tHH:MM>-dev, worked out by buildinfo from the commit
+#     time in local time, so `make build` and a plain `go build -o ngodingmcp .`
+#     print the same version.
 GIT_TAG := $(shell git describe --tags --match 'v20*' --exact-match 2>/dev/null)
-GIT_LATEST_TAG := $(shell git describe --tags --match 'v20*' --abbrev=0 2>/dev/null)
 ifeq ($(strip $(VERSION)),)
   ifneq ($(strip $(GIT_TAG)),)
     VERSION := $(GIT_TAG)
-  else ifneq ($(strip $(GIT_LATEST_TAG)),)
-    VERSION := $(GIT_LATEST_TAG)-dev
   endif
 endif
 BUILD_TIME := $(shell date -Iseconds)
@@ -36,7 +34,7 @@ TASKDEV_CLI ?= $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/ngodingmcp/skills/taskde
 TASKDEV_ROOT ?= TaskDev
 
 .PHONY: help build release version restart clean \
-	fmt fmt-check vet lint test test-race test-js check \
+	fmt gofmt fmt-check vet lint test test-race test-js check \
 	tools-update tools-budget \
 	taskdev-validate taskdev-sync taskdev-next
 
@@ -78,6 +76,8 @@ clean: ## Remove dist/ (keeps ./ngodingmcp if systemd service runs it)
 
 fmt: ## Format all Go files with gofmt
 	gofmt -w .
+
+gofmt: fmt ## Alias for fmt (standard step before commit)
 
 fmt-check: ## Fail if any Go file is not gofmt-clean
 	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "not gofmt-clean:"; echo "$$out"; exit 1; fi

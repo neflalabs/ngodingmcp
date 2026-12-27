@@ -207,4 +207,3 @@ func TestAllowsOAuthConcurrentWithSetAuthMode(t *testing.T) {
 	}()
 	wg.Wait()
 }
-

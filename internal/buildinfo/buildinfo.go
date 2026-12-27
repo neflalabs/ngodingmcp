@@ -2,15 +2,15 @@
 //
 // The version string has the form:
 //
-//	v2026.11.3+4deb6fa            release build (tag or VERSION) of commit 4deb6fa
-//	v2026.11.19-dev+4deb6fa       development build of a commit made on 2026-11-19 (UTC)
-//	v2026.11.19-dev+4deb6fa.dirty the same, built with uncommitted changes
-//	v0.0.0+dev                    no git information (go run, go test, source copy)
+//	v2026.11.3+4deb6fa                release build (tag or VERSION) of commit 4deb6fa
+//	v2026.11.t15:04-dev+4deb6fa       development build of a commit made at 15:04 local time
+//	v2026.11.t15:04-dev+4deb6fa.dirty the same, built with uncommitted changes
+//	v0.0.0+dev                        no git information (go run, go test, source copy)
 //
 // Nothing is bumped by hand. The CalVer part comes from the variable version
 // below when it is set at link time (`make build` on an exact v20* tag, or
 // `make release VERSION=v2026.12.0`); otherwise it is derived from the commit
-// date as v<YYYY.MM.DD>-dev. The commit part comes from the VCS stamp that
+// timestamp as v<YYYY.MM.tHH:MM>-dev in local time. The commit part comes from the VCS stamp that
 // `go build` embeds automatically inside a git checkout, so a plain
 // `go build -o ngodingmcp .` and `make build` give the same version. Any part
 // can be overridden at link time:
@@ -113,13 +113,13 @@ func resolve(o overrides, settings map[string]string, exeTime func() time.Time) 
 }
 
 // devVersion is the CalVer line of a build without a release version:
-// v<YYYY.MM.DD>-dev from the commit date in UTC, or v0.0.0 when the commit
-// date is unknown.
+// v<YYYY.MM.tHH:MM>-dev from the commit timestamp in local time, or v0.0.0
+// when the commit time is unknown.
 func devVersion(commitTime time.Time) string {
 	if commitTime.IsZero() {
 		return "v0.0.0"
 	}
-	return "v" + commitTime.UTC().Format("2006.01.02") + "-dev"
+	return "v" + commitTime.Local().Format("2006.01.t15:04") + "-dev"
 }
 
 // shortHash keeps the first 7 characters of a commit hash, like `git log --oneline`.

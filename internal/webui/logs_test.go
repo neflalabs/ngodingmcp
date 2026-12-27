@@ -178,10 +178,10 @@ type failOnHelloWriter struct {
 	flushed int
 }
 
-func (f *failOnHelloWriter) Header() http.Header         { return f.hdr }
-func (f *failOnHelloWriter) WriteHeader(int)             {}
-func (f *failOnHelloWriter) Flush()                      { f.flushed++ }
-func (f *failOnHelloWriter) Write([]byte) (int, error)   { return 0, errors.New("broken pipe") }
+func (f *failOnHelloWriter) Header() http.Header       { return f.hdr }
+func (f *failOnHelloWriter) WriteHeader(int)           {}
+func (f *failOnHelloWriter) Flush()                    { f.flushed++ }
+func (f *failOnHelloWriter) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
 
 func TestHandleLogsStreamStopsOnHelloWriteError(t *testing.T) {
 	buf := logbuf.New(10)
@@ -195,5 +195,3 @@ func TestHandleLogsStreamStopsOnHelloWriteError(t *testing.T) {
 		t.Fatalf("Flush called %d times after hello write error, want 0", w.flushed)
 	}
 }
-
-

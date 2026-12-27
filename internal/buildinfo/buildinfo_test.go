@@ -94,17 +94,19 @@ func TestResolve_EmptyBaseVersion(t *testing.T) {
 }
 
 // Without a linked-in release version the CalVer line comes from the commit
-// date (in UTC), so a plain `go build` needs no hand-bumped constant.
+// timestamp in local time as vYYYY.MM.tHH:MM-dev, so a plain `go build` needs
+// no hand-bumped constant.
 func TestResolve_CalVerFromCommitDate(t *testing.T) {
+	ts := time.Date(2026, 12, 27, 20, 30, 0, 0, time.Local)
+	vcsTime := ts.Format(time.RFC3339)
 	tests := []struct {
 		name     string
 		vcsTime  string
 		modified string
 		want     string
 	}{
-		{"clean", "2026-11-19T01:30:00Z", "false", "v2026.11.19-dev+4deb6fa"},
-		{"dirty", "2026-11-19T01:30:00Z", "true", "v2026.11.19-dev+4deb6fa.dirty"},
-		{"date is taken in UTC", "2026-11-19T08:30:00+09:00", "false", "v2026.11.18-dev+4deb6fa"},
+		{"clean", vcsTime, "false", "v2026.12.t20:30-dev+4deb6fa"},
+		{"dirty", vcsTime, "true", "v2026.12.t20:30-dev+4deb6fa.dirty"},
 		{"unparsable commit time", "soon", "false", "v0.0.0+4deb6fa"},
 	}
 	for _, tt := range tests {

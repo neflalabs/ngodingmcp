@@ -80,22 +80,22 @@ type Options struct {
 
 // Manager coordinates release checks, verification, atomic replacement, and restart.
 type Manager struct {
-	repo       string
-	infoFn     func() buildinfo.Info
-	goos       string
-	goarch     string
-	pubKey     ed25519.PublicKey
+	repo          string
+	infoFn        func() buildinfo.Info
+	goos          string
+	goarch        string
+	pubKey        ed25519.PublicKey
 	resolveExe    func() (string, error)
 	preflight     func(ctx context.Context, binPath, wantTag string) error
 	preflightExec func(ctx context.Context, binPath string) (string, error)
 	inUnit        func() bool
-	restart    func() (string, error)
-	autoCheck  func() bool
-	interval   time.Duration
-	logger     *slog.Logger
-	statePath  string
-	metaClient *httpClient
-	dlClient   *httpClient
+	restart       func() (string, error)
+	autoCheck     func() bool
+	interval      time.Duration
+	logger        *slog.Logger
+	statePath     string
+	metaClient    *httpClient
+	dlClient      *httpClient
 
 	checkMu      sync.Mutex
 	checking     bool
@@ -158,22 +158,22 @@ func New(opts Options) *Manager {
 		logger = slog.Default()
 	}
 	m := &Manager{
-		repo:       repo,
-		infoFn:     infoFn,
-		goos:       goos,
-		goarch:     goarch,
-		pubKey:     pubKey,
+		repo:          repo,
+		infoFn:        infoFn,
+		goos:          goos,
+		goarch:        goarch,
+		pubKey:        pubKey,
 		resolveExe:    resolveExe,
 		preflight:     preflight,
 		preflightExec: preflightExec,
 		inUnit:        inUnit,
-		restart:    opts.Restart,
-		autoCheck:  opts.AutoCheck,
-		interval:   interval,
-		logger:     logger,
-		statePath:  strings.TrimSpace(opts.StatePath),
-		metaClient: newHTTPClient(DefaultCheckTimeout, opts.Testing),
-		dlClient:   newHTTPClient(DefaultDownloadTimeout, opts.Testing),
+		restart:       opts.Restart,
+		autoCheck:     opts.AutoCheck,
+		interval:      interval,
+		logger:        logger,
+		statePath:     strings.TrimSpace(opts.StatePath),
+		metaClient:    newHTTPClient(DefaultCheckTimeout, opts.Testing),
+		dlClient:      newHTTPClient(DefaultDownloadTimeout, opts.Testing),
 	}
 	m.loadState()
 	return m
