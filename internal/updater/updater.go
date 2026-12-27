@@ -68,6 +68,7 @@ type Options struct {
 	PublicKey     ed25519.PublicKey
 	ResolveExe    func() (string, error)
 	Preflight     func(ctx context.Context, binPath, wantTag string) error
+	PreflightExec func(ctx context.Context, binPath string) (string, error)
 	InUnit        func() bool
 	Restart       func() (string, error)
 	AutoCheck     func() bool
@@ -84,9 +85,10 @@ type Manager struct {
 	goos       string
 	goarch     string
 	pubKey     ed25519.PublicKey
-	resolveExe func() (string, error)
-	preflight  func(ctx context.Context, binPath, wantTag string) error
-	inUnit     func() bool
+	resolveExe    func() (string, error)
+	preflight     func(ctx context.Context, binPath, wantTag string) error
+	preflightExec func(ctx context.Context, binPath string) (string, error)
+	inUnit        func() bool
 	restart    func() (string, error)
 	autoCheck  func() bool
 	interval   time.Duration
@@ -139,6 +141,10 @@ func New(opts Options) *Manager {
 	if preflight == nil {
 		preflight = PreflightVersion
 	}
+	preflightExec := opts.PreflightExec
+	if preflightExec == nil {
+		preflightExec = PreflightExecutable
+	}
 	inUnit := opts.InUnit
 	if inUnit == nil {
 		inUnit = func() bool { return false }
@@ -157,9 +163,10 @@ func New(opts Options) *Manager {
 		goos:       goos,
 		goarch:     goarch,
 		pubKey:     pubKey,
-		resolveExe: resolveExe,
-		preflight:  preflight,
-		inUnit:     inUnit,
+		resolveExe:    resolveExe,
+		preflight:     preflight,
+		preflightExec: preflightExec,
+		inUnit:        inUnit,
 		restart:    opts.Restart,
 		autoCheck:  opts.AutoCheck,
 		interval:   interval,
@@ -457,11 +464,16 @@ func (m *Manager) Apply(ctx context.Context) (*ApplyResult, error) {
 	}
 
 	m.setProgress("installing", binAsset.Size, binAsset.Size, "Replacing binary atomically…")
-	backupPath, err := AtomicReplace(targetExe, tmpPath)
+	backupPath, err := AtomicReplaceWithVersion(targetExe, tmpPath, info.Version())
 	if err != nil {
 		return applyErr(err)
 	}
 	cleanupTmp = false
+	if pruned, perr := PruneBackups(targetExe, DefaultBackupKeepLast); perr != nil {
+		m.logger.Warn("auto-prune updater backups failed", "err", perr)
+	} else if len(pruned.Removed) > 0 {
+		m.logger.Info("pruned old updater backups", "removed", len(pruned.Removed), "freedBytes", pruned.FreedBytes)
+	}
 
 	m.logger.Info("updated ngodingmcp binary", "from", info.Version(), "to", rel.TagName, "backup", backupPath)
 
@@ -484,6 +496,81 @@ func (m *Manager) Apply(ctx context.Context) (*ApplyResult, error) {
 	res.Message = fmt.Sprintf("Binary updated to %s. Restart NgodingMCP manually to run the new version.", rel.TagName)
 	m.setProgress("done", binAsset.Size, binAsset.Size, res.Message)
 	return res, nil
+}
+
+// ListBackups lists retained .nfla.prev snapshots next to the running binary.
+func (m *Manager) ListBackups() ([]BackupEntry, error) {
+	targetExe, err := m.resolveExe()
+	if err != nil {
+		return nil, err
+	}
+	return ListBackups(targetExe)
+}
+
+// Rollback restores a validated .nfla.prev snapshot while saving the currently
+// active binary as a new snapshot so the user can move backward or forward.
+func (m *Manager) Rollback(ctx context.Context, name string) (*RollbackResult, error) {
+	if !m.applying.CompareAndSwap(false, true) {
+		return nil, errors.New("an update or rollback is already in progress")
+	}
+	defer m.applying.Store(false)
+
+	targetExe, err := m.resolveExe()
+	if err != nil {
+		return nil, err
+	}
+	info := m.infoFn()
+	res, err := rollbackExecutable(ctx, targetExe, name, info.Version(), m.preflightExec)
+	if err != nil {
+		return nil, err
+	}
+	m.logger.Info("rolled back ngodingmcp binary", "from", info.Version(), "to", res.RestoredVer, "backup", res.RestoredFrom, "savedActive", res.SavedActive)
+
+	if m.inUnit() && m.restart != nil {
+		m.setProgress("restarting", 0, 0, "Restarting ngodingmcp.service…")
+		msg, rerr := m.restart()
+		if rerr != nil {
+			res.Message = fmt.Sprintf("Restored %s, but restart failed: %v", res.RestoredVer, rerr)
+			return &res, nil
+		}
+		res.Restarted = true
+		res.Message = msg
+		return &res, nil
+	}
+	res.Message = fmt.Sprintf("Restored %s from %s. Restart NgodingMCP manually to run it.", res.RestoredVer, res.RestoredFrom)
+	return &res, nil
+}
+
+// DeleteBackup removes one validated .nfla.prev snapshot next to the running binary.
+func (m *Manager) DeleteBackup(name string) error {
+	if !m.applying.CompareAndSwap(false, true) {
+		return errors.New("an update or rollback is already in progress")
+	}
+	defer m.applying.Store(false)
+
+	targetExe, err := m.resolveExe()
+	if err != nil {
+		return err
+	}
+	return DeleteBackup(targetExe, name)
+}
+
+// PruneBackups deletes the oldest .nfla.prev snapshots beyond keepLast.
+func (m *Manager) PruneBackups(keepLast int) (*PruneResult, error) {
+	if !m.applying.CompareAndSwap(false, true) {
+		return nil, errors.New("an update or rollback is already in progress")
+	}
+	defer m.applying.Store(false)
+
+	targetExe, err := m.resolveExe()
+	if err != nil {
+		return nil, err
+	}
+	res, err := PruneBackups(targetExe, keepLast)
+	if err != nil {
+		return nil, err
+	}
+	return &res, nil
 }
 
 func findAsset(rel *githubRelease, name string) *githubAsset {

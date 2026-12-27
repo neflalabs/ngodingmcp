@@ -438,6 +438,8 @@ export function initUpdateUI({ openSettingsTab }) {
   const checkBtn = $("btnCheckUpdates");
   const applyBtn = $("btnApplyUpdate");
   const autoToggle = $("settingsAutoUpdateCheck");
+  const refreshBackupsBtn = $("btnRefreshBackups");
+  const pruneBackupsBtn = $("btnPruneBackups");
 
   if (pill) pill.addEventListener("click", () => openSettingsTab("updates"));
   if (verEl) {
@@ -446,6 +448,8 @@ export function initUpdateUI({ openSettingsTab }) {
   }
   if (checkBtn) checkBtn.addEventListener("click", checkForUpdates);
   if (applyBtn) applyBtn.addEventListener("click", applyUpdate);
+  if (refreshBackupsBtn) refreshBackupsBtn.addEventListener("click", refreshUpdateBackups);
+  if (pruneBackupsBtn) pruneBackupsBtn.addEventListener("click", pruneBackups);
   if (autoToggle) {
     autoToggle.addEventListener("change", async () => {
       try {
@@ -462,4 +466,151 @@ export function initUpdateUI({ openSettingsTab }) {
   }
 
   refreshUpdateStatus();
+  refreshUpdateBackups();
+}
+
+function renderUpdateBackups(data) {
+  const listEl = $("updateBackupsList");
+  const hintEl = $("updateBackupsHint");
+  if (!listEl) return;
+  const backups = (data && Array.isArray(data.backups)) ? data.backups : [];
+  const keepLast = (data && typeof data.keepLast === "number") ? data.keepLast : 3;
+  if (hintEl) {
+    hintEl.textContent = `Auto-keeps the ${keepLast} newest .nfla.prev snapshots. Restore saves the active binary first so you can move backward or forward.`;
+  }
+  listEl.textContent = "";
+  if (backups.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "upload-hint";
+    empty.textContent = "No .nfla.prev snapshots found.";
+    listEl.appendChild(empty);
+    return;
+  }
+  for (const item of backups) {
+    const row = document.createElement("div");
+    row.className = "update-backup-row";
+
+    const main = document.createElement("div");
+    main.className = "update-backup-main";
+
+    const title = document.createElement("div");
+    title.className = "update-backup-title";
+    const ver = document.createElement("span");
+    ver.textContent = item.version || "unknown";
+    title.appendChild(ver);
+    if (item.isCurrentMatch) {
+      const badge = document.createElement("span");
+      badge.className = "tier-badge";
+      badge.textContent = "Current";
+      title.appendChild(badge);
+    }
+
+    const name = document.createElement("div");
+    name.className = "update-backup-name";
+    name.textContent = item.name;
+
+    const meta = document.createElement("div");
+    meta.className = "update-backup-meta";
+    const ts = item.createdAt ? new Date(item.createdAt).toLocaleString() : "-";
+    meta.textContent = `${formatBytes(item.sizeBytes || 0)} · ${ts}`;
+
+    main.append(title, name, meta);
+
+    const btns = document.createElement("div");
+    btns.className = "update-backup-btns";
+
+    const restoreBtn = document.createElement("button");
+    restoreBtn.type = "button";
+    restoreBtn.className = "ghost";
+    restoreBtn.textContent = "Restore";
+    restoreBtn.disabled = Boolean(item.isCurrentMatch) || updating;
+    restoreBtn.addEventListener("click", () => restoreBackup(item));
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "ghost danger";
+    delBtn.textContent = "Delete";
+    delBtn.disabled = updating;
+    delBtn.addEventListener("click", () => deleteBackup(item));
+
+    btns.append(restoreBtn, delBtn);
+    row.append(main, btns);
+    listEl.appendChild(row);
+  }
+}
+
+async function refreshUpdateBackups() {
+  try {
+    const data = await api("/update/backups");
+    renderUpdateBackups(data);
+  } catch (_) {
+    // Non-admin or updater unconfigured; keep default empty hint.
+  }
+}
+
+async function restoreBackup(item) {
+  if (!item || !item.name || updating) return;
+  const ok = await uiConfirm(
+    `Restore ${item.version || item.name}? The currently active binary will be saved as a .nfla.prev snapshot so you can roll back or forward anytime.`,
+    { title: "Restore backup snapshot", okLabel: "Restore" },
+  );
+  if (!ok) return;
+  updating = true;
+  let waitingRestart = false;
+  try {
+    setStatus("restoring " + (item.version || item.name) + "…", false);
+    const res = await api("/update/rollback", { method: "POST", body: { name: item.name } });
+    if (res && res.restarting) {
+      waitingRestart = true;
+      pollUntilVersion(res.restoredVersion || "");
+    } else {
+      await uiAlert((res && res.message) || "Snapshot restored. Restart NgodingMCP manually.", {
+        title: "Restore complete",
+      });
+    }
+  } catch (err) {
+    setStatus("restore failed: " + err.message, true);
+    await uiAlert("Restore failed: " + err.message, { title: "Restore failed" });
+  } finally {
+    if (!waitingRestart) {
+      updating = false;
+      await refreshUpdateBackups();
+    }
+  }
+}
+
+async function deleteBackup(item) {
+  if (!item || !item.name || updating) return;
+  const ok = await uiConfirm(
+    `Delete snapshot ${item.name} (${formatBytes(item.sizeBytes || 0)})? This cannot be undone.`,
+    { title: "Delete backup", okLabel: "Delete" },
+  );
+  if (!ok) return;
+  try {
+    await api("/update/backups/" + encodeURIComponent(item.name), { method: "DELETE" });
+    setStatus("deleted backup " + item.name, false);
+    await refreshUpdateBackups();
+  } catch (err) {
+    setStatus("delete backup failed: " + err.message, true);
+    await uiAlert("Delete backup failed: " + err.message, { title: "Delete failed" });
+  }
+}
+
+async function pruneBackups() {
+  if (updating) return;
+  const ok = await uiConfirm(
+    "Remove older .nfla.prev snapshots and keep only the 3 newest?",
+    { title: "Prune old backups", okLabel: "Prune" },
+  );
+  if (!ok) return;
+  try {
+    const res = await api("/update/backups/prune", { method: "POST", body: { keepLast: 3 } });
+    const count = (res && Array.isArray(res.removed)) ? res.removed.length : 0;
+    const freed = (res && res.freedBytes) ? formatBytes(res.freedBytes) : "0 B";
+    setStatus(`pruned ${count} backup(s), freed ${freed}`, false);
+    await refreshUpdateBackups();
+  } catch (err) {
+    setStatus("prune failed: " + err.message, true);
+    await uiAlert("Prune failed: " + err.message, { title: "Prune failed" });
+  }
 }

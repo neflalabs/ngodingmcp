@@ -1,7 +1,10 @@
 # Hasil build
 /ngodingmcp
+/ngodingmcp.prev
+*.nfla.prev
 /dist/
 *.exe
+*.old
 *.test
 
 # Coverage / profiling

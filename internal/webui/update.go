@@ -15,6 +15,10 @@ func (u *UI) addUpdateRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /update/check", u.handleUpdateCheck)
 	mux.HandleFunc("POST /update/apply", u.handleUpdateApply)
 	mux.HandleFunc("PUT /update/config", u.handleUpdateConfig)
+	mux.HandleFunc("GET /update/backups", u.handleUpdateBackupsList)
+	mux.HandleFunc("POST /update/rollback", u.handleUpdateRollback)
+	mux.HandleFunc("DELETE /update/backups/{name}", u.handleUpdateBackupDelete)
+	mux.HandleFunc("POST /update/backups/prune", u.handleUpdateBackupsPrune)
 }
 
 func (u *UI) handleUpdateStatus(w http.ResponseWriter, r *http.Request) {
@@ -76,4 +80,76 @@ func (u *UI) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, u.updater.Status())
+}
+
+func (u *UI) handleUpdateBackupsList(w http.ResponseWriter, r *http.Request) {
+	if u.updater == nil {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "updater is not configured"})
+		return
+	}
+	items, err := u.updater.ListBackups()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"backups":  items,
+		"keepLast": updater.DefaultBackupKeepLast,
+	})
+}
+
+func (u *UI) handleUpdateRollback(w http.ResponseWriter, r *http.Request) {
+	if u.updater == nil {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "updater is not configured"})
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, err)
+		return
+	}
+	res, err := u.updater.Rollback(r.Context(), req.Name)
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusAccepted, res)
+}
+
+func (u *UI) handleUpdateBackupDelete(w http.ResponseWriter, r *http.Request) {
+	if u.updater == nil {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "updater is not configured"})
+		return
+	}
+	name := r.PathValue("name")
+	if err := u.updater.DeleteBackup(name); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": name})
+}
+
+func (u *UI) handleUpdateBackupsPrune(w http.ResponseWriter, r *http.Request) {
+	if u.updater == nil {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "updater is not configured"})
+		return
+	}
+	var req struct {
+		KeepLast *int `json:"keepLast"`
+	}
+	if r.Body != nil {
+		_ = decodeJSON(r, &req)
+	}
+	keepLast := updater.DefaultBackupKeepLast
+	if req.KeepLast != nil {
+		keepLast = *req.KeepLast
+	}
+	res, err := u.updater.PruneBackups(keepLast)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }

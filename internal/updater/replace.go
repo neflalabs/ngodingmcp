@@ -6,10 +6,43 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
 )
+
+const (
+	// BackupSuffix distinguishes NgodingMCP updater backups from generic .prev files.
+	BackupSuffix = ".nfla.prev"
+	// DefaultBackupKeepLast caps retained backups after Apply unless pruned manually.
+	DefaultBackupKeepLast = 3
+)
+
+var unsafeBackupVersionRE = regexp.MustCompile(`[^a-zA-Z0-9._+-]+`)
+
+// sanitizeBackupVersion turns a version string into a safe single path segment token.
+func sanitizeBackupVersion(version string) string {
+	v := strings.TrimSpace(version)
+	if v == "" {
+		return "unknown"
+	}
+	v = unsafeBackupVersionRE.ReplaceAllString(v, "-")
+	v = strings.Trim(v, ".-_")
+	if v == "" {
+		return "unknown"
+	}
+	if len(v) > 64 {
+		v = v[:64]
+	}
+	return v
+}
+
+func backupFileName(targetExe, version string, now time.Time) string {
+	base := filepath.Base(targetExe)
+	ver := sanitizeBackupVersion(version)
+	return fmt.Sprintf("%s.%s.%d%s", base, ver, now.UTC().Unix(), BackupSuffix)
+}
 
 // ResolveExecutable returns the absolute, symlink-resolved path of the running
 // binary so portable installs always stage and replace in place.
@@ -38,6 +71,27 @@ func CheckWritable(targetExe string) error {
 	return nil
 }
 
+// PreflightExecutable runs `<binPath> version` with a short timeout and verifies
+// it exits 0 and prints a line starting with "ngodingmcp ". Returns the reported version token.
+func PreflightExecutable(ctx context.Context, binPath string) (string, error) {
+	pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(pctx, binPath, "version").CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("preflight version check failed: %w", err)
+	}
+	firstLine := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
+	if !strings.HasPrefix(firstLine, "ngodingmcp ") {
+		return "", fmt.Errorf("preflight version mismatch: got %q, want prefix %q", firstLine, "ngodingmcp ")
+	}
+	rest := strings.TrimSpace(strings.TrimPrefix(firstLine, "ngodingmcp "))
+	fields := strings.Fields(rest)
+	if len(fields) == 0 {
+		return "unknown", nil
+	}
+	return fields[0], nil
+}
+
 // PreflightVersion runs `<binPath> version` with a short timeout to verify that
 // the downloaded file executes cleanly on this host and reports wantTag.
 func PreflightVersion(ctx context.Context, binPath, wantTag string) error {
@@ -55,16 +109,24 @@ func PreflightVersion(ctx context.Context, binPath, wantTag string) error {
 	return nil
 }
 
-// AtomicReplace swaps tmpPath onto targetExe within the same directory.
-// On Unix, it keeps a single-generation hardlink backup at targetExe+".prev"
-// and fsyncs the parent directory. On Windows, it moves the running binary to
-// targetExe+".old" first since Windows refuses to overwrite an active image.
+// AtomicReplace swaps tmpPath onto targetExe within the same directory and
+// keeps a .nfla.prev backup of the previous binary.
 func AtomicReplace(targetExe, tmpPath string) (string, error) {
+	return AtomicReplaceWithVersion(targetExe, tmpPath, "")
+}
+
+// AtomicReplaceWithVersion swaps tmpPath onto targetExe within the same directory.
+// On Unix, it keeps a hardlink backup named `<base>.<version>.<unix-ts>.nfla.prev`
+// and skips creating a duplicate if an existing backup already has the same SHA-256.
+// On Windows, it moves the running binary aside first since Windows refuses to
+// overwrite an active image.
+func AtomicReplaceWithVersion(targetExe, tmpPath, version string) (string, error) {
 	if err := os.Chmod(tmpPath, 0o755); err != nil {
 		return "", fmt.Errorf("chmod staged binary: %w", err)
 	}
+	dir := filepath.Dir(targetExe)
 	if runtime.GOOS == "windows" {
-		backup := targetExe + ".old"
+		backup := filepath.Join(dir, backupFileName(targetExe, version, time.Now()))
 		_ = os.Remove(backup)
 		if err := os.Rename(targetExe, backup); err != nil {
 			return "", fmt.Errorf("move old binary aside: %w", err)
@@ -76,20 +138,40 @@ func AtomicReplace(targetExe, tmpPath string) (string, error) {
 		return backup, nil
 	}
 
-	backup := targetExe + ".prev"
-	if _, err := os.Stat(targetExe); err == nil {
-		_ = os.Remove(backup)
-		if err := os.Link(targetExe, backup); err != nil {
-			backup = ""
+	backup := ""
+	if fi, err := os.Lstat(targetExe); err == nil && fi.Mode().IsRegular() {
+		if existing, ok := findMatchingBackup(targetExe, targetExe); ok {
+			backup = existing
+		} else {
+			cand := uniqueBackupPath(targetExe, version, time.Now())
+			if err := os.Link(targetExe, cand); err == nil {
+				backup = cand
+			}
 		}
-	} else {
-		backup = ""
 	}
 	if err := os.Rename(tmpPath, targetExe); err != nil {
 		return backup, fmt.Errorf("replace binary: %w", err)
 	}
-	syncDir(filepath.Dir(targetExe))
+	syncDir(dir)
 	return backup, nil
+}
+
+func uniqueBackupPath(targetExe, version string, now time.Time) string {
+	dir := filepath.Dir(targetExe)
+	base := filepath.Base(targetExe)
+	ver := sanitizeBackupVersion(version)
+	ts := now.UTC().Unix()
+	cand := filepath.Join(dir, fmt.Sprintf("%s.%s.%d%s", base, ver, ts, BackupSuffix))
+	if _, err := os.Lstat(cand); os.IsNotExist(err) {
+		return cand
+	}
+	for i := 1; i < 1000; i++ {
+		next := filepath.Join(dir, fmt.Sprintf("%s.%s.%d-%d%s", base, ver, ts, i, BackupSuffix))
+		if _, err := os.Lstat(next); os.IsNotExist(err) {
+			return next
+		}
+	}
+	return cand
 }
 
 func syncDir(dir string) {

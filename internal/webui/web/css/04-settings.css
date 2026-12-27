@@ -711,3 +711,66 @@ progress.stats-bar::-moz-progress-bar {
 }
 .update-meta-k { color: var(--muted); }
 .update-meta-v { font-family: var(--mono); font-size: 11.5px; word-break: break-all; }
+
+.update-backups {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-2);
+}
+.update-backups-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.update-backups-actions {
+  display: flex;
+  gap: 6px;
+}
+.update-backups-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.update-backup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.update-backup-main {
+  min-width: 0;
+  flex: 1 1 200px;
+}
+.update-backup-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.update-backup-name {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  word-break: break-all;
+}
+.update-backup-meta {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.update-backup-btns {
+  display: flex;
+  gap: 6px;
+}

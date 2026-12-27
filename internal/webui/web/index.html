@@ -597,6 +597,22 @@
           </div>
         </details>
 
+        <div class="update-backups" id="updateBackupsSection">
+          <div class="update-backups-head">
+            <div>
+              <div class="tier-card-title">Backup Snapshots (<code>.nfla.prev</code>)</div>
+              <div class="upload-hint" id="updateBackupsHint">Auto-keeps the 3 newest snapshots. Restore saves the active binary first so you can move backward or forward.</div>
+            </div>
+            <div class="update-backups-actions">
+              <button type="button" class="ghost" id="btnRefreshBackups">Refresh</button>
+              <button type="button" class="ghost" id="btnPruneBackups">Prune old</button>
+            </div>
+          </div>
+          <div class="update-backups-list" id="updateBackupsList">
+            <div class="upload-hint">No snapshots found.</div>
+          </div>
+        </div>
+
         <div class="form-group">
           <label class="checkbox-row" for="settingsAutoUpdateCheck"><input type="checkbox" id="settingsAutoUpdateCheck"> Check for updates automatically (every 6 hours)</label>
           <div class="upload-hint">Never downloads, replaces, or restarts without your confirmation.</div>

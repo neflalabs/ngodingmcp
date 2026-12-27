@@ -1,8 +1,11 @@
 package webui
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -34,7 +37,7 @@ func TestUpdateEndpointsAuthzAndStatus(t *testing.T) {
 		t.Fatalf("expected isDevBuild:true, got %s", rec.Body.String())
 	}
 
-	// Non-admin principal gets 403 on both status and apply.
+	// Non-admin principal gets 403 on status, apply, and backup endpoints.
 	for _, tc := range []struct {
 		method string
 		path   string
@@ -43,6 +46,10 @@ func TestUpdateEndpointsAuthzAndStatus(t *testing.T) {
 		{http.MethodPost, "/update/check"},
 		{http.MethodPost, "/update/apply"},
 		{http.MethodPut, "/update/config"},
+		{http.MethodGet, "/update/backups"},
+		{http.MethodPost, "/update/rollback"},
+		{http.MethodDelete, "/update/backups/ngodingmcp.v1.1.nfla.prev"},
+		{http.MethodPost, "/update/backups/prune"},
 	} {
 		r := httptest.NewRequest(tc.method, tc.path, nil)
 		r = r.WithContext(auth.WithPrincipal(r.Context(), auth.Principal{
@@ -68,3 +75,79 @@ func TestUpdateEndpointsAuthzAndStatus(t *testing.T) {
 		t.Fatalf("GET /update/status (client_token) = %d, want 403", wc.Code)
 	}
 }
+
+func TestUpdateBackupsListDeleteAndPrune(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "ngodingmcp")
+	if err := os.WriteFile(target, []byte("current"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{
+		"ngodingmcp.v2026.12.1.1700000001.nfla.prev",
+		"ngodingmcp.v2026.12.2.1700000002.nfla.prev",
+		"ngodingmcp.v2026.12.3.1700000003.nfla.prev",
+		"ngodingmcp.v2026.12.4.1700000004.nfla.prev",
+	}
+	for _, n := range names {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte(n), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ui := newTestUI(t)
+	ui.SetUpdater(updater.New(updater.Options{
+		CurrentInfo: func() buildinfo.Info { return buildinfo.Info{Base: "v2026.12.5"} },
+		ResolveExe:  func() (string, error) { return target, nil },
+		InUnit:      func() bool { return false },
+	}))
+	api := ui.API()
+	admin := auth.Principal{
+		Method: "session",
+		Scopes: map[auth.Scope]bool{auth.ScopeAdmin: true, auth.ScopeRead: true, auth.ScopeWrite: true},
+	}
+
+	// List
+	req := httptest.NewRequest(http.MethodGet, "/update/backups", nil)
+	req = req.WithContext(auth.WithPrincipal(req.Context(), admin))
+	rec := httptest.NewRecorder()
+	api.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /update/backups = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	var listResp struct {
+		Backups  []updater.BackupEntry `json:"backups"`
+		KeepLast int                   `json:"keepLast"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listResp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(listResp.Backups) != 4 || listResp.KeepLast != updater.DefaultBackupKeepLast {
+		t.Fatalf("unexpected list response: %+v", listResp)
+	}
+
+	// Prune default (3)
+	pr := httptest.NewRequest(http.MethodPost, "/update/backups/prune", strings.NewReader(`{}`))
+	pr = pr.WithContext(auth.WithPrincipal(pr.Context(), admin))
+	pw := httptest.NewRecorder()
+	api.ServeHTTP(pw, pr)
+	if pw.Code != http.StatusOK {
+		t.Fatalf("POST /update/backups/prune = %d, want 200: %s", pw.Code, pw.Body.String())
+	}
+	var pruneResp updater.PruneResult
+	if err := json.Unmarshal(pw.Body.Bytes(), &pruneResp); err != nil {
+		t.Fatalf("decode prune: %v", err)
+	}
+	if len(pruneResp.Removed) != 1 || pruneResp.Remaining != 3 {
+		t.Fatalf("unexpected pruneResp: %+v", pruneResp)
+	}
+
+	// Delete one
+	dr := httptest.NewRequest(http.MethodDelete, "/update/backups/"+names[3], nil)
+	dr = dr.WithContext(auth.WithPrincipal(dr.Context(), admin))
+	dw := httptest.NewRecorder()
+	api.ServeHTTP(dw, dr)
+	if dw.Code != http.StatusOK {
+		t.Fatalf("DELETE /update/backups/%s = %d, want 200: %s", names[3], dw.Code, dw.Body.String())
+	}
+}
+
