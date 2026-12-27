@@ -196,7 +196,7 @@ function renderUpdateUI(st) {
   const checkedEl = $("updateMetaChecked");
 
   if (curEl) curEl.textContent = st.currentVersion || "unknown";
-  const showCompare = Boolean(st.updateAvailable && !st.isDevBuild);
+  const showCompare = Boolean(st.updateAvailable);
   if (arrowEl) arrowEl.classList.toggle("hidden", !showCompare);
   if (targetEl) {
     targetEl.classList.toggle("hidden", !showCompare);
@@ -274,8 +274,6 @@ function renderUpdateUI(st) {
     applyBtn.disabled = updating || !st.canApply;
     if (updating) {
       applyBtn.textContent = "Updating…";
-    } else if (st.isDevBuild) {
-      applyBtn.textContent = "Disabled (dev build)";
     } else if (!st.updateAvailable) {
       applyBtn.textContent = "Up to date";
     } else if (!st.canApply) {

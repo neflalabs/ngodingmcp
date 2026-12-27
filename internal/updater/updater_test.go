@@ -238,6 +238,80 @@ func TestCheckApplyAndRestartOnce(t *testing.T) {
 	}
 }
 
+func TestDevBuildCanCheckAndApply(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	binData := []byte("signed-release-binary")
+	sum := sha256.Sum256(binData)
+	hexSum := hex.EncodeToString(sum[:])
+	checksums := []byte(fmt.Sprintf("%s  ngodingmcp-linux-amd64\n", hexSum))
+	sigB64 := []byte(base64.StdEncoding.EncodeToString(ed25519.Sign(priv, checksums)))
+
+	var srv *httptest.Server
+	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/neflalabs/ngodingmcp/releases/latest":
+			_ = json.NewEncoder(w).Encode(githubRelease{
+				TagName: "v2026.12.5",
+				HTMLURL: srv.URL + "/release/v2026.12.5",
+				Assets: []githubAsset{
+					{Name: "ngodingmcp-linux-amd64", Size: int64(len(binData)), BrowserDownloadURL: srv.URL + "/dl/bin"},
+					{Name: "checksums.txt", Size: int64(len(checksums)), BrowserDownloadURL: srv.URL + "/dl/sum"},
+					{Name: "checksums.txt.sig", Size: int64(len(sigB64)), BrowserDownloadURL: srv.URL + "/dl/sig"},
+				},
+			})
+		case "/dl/bin":
+			_, _ = w.Write(binData)
+		case "/dl/sum":
+			_, _ = w.Write(checksums)
+		case "/dl/sig":
+			_, _ = w.Write(sigB64)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	target := filepath.Join(dir, "ngodingmcp")
+	if err := os.WriteFile(target, []byte("dev-binary"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	m := New(Options{
+		CurrentInfo: func() buildinfo.Info { return buildinfo.Info{Base: "v2026.12.25-dev", Commit: "abc1234", Dirty: true} },
+		GOOS:        "linux",
+		GOARCH:      "amd64",
+		PublicKey:   pub,
+		ResolveExe:  func() (string, error) { return target, nil },
+		Preflight:   func(_ context.Context, _ string, _ string) error { return nil },
+		Testing: TestingOptions{
+			AllowLoopback: true,
+			RootCAs:       srv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs,
+			AllowedHosts:  []string{"127.0.0.1"},
+			APIBaseURL:    srv.URL,
+		},
+	})
+
+	st, err := m.Check(context.Background())
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if !st.IsDevBuild || !st.UpdateAvailable || !st.CanApply {
+		t.Fatalf("expected dev build to be updatable, got %+v", st)
+	}
+	if _, err := m.Apply(context.Background()); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	got, _ := os.ReadFile(target)
+	if string(got) != string(binData) {
+		t.Fatalf("target binary mismatch after Apply")
+	}
+}
+
 func TestRedirectOutsideAllowlistBlocked(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "https://evil.example.com/payload", http.StatusFound)

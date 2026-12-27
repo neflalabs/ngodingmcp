@@ -184,6 +184,8 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
+  min-width: 0;
   padding: 3px 6px 3px 8px;
   border-radius: 999px;
   font-family: var(--mono);
@@ -195,7 +197,14 @@
 .rule-chip.is-deny {
   border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
 }
+.rule-chip span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .rule-chip button {
+  flex-shrink: 0;
   border: none;
   background: transparent;
   color: var(--muted);

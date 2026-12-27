@@ -266,17 +266,12 @@ func (m *Manager) Status() Status {
 		if a := findAsset(rel, assetName); a != nil {
 			st.AssetSize = a.Size
 		}
-		if !isDev {
-			if latestVer, ok := ParseReleaseTag(rel.TagName); ok && Compare(latestVer, curVer) > 0 {
-				st.UpdateAvailable = true
-			}
+		if latestVer, ok := ParseReleaseTag(rel.TagName); ok && (isDev || Compare(latestVer, curVer) > 0) {
+			st.UpdateAvailable = true
 		}
 	}
 
 	switch {
-	case isDev:
-		st.CanApply = false
-		st.Reason = "Running a local dev/dirty build; auto-update is disabled to avoid overwriting local changes."
 	case !assetSupported:
 		st.CanApply = false
 		st.Reason = fmt.Sprintf("No release binary is published for %s/%s.", m.goos, m.goarch)
@@ -291,6 +286,9 @@ func (m *Manager) Status() Status {
 		st.Reason = fmt.Sprintf("Release %s does not include asset %s.", rel.TagName, assetName)
 	default:
 		st.CanApply = st.UpdateAvailable
+		if isDev && st.CanApply {
+			st.Reason = "Running a local dev/dirty build; applying will replace it with the latest signed release."
+		}
 	}
 	return st
 }
@@ -357,9 +355,6 @@ func (m *Manager) Apply(ctx context.Context) (*ApplyResult, error) {
 
 	info := m.infoFn()
 	curVer, isDev := Classify(info)
-	if isDev {
-		return nil, errors.New("cannot auto-update a local dev or dirty build")
-	}
 	if len(m.pubKey) != ed25519.PublicKeySize {
 		return nil, ErrNoPublicKey
 	}
@@ -382,7 +377,7 @@ func (m *Manager) Apply(ctx context.Context) (*ApplyResult, error) {
 	if !ok {
 		return nil, fmt.Errorf("invalid release tag %q", rel.TagName)
 	}
-	if Compare(latestVer, curVer) <= 0 {
+	if !isDev && Compare(latestVer, curVer) <= 0 {
 		return nil, fmt.Errorf("already running %s (latest is %s)", curVer.String(), latestVer.String())
 	}
 

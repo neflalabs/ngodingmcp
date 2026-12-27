@@ -518,6 +518,7 @@ function renderRuleList(listId, items, isDeny) {
     li.className = "rule-chip" + (isDeny ? " is-deny" : "");
     const span = document.createElement("span");
     span.textContent = rule;
+    span.title = rule;
     const btn = document.createElement("button");
     btn.type = "button";
     btn.textContent = "×";

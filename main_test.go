@@ -102,6 +102,10 @@ func TestParseServerFlagsRunOptions(t *testing.T) {
 }
 
 func TestParseServerFlagsAllowSensitive(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("XDG_CONFIG_HOME override is Linux-specific")
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("NGODINGMCP_ALLOW_SENSITIVE", "")
 	opts, err := parseServerFlags(nil)
 	if err != nil {
