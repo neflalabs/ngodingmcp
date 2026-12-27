@@ -2,7 +2,7 @@
 // Bypasses API, auth, OAuth, MCP, and SSE/EventSource traffic;
 // uses network-first for HTML navigation and stale-while-revalidate for static assets.
 
-const CACHE_NAME = "ngodingmcp-static-v4";
+const CACHE_NAME = "ngodingmcp-static-__VERSION__";
 const PRECACHE_URLS = /*__PRECACHE_URLS__*/[];
 
 function shouldBypass(request, url) {
@@ -104,7 +104,7 @@ self.addEventListener("fetch", (event) => {
   if (isStaticAsset(url)) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
-        const cached = await cache.match(request, { ignoreSearch: true });
+        const cached = await cache.match(request);
         const networkPromise = fetch(request)
           .then((res) => {
             if (res && res.status === 200 && res.type === "basic") {

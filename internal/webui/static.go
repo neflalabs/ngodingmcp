@@ -149,7 +149,7 @@ func getStaticMeta() staticAssetMeta {
 			}
 		}
 		if swRaw, ok := rawAssets["sw.js"]; ok {
-			swBody := bytes.Replace(swRaw, []byte("ngodingmcp-static-v1"), []byte("ngodingmcp-static-"+version), 1)
+			swBody := bytes.Replace(swRaw, []byte("ngodingmcp-static-__VERSION__"), []byte("ngodingmcp-static-"+version), 1)
 			precache := []string{"/"}
 			names := make([]string, 0, len(assets))
 			for name := range assets {

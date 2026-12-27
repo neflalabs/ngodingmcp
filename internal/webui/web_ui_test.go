@@ -310,8 +310,15 @@ func TestPWAAssets(t *testing.T) {
 			t.Errorf("sw.js missing %q", want)
 		}
 	}
-	if strings.Contains(sw, "ngodingmcp-static-v1") {
-		t.Error("sw.js cache name was not versioned")
+	wantCache := `"ngodingmcp-static-` + getStaticMeta().version + `"`
+	if !strings.Contains(sw, wantCache) {
+		t.Errorf("sw.js cache name mismatch: want %s", wantCache)
+	}
+	if idx := strings.LastIndex(sw, "isStaticAsset(url)"); idx >= 0 {
+		staticBlock := sw[idx:]
+		if strings.Contains(staticBlock, "ignoreSearch: true") {
+			t.Error("sw.js must not ignore query strings when matching static assets")
+		}
 	}
 
 	// HTML pages must reference the manifest, icons, and apple-touch-icon.
