@@ -375,28 +375,6 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		in.DisableTools = &norm
 	}
-	if in.RTK != nil {
-		r := *in.RTK
-		r.Mode = strings.ToLower(strings.TrimSpace(r.Mode))
-		if r.Mode == "" {
-			r.Mode = "balanced"
-		}
-		switch r.Mode {
-		case "conservative", "balanced", "aggressive":
-		default:
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid rtk.mode: must be conservative, balanced, or aggressive"})
-			return
-		}
-		if r.HeadLines != 0 && (r.HeadLines < 5 || r.HeadLines > 500) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "rtk.headLines must be between 5 and 500"})
-			return
-		}
-		if r.TailLines != 0 && (r.TailLines < 5 || r.TailLines > 500) {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "rtk.tailLines must be between 5 and 500"})
-			return
-		}
-		in.RTK = &r
-	}
 
 	var saved config.Config
 	var liveSensitive *bool
@@ -497,9 +475,6 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save settings"})
 		return
-	}
-	if in.RTK != nil {
-		mcpserver.SetRTKConfig(saved.RTK)
 	}
 	// The sensitive-file guard is read on every file operation, so it can be
 	// applied live rather than only on restart.

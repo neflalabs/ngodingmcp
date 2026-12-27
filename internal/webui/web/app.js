@@ -621,37 +621,6 @@ async function openSettingsModal() {
     document.querySelectorAll('input[name="settingsDisableTools"]').forEach((el) => {
       el.checked = disabledSet.has(el.value);
     });
-    const rtk = s.rtk || {};
-    if ($("settingsRTKEnabled")) $("settingsRTKEnabled").checked = rtk.enabled !== false;
-    if ($("settingsRTKMode")) $("settingsRTKMode").value = rtk.mode || "balanced";
-    if ($("settingsRTKHead")) $("settingsRTKHead").value = rtk.headLines || 40;
-    if ($("settingsRTKTail")) $("settingsRTKTail").value = rtk.tailLines || 40;
-    if ($("settingsRTKProcess")) $("settingsRTKProcess").checked = !!rtk.applyToProcess;
-    if ($("settingsRTKStats")) {
-      const st = s.rtkStats || {};
-      const rawB = Number(st.rawBytes || 0);
-      const savedB = Number(st.savedBytes || 0);
-      if (rawB > 0) {
-        const pct = ((savedB / rawB) * 100).toFixed(1);
-        $("settingsRTKStats").textContent = `Savings: ${savedB} B / ${rawB} B (${pct}% saved, ${st.compactedCalls || 0}/${st.calls || 0} calls)`;
-      } else {
-        $("settingsRTKStats").textContent = "Savings: no compacted calls yet";
-      }
-    }
-    const rtk = s.rtk || {};
-    if ($("settingsRTKEnabled")) $("settingsRTKEnabled").checked = rtk.enabled !== false;
-    if ($("settingsRTKMode")) $("settingsRTKMode").value = rtk.mode || "balanced";
-    if ($("settingsRTKHeadLines")) $("settingsRTKHeadLines").value = rtk.headLines || 40;
-    if ($("settingsRTKTailLines")) $("settingsRTKTailLines").value = rtk.tailLines || 40;
-    if ($("settingsRTKProcess")) $("settingsRTKProcess").checked = !!rtk.applyToProcess;
-    if ($("settingsRTKStats")) {
-      const st = s.rtkStats || {};
-      const raw = Number(st.rawBytes || 0);
-      const saved = Number(st.savedBytes || 0);
-      const calls = Number(st.calls || 0);
-      const pct = raw > 0 ? ((saved / raw) * 100).toFixed(1) : "0.0";
-      $("settingsRTKStats").textContent = `Savings: ${calls} calls, ${saved} B saved (${pct}%)`;
-    }
     $("settingsPublicURL").value = s.publicUrl || "";
     $("settingsTrustedProxies").value = (s.trustedProxies || []).join(", ");
     $("settingsOAuth").checked = !!s.oauth;
@@ -734,13 +703,6 @@ async function saveSettings() {
         lockScripts,
         allowDownload,
         disableTools,
-        rtk: {
-          enabled: $("settingsRTKEnabled") ? $("settingsRTKEnabled").checked : true,
-          mode: $("settingsRTKMode") ? $("settingsRTKMode").value : "balanced",
-          headLines: $("settingsRTKHead") ? Number($("settingsRTKHead").value) || 40 : 40,
-          tailLines: $("settingsRTKTail") ? Number($("settingsRTKTail").value) || 40 : 40,
-          applyToProcess: $("settingsRTKProcess") ? $("settingsRTKProcess").checked : false,
-        },
         rtk,
       },
     });
