@@ -328,44 +328,46 @@ async function checkForUpdates() {
   }
 }
 
-function pollUntilVersion(targetVersion) {
+function pollUntilVersion(targetVersion, { actionLabel = "Updated" } = {}) {
   if (pollTimer) {
     window.clearInterval(pollTimer);
     pollTimer = null;
   }
+  const want = (targetVersion && targetVersion !== "unknown") ? targetVersion : "";
   let attempts = 0;
+  let sawRestart = false;
   const maxAttempts = 20;
   setUpdateProgress(true, "Restarting ngodingmcp.service…", `0/${maxAttempts}`, 90, "restarting");
   pollTimer = window.setInterval(async () => {
     attempts++;
     const pct = 90 + Math.round((attempts / maxAttempts) * 9);
-    setUpdateProgress(
-      true,
-      `Waiting for ${targetVersion} to come back online…`,
-      `${attempts}/${maxAttempts}`,
-      pct,
-      "restarting",
-    );
+    const label = want
+      ? `Waiting for ${want} to come back online…`
+      : "Waiting for server to come back online…";
+    setUpdateProgress(true, label, `${attempts}/${maxAttempts}`, pct, "restarting");
     try {
       const info = await api("/info");
-      if (info && info.version && info.version.startsWith(targetVersion)) {
+      const curVer = (info && info.version) ? String(info.version) : "";
+      const matched = curVer && (want ? curVer.startsWith(want) : sawRestart);
+      if (matched) {
         window.clearInterval(pollTimer);
         pollTimer = null;
         updating = false;
-        setUpdateProgress(true, `Updated to ${info.version}`, "100%", 100, "done");
-        setStatus("updated to " + info.version, false);
+        setUpdateProgress(true, `${actionLabel} to ${curVer}`, "100%", 100, "done");
+        setStatus(`${actionLabel.toLowerCase()} to ${curVer}`, false);
         const verEl = $("appVersion");
         if (verEl) {
-          verEl.textContent = info.version;
+          verEl.textContent = curVer;
           verEl.classList.remove("has-update");
         }
-        await refreshUpdateStatus();
+        await Promise.all([refreshUpdateStatus(), refreshUpdateBackups()]);
         window.setTimeout(() => {
           if (!updating) setUpdateProgress(false);
         }, 1800);
         return;
       }
     } catch (_) {
+      sawRestart = true;
       // Expected while systemd restarts the process.
     }
     if (attempts >= maxAttempts) {
@@ -373,7 +375,7 @@ function pollUntilVersion(targetVersion) {
       pollTimer = null;
       updating = false;
       setUpdateProgress(false);
-      await refreshUpdateStatus();
+      await Promise.all([refreshUpdateStatus(), refreshUpdateBackups()]);
       setStatus("server restart taking longer than expected — refresh page", true);
     }
   }, 1500);
@@ -585,7 +587,7 @@ async function restoreBackup(item) {
     const res = await api("/update/rollback", { method: "POST", body: { name: item.name } });
     if (res && res.restarting) {
       waitingRestart = true;
-      pollUntilVersion(res.restoredVersion || "");
+      pollUntilVersion(res.restoredVersion || "", { actionLabel: "Restored" });
     } else {
       await uiAlert((res && res.message) || "Snapshot restored. Restart NgodingMCP manually.", {
         title: "Restore complete",

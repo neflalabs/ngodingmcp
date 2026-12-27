@@ -144,9 +144,10 @@ func AtomicReplaceWithVersion(targetExe, tmpPath, version string) (string, error
 			backup = existing
 		} else {
 			cand := uniqueBackupPath(targetExe, version, time.Now())
-			if err := os.Link(targetExe, cand); err == nil {
-				backup = cand
+			if err := os.Link(targetExe, cand); err != nil {
+				return "", fmt.Errorf("create backup snapshot: %w", err)
 			}
+			backup = cand
 		}
 	}
 	if err := os.Rename(tmpPath, targetExe); err != nil {
