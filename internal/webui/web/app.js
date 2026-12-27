@@ -7,6 +7,7 @@ import {
   lineNumbers,
   state,
   api,
+  formatBytes,
   copyToClipboard,
   setStatus,
   isMobileViewport,
@@ -621,6 +622,25 @@ async function openSettingsModal() {
     document.querySelectorAll('input[name="settingsDisableTools"]').forEach((el) => {
       el.checked = disabledSet.has(el.value);
     });
+    const rtk = s.rtk || {};
+    if ($("settingsRTKEnabled")) $("settingsRTKEnabled").checked = rtk.enabled !== false;
+    if ($("settingsRTKMode")) {
+      const m = String(rtk.mode || "balanced").toLowerCase();
+      $("settingsRTKMode").value = ["conservative", "balanced", "aggressive"].includes(m) ? m : "balanced";
+    }
+    if ($("settingsRTKHeadLines")) $("settingsRTKHeadLines").value = rtk.headLines || 40;
+    if ($("settingsRTKTailLines")) $("settingsRTKTailLines").value = rtk.tailLines || 40;
+    if ($("settingsRTKProcess")) $("settingsRTKProcess").checked = !!rtk.applyToProcess;
+    if ($("settingsRTKStats")) {
+      const st = s.rtkStats || {};
+      if (st.compactedCalls > 0 && st.rawBytes > 0) {
+        const pct = Math.round((st.savedBytes / st.rawBytes) * 100);
+        $("settingsRTKStats").textContent =
+          `Savings: ${st.compactedCalls}/${st.calls} calls compacted, saved ${formatBytes(st.savedBytes)} (${pct}%)`;
+      } else {
+        $("settingsRTKStats").textContent = "Savings: no compacted calls yet";
+      }
+    }
     $("settingsPublicURL").value = s.publicUrl || "";
     $("settingsTrustedProxies").value = (s.trustedProxies || []).join(", ");
     $("settingsOAuth").checked = !!s.oauth;

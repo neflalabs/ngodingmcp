@@ -476,53 +476,64 @@
 
       <!-- Tab 3: Tools & Security -->
       <section class="settings-panel" role="tabpanel" data-settings-panel="tools" hidden>
-        <div class="form-group">
-          <label class="checkbox-row" for="settingsSensitive"><input type="checkbox" id="settingsSensitive"> Allow sensitive files (.env, keys, .git)</label>
-          <div class="upload-hint">Applies immediately.</div>
-        </div>
-        <div class="form-group">
-          <label class="checkbox-row" for="settingsLockScripts"><input type="checkbox" id="settingsLockScripts"> Lock build manifests &amp; hooks (package.json, Makefile, .husky, .githooks)</label>
-          <div class="upload-hint">Applies immediately. Blocks AI edits to executable scripts.</div>
-        </div>
-        <div class="form-group">
-          <label class="checkbox-row" for="settingsDownload"><input type="checkbox" id="settingsDownload"> Allow <code>download_file</code></label>
-        </div>
-        <div class="form-divider"></div>
-        <div class="form-group">
-          <label>Hide tool groups (save tokens)</label>
-          <label class="checkbox-row" for="settingsDisableInspect"><input type="checkbox" id="settingsDisableInspect" name="settingsDisableTools" value="inspect"> <code>inspect</code></label>
-          <label class="checkbox-row" for="settingsDisableGitWrite"><input type="checkbox" id="settingsDisableGitWrite" name="settingsDisableTools" value="git_write"> <code>git_write</code></label>
-          <label class="checkbox-row" for="settingsDisableGitRemote"><input type="checkbox" id="settingsDisableGitRemote" name="settingsDisableTools" value="git_remote"> <code>git_remote</code></label>
-        </div>
-        <div class="form-divider"></div>
-        <div class="form-group">
-          <label>RTK Output Compaction</label>
-          <label class="checkbox-row" for="settingsRTKEnabled"><input type="checkbox" id="settingsRTKEnabled" checked> Enable RTK compaction</label>
-          <div class="upload-hint">Applies immediately to <code>run_command</code>. Always bypassed when <code>full=true</code>.</div>
-        </div>
-        <div class="form-group">
-          <label for="settingsRTKMode">Compaction mode</label>
-          <select id="settingsRTKMode">
-            <option value="conservative">conservative</option>
-            <option value="balanced" selected>balanced</option>
-            <option value="aggressive">aggressive</option>
-          </select>
-        </div>
-        <div class="form-group" style="display:flex;gap:8px;">
-          <div style="flex:1;">
-            <label for="settingsRTKHeadLines">Head lines (5–500)</label>
-            <input id="settingsRTKHeadLines" type="number" min="5" max="500" value="40">
+        <div class="tier-card settings-card">
+          <div class="tier-card-head">
+            <span class="tier-card-title">File &amp; Tool Security</span>
           </div>
-          <div style="flex:1;">
-            <label for="settingsRTKTailLines">Tail lines (5–500)</label>
-            <input id="settingsRTKTailLines" type="number" min="5" max="500" value="40">
+          <div class="settings-option-list">
+            <div class="settings-option">
+              <label class="checkbox-row" for="settingsSensitive"><input type="checkbox" id="settingsSensitive"> Allow sensitive files (<code>.env</code>, keys, <code>.git</code>)</label>
+              <div class="upload-hint settings-option-hint">Applies immediately.</div>
+            </div>
+            <div class="settings-option">
+              <label class="checkbox-row" for="settingsLockScripts"><input type="checkbox" id="settingsLockScripts"> Lock build manifests &amp; hooks (<code>package.json</code>, <code>Makefile</code>, <code>.husky</code>, <code>.githooks</code>)</label>
+              <div class="upload-hint settings-option-hint">Applies immediately. Blocks AI edits to executable scripts.</div>
+            </div>
+            <div class="settings-option">
+              <label class="checkbox-row" for="settingsDownload"><input type="checkbox" id="settingsDownload"> Allow <code>download_file</code></label>
+            </div>
           </div>
         </div>
-        <div class="form-group">
-          <label class="checkbox-row" for="settingsRTKProcess"><input type="checkbox" id="settingsRTKProcess"> Apply to background process logs</label>
+
+        <div class="tier-card settings-card">
+          <div class="tier-card-head">
+            <span class="tier-card-title">Hide Tool Groups</span>
+            <span class="tier-badge">Save tokens</span>
+          </div>
+          <div class="upload-hint settings-card-desc">Hide optional tool groups from the MCP tool list to reduce token overhead.</div>
+          <div class="settings-check-grid">
+            <label class="checkbox-row settings-check-chip" for="settingsDisableInspect"><input type="checkbox" id="settingsDisableInspect" name="settingsDisableTools" value="inspect"> <code>inspect</code></label>
+            <label class="checkbox-row settings-check-chip" for="settingsDisableGitWrite"><input type="checkbox" id="settingsDisableGitWrite" name="settingsDisableTools" value="git_write"> <code>git_write</code></label>
+            <label class="checkbox-row settings-check-chip" for="settingsDisableGitRemote"><input type="checkbox" id="settingsDisableGitRemote" name="settingsDisableTools" value="git_remote"> <code>git_remote</code></label>
+          </div>
         </div>
-        <div class="form-group">
-          <div id="settingsRTKStats" class="upload-hint">Savings: no compacted calls yet</div>
+
+        <div class="tier-card settings-card">
+          <div class="tier-card-head">
+            <span class="tier-card-title">RTK Output Compaction</span>
+            <label class="checkbox-row settings-head-toggle" for="settingsRTKEnabled"><input type="checkbox" id="settingsRTKEnabled" checked> Enable</label>
+          </div>
+          <div class="upload-hint settings-card-desc">Applies immediately to <code>run_command</code>. Always bypassed when <code>full=true</code>.</div>
+          <div class="settings-rtk-grid">
+            <div class="form-group">
+              <label for="settingsRTKMode">Compaction mode</label>
+              <select id="settingsRTKMode">
+                <option value="conservative">conservative</option>
+                <option value="balanced" selected>balanced</option>
+                <option value="aggressive">aggressive</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="settingsRTKHeadLines">Head lines (5–500)</label>
+              <input id="settingsRTKHeadLines" type="number" min="5" max="500" value="40">
+            </div>
+            <div class="form-group">
+              <label for="settingsRTKTailLines">Tail lines (5–500)</label>
+              <input id="settingsRTKTailLines" type="number" min="5" max="500" value="40">
+            </div>
+          </div>
+          <label class="checkbox-row settings-rtk-process" for="settingsRTKProcess"><input type="checkbox" id="settingsRTKProcess"> Apply to background process logs</label>
+          <div id="settingsRTKStats" class="upload-hint settings-rtk-stats">Savings: no compacted calls yet</div>
         </div>
       </section>
 
