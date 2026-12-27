@@ -77,7 +77,7 @@ func TestRefreshTokenGrantPreservesTokenOnRNGFailure(t *testing.T) {
 	s := newTestServer(t)
 	clientID := registerClientRaw(t, s, "rng-rollback")
 	raw := "refresh-raw-keep-me"
-	key := string(hashSecret(raw))
+	key := hashSecret(raw)
 	s.mu.Lock()
 	s.storeRefreshTokenLocked(clientID, "mcp", "grant-1", raw, "", time.Now())
 	s.testRandomSecret = func() (string, error) {
@@ -99,8 +99,8 @@ func TestRefreshTokenGrantPreservesTokenOnRNGFailure(t *testing.T) {
 		t.Fatalf("status = %d, want 500 on RNG failure", rec.Result().StatusCode)
 	}
 	s.mu.Lock()
-	_, stillActive := s.refresh[key]
-	_, consumed := s.consumed[key]
+	_, stillActive := s.refresh[string(key)]
+	_, consumed := s.consumed[string(key)]
 	s.mu.Unlock()
 	if !stillActive {
 		t.Fatal("current refresh token was deleted despite RNG failure")
