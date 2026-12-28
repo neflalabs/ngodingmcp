@@ -103,7 +103,11 @@ func PreflightVersion(ctx context.Context, binPath, wantTag string) error {
 	}
 	firstLine := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
 	fields := strings.Fields(firstLine)
-	if len(fields) < 2 || fields[0] != "ngodingmcp" || fields[1] != wantTag {
+	if len(fields) < 2 || fields[0] != "ngodingmcp" {
+		return fmt.Errorf("preflight version mismatch: got %q, want %q", firstLine, "ngodingmcp "+wantTag)
+	}
+	base, _, _ := strings.Cut(fields[1], "+")
+	if base != wantTag {
 		return fmt.Errorf("preflight version mismatch: got %q, want %q", firstLine, "ngodingmcp "+wantTag)
 	}
 	return nil
