@@ -61,5 +61,5 @@ func commandEnv(env map[string]string) []string {
 		"GIT_ALLOW_PROTOCOL=https:ssh",
 		"GIT_PROTOCOL_FROM_USER=0",
 	)
-	return append(out, envPairs(env)...)
+	return runner.AppendDefaultGoMemLimit(append(out, envPairs(env)...))
 }

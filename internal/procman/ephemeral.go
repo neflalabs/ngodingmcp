@@ -140,7 +140,7 @@ func (m *Manager) RunOrPromote(ctx context.Context, opts StartOptions, softTimeo
 		done:      make(chan struct{}),
 		ephemeral: true,
 	}
-	execArgv := runner.HardenGitArgv(opts.Argv)
+	execArgv := runner.WrapMemoryLimitArgv(runner.HardenGitArgv(opts.Argv))
 	cmd := exec.Command(execArgv[0], execArgv[1:]...)
 	cmd.Dir = dir
 	cmd.Env = commandEnv(env)

@@ -291,7 +291,7 @@ func (m *Manager) StartWithOptions(opts StartOptions) (Info, error) {
 		done:         make(chan struct{}),
 		onChange:     m.saveState,
 	}
-	execArgv := runner.HardenGitArgv(opts.Argv)
+	execArgv := runner.WrapMemoryLimitArgv(runner.HardenGitArgv(opts.Argv))
 	cmd := exec.Command(execArgv[0], execArgv[1:]...)
 	cmd.Dir = dir
 	cmd.Env = commandEnv(env)

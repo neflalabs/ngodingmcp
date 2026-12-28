@@ -286,12 +286,12 @@ func (r *Runner) RunInDir(ctx context.Context, cwd string, argv []string) (Resul
 	defer cancel()
 
 	start := time.Now()
-	execArgv := HardenGitArgv(argv)
+	execArgv := WrapMemoryLimitArgv(HardenGitArgv(argv))
 	cmd := exec.CommandContext(runCtx, execArgv[0], execArgv[1:]...)
 	cmd.Dir = dir
 	// Children could exfiltrate the parent's environment, so secrets are
 	// stripped; an allowlist of flags/commands still governs what runs.
-	cmd.Env = append(gitutil.SanitizeEnv(CleanEnv(os.Environ())), "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=https:ssh", "GIT_PROTOCOL_FROM_USER=0")
+	cmd.Env = AppendDefaultGoMemLimit(append(gitutil.SanitizeEnv(CleanEnv(os.Environ())), "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=https:ssh", "GIT_PROTOCOL_FROM_USER=0"))
 	// Ensure cancellation (timeout) also terminates child processes spawned by
 	// the command, e.g. the workers started by package managers.
 	setProcessGroup(cmd)
