@@ -2,6 +2,7 @@ package oauth
 
 import (
 	"bytes"
+	"crypto/subtle"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -274,7 +275,7 @@ func (s *Server) handleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 		entry, ok := s.csrfTokens[csrfToken]
 		if ok {
 			delete(s.csrfTokens, csrfToken)
-			csrfOK = !time.Now().After(entry.exp) && entry.session == s.sessionKey(r)
+			csrfOK = !time.Now().After(entry.exp) && subtle.ConstantTimeCompare([]byte(entry.session), []byte(s.sessionKey(r))) == 1
 		}
 		s.mu.Unlock()
 		if !csrfOK {

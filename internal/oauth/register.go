@@ -155,7 +155,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 			s.mu.Unlock()
 			writeRegisterError(w, http.StatusBadRequest,
 				"invalid_client_metadata",
-				fmt.Sprintf("too many registered clients (limit %d) and all of them are in use; ask the administrator to clear ~/.config/ngodingmcp/oauth.json", maxRegisteredClients))
+				fmt.Sprintf("too many registered clients (limit %d) and all of them are in use; ask the administrator to clear unused OAuth clients", maxRegisteredClients))
 			return
 		}
 		evictedID = victim
