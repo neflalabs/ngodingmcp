@@ -2,6 +2,11 @@
 .mobile-only { display: none; }
 .sidebar-backdrop { display: none; }
 
+/* Touch devices have no hover state: keep tree action buttons visible. */
+@media (hover: none), (pointer: coarse) {
+  .node-actions { display: flex; flex-shrink: 0; }
+}
+
 /* Tablet / split-screen: keep the topbar compact before full mobile mode kicks in. */
 @media (max-width: 1024px) {
   .topbar {
@@ -89,10 +94,8 @@ height: calc(100dvh - 46px);
 .toolbar button { min-height: 36px; font-size: 12px; }
 .search input { min-height: 36px; font-size: 16px; }
 .node { padding: 7px 8px 7px 12px; font-size: 13px; }
-.node-actions { display: none; }
-.node.active .node-actions,
-.node:focus-within .node-actions { display: flex; }
-.node-actions button { padding: 4px 7px; font-size: 11px; min-height: 28px; }
+.node-actions { display: flex; flex-shrink: 0; gap: 3px; }
+.node-actions button { padding: 4px 5px; font-size: 11px; min-height: 28px; }
 .tab-close-btn { width: 26px; height: 26px; }
 
 .editor-pane {
