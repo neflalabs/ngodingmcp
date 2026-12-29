@@ -35,6 +35,7 @@ TASKDEV_ROOT ?= TaskDev
 
 .PHONY: help build release version restart clean \
 	fmt vet lint test test-race test-js check \
+	deps-check deps-update \
 	tools-update tools-budget \
 	taskdev-validate taskdev-sync taskdev-next
 
@@ -95,6 +96,18 @@ test-js: ## Syntax-check Web UI JavaScript files (requires node)
 	@echo "Web UI JS syntax OK"
 
 check: fmt vet lint test-js test-race ## Format with gofmt, then run full checks (fmt, vet, lint, test-js, test-race)
+
+##@ Dependencies
+
+deps-check: ## List available Go module updates (ignores parent go.work)
+	GOWORK=off go list -u -m all
+
+deps-update: ## Upgrade compatible Go dependencies and tidy go.mod/go.sum (optional: GO_VERSION=1.27.4)
+	@if [ -n "$(GO_VERSION)" ]; then \
+		GOWORK=off go mod edit -go=$(GO_VERSION); \
+	fi
+	GOWORK=off go get -u ./...
+	GOWORK=off go mod tidy
 
 ##@ MCP Tool Contract
 
