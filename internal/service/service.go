@@ -330,6 +330,10 @@ func (m *Manager) ensureEnvFile() (bool, error) {
 		if err := config.Update(func(c *config.Config) {
 			if strings.TrimSpace(c.Token) == "" {
 				c.Token = token
+				if c.Onboarded == nil {
+					notYet := false
+					c.Onboarded = &notYet
+				}
 			}
 		}); err != nil {
 			return false, fmt.Errorf("save token to config: %w", err)

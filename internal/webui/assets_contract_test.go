@@ -98,7 +98,7 @@ func TestHTMLStaticReferencesAndCacheBusting(t *testing.T) {
 	h := ui.Static()
 	staticRe := regexp.MustCompile(`(?:src|href)="(/static/[^"?#]+)(?:\?v=[^"]*)?"`)
 
-	for _, page := range []string{"index.html", "login.html"} {
+	for _, page := range []string{"index.html", "login.html", "onboarding.html"} {
 		rec := httptest.NewRecorder()
 		ui.serveFile(rec, page)
 		if rec.Code != http.StatusOK {
@@ -144,7 +144,7 @@ func TestHTMLIconsExistInSprite(t *testing.T) {
 	}
 
 	useRe := regexp.MustCompile(`href="#i-([a-zA-Z0-9_]+)"`)
-	for _, page := range []string{"index.html", "login.html"} {
+	for _, page := range []string{"index.html", "login.html", "onboarding.html"} {
 		raw, err := webFS.ReadFile("web/" + page)
 		if err != nil {
 			t.Fatal(err)

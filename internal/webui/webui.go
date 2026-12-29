@@ -50,6 +50,10 @@ type UI struct {
 	onAllowSensitive       func(bool)
 	onLockScripts          func(bool)
 	onTrustedProxies       func([]string)
+	envFile                string
+	bootstrapMu            sync.Mutex
+	bootstrapToken         string
+	bootstrapExpiry        time.Time
 
 	// uploadMax caps each uploaded file; logger receives upload activity.
 	uploadMax int64
@@ -164,6 +168,10 @@ func (u *UI) peerTrusted(r *http.Request) bool {
 func (u *UI) Index(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
 		http.NotFound(w, r)
+		return
+	}
+	if u.NeedsOnboarding() {
+		http.Redirect(w, r, "/onboarding", http.StatusSeeOther)
 		return
 	}
 	u.serveFile(w, "index.html")

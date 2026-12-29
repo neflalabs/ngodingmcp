@@ -193,6 +193,9 @@ func New(cfg Config) (*Server, error) {
 	ui.SetLogBuffer(core.LogBuffer)
 	ui.SetRestarter(core.Restarter.Schedule)
 	ui.SetUpdater(core.Updater)
+	if cfgPath, cerr := config.Path(); cerr == nil {
+		ui.SetEnvFile(filepath.Join(filepath.Dir(cfgPath), "env"))
+	}
 	runOverridden := len(cfg.RunAllowlist) > 0 || len(cfg.RunExactAllowlist) > 0
 	runTierLocked := cfg.RunTierLocked || strings.TrimSpace(os.Getenv("NGODINGMCP_RUN_TIER")) != ""
 	ui.SetRunLockStatus(runTierLocked, runOverridden)
@@ -261,6 +264,7 @@ func New(cfg Config) (*Server, error) {
 		}
 	})
 	mux := http.NewServeMux()
+	ui.RegisterOnboardingRoutes(mux)
 	mux.Handle("GET /login", http.HandlerFunc(ui.LoginPage))
 	mux.Handle("POST /login", http.HandlerFunc(ui.LoginSubmit))
 	mux.Handle("POST /logout", http.HandlerFunc(ui.Logout))

@@ -24,6 +24,10 @@ const (
 
 // LoginPage serves the login form.
 func (u *UI) LoginPage(w http.ResponseWriter, r *http.Request) {
+	if u.NeedsOnboarding() {
+		http.Redirect(w, r, "/onboarding", http.StatusSeeOther)
+		return
+	}
 	if u.auth.Check(r) {
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return

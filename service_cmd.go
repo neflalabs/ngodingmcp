@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"ngodingmcp/internal/config"
 	"ngodingmcp/internal/service"
 )
 
@@ -245,6 +246,9 @@ func cmdInstall(ctx context.Context, m serviceManager, out, errOut io.Writer) in
 	defer statusCancel()
 	st := m.Status(statusCtx)
 	printAddresses(out, res.Addr, st)
+	if config.Load().NeedsOnboarding() {
+		fmt.Fprintf(out, "  setup:     %s/onboarding\n", strings.TrimRight(service.UIURL(res.Addr), "/"))
+	}
 	fmt.Fprintf(out, "  token:     NGODINGMCP_TOKEN in %s\n", m.EnvFile())
 	for _, w := range st.Warnings {
 		fmt.Fprintln(out, "  warning:  ", w)

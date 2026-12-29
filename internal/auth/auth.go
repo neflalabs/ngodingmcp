@@ -356,14 +356,24 @@ func (a *Authenticator) Check(r *http.Request) bool {
 	return ok
 }
 
+// SetToken replaces the main static token used for Web UI login and /mcp auth.
+func (a *Authenticator) SetToken(token string) {
+	a.mu.Lock()
+	a.token = token
+	a.mu.Unlock()
+}
+
 func (a *Authenticator) equal(got string) bool {
-	if got == "" || a.token == "" {
+	a.mu.RLock()
+	tok := a.token
+	a.mu.RUnlock()
+	if got == "" || tok == "" {
 		return false
 	}
 	// Compare digests so the length of the secret is not leaked by the
 	// constant-time comparison's early return on length mismatch.
 	gh := sha256.Sum256([]byte(got))
-	th := sha256.Sum256([]byte(a.token))
+	th := sha256.Sum256([]byte(tok))
 	return subtle.ConstantTimeCompare(gh[:], th[:]) == 1
 }
 

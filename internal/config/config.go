@@ -56,6 +56,20 @@ type Config struct {
 	// RTK configures command-aware output compaction for run_command and
 	// optional background process logs.
 	RTK RTKConfig `json:"rtk,omitempty"`
+	// Onboarded records whether the first-run Web UI onboarding wizard has been
+	// completed. Nil with a non-empty Token means a legacy/pre-onboarding install
+	// and is treated as already onboarded; false or nil with an empty Token
+	// triggers first-run onboarding.
+	Onboarded *bool `json:"onboarded,omitempty"`
+}
+
+// NeedsOnboarding reports whether the first-run Web UI onboarding wizard
+// should be shown for this config.
+func (c Config) NeedsOnboarding() bool {
+	if c.Onboarded != nil {
+		return !*c.Onboarded
+	}
+	return strings.TrimSpace(c.Token) == ""
 }
 
 // RTKConfig configures command-aware output compaction (RTK-style).

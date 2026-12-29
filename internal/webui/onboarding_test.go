@@ -1,0 +1,250 @@
+package webui
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"ngodingmcp/internal/auth"
+	"ngodingmcp/internal/config"
+	"ngodingmcp/internal/workspace"
+)
+
+func setupOnboardingEnv(t *testing.T, initial config.Config) (*UI, string, string) {
+	t.Helper()
+	cfgDir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfgDir)
+	t.Setenv("HOME", cfgDir)
+
+	if initial.Token != "" || initial.Onboarded != nil || initial.Root != "" {
+		if err := config.Save(initial); err != nil {
+			t.Fatalf("config.Save: %v", err)
+		}
+	}
+
+	wsDir := t.TempDir()
+	ws, err := workspace.New(wsDir, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := auth.New(initial.Token, "ngodingmcp_session")
+	ui := New(ws, a, "v2026.12-test")
+	envPath := filepath.Join(cfgDir, "ngodingmcp", "env")
+	if err := os.MkdirAll(filepath.Dir(envPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(envPath, []byte("# header\nNGODINGMCP_TOKEN="+initial.Token+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ui.SetEnvFile(envPath)
+	return ui, wsDir, envPath
+}
+
+func boolPtr(v bool) *bool { return &v }
+
+func TestConfigNeedsOnboardingLifecycle(t *testing.T) {
+	cases := []struct {
+		name string
+		cfg  config.Config
+		want bool
+	}{
+		{"fresh empty config", config.Config{}, true},
+		{"fresh install with generated token and explicit false", config.Config{Token: "generated123456", Onboarded: boolPtr(false)}, true},
+		{"legacy upgrade with token and nil onboarded", config.Config{Token: "legacy-token-123"}, false},
+		{"completed install", config.Config{Token: "tok-1234567890", Onboarded: boolPtr(true)}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.cfg.NeedsOnboarding(); got != tc.want {
+				t.Errorf("NeedsOnboarding() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestOnboardingRedirects(t *testing.T) {
+	ui, _, _ := setupOnboardingEnv(t, config.Config{Token: "initial-generated-tok", Onboarded: boolPtr(false)})
+
+	for _, path := range []string{"/", "/login"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.RemoteAddr = "127.0.0.1:54321"
+		rec := httptest.NewRecorder()
+		if path == "/" {
+			ui.Index(rec, req)
+		} else {
+			ui.LoginPage(rec, req)
+		}
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/onboarding" {
+			t.Fatalf("GET %s = %d (Location=%q), want 303 /onboarding", path, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+
+	// Mark onboarded -> /onboarding redirects to /login (unauthenticated).
+	if err := config.Update(func(c *config.Config) { c.Onboarded = boolPtr(true) }); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/onboarding", nil)
+	req.RemoteAddr = "127.0.0.1:54321"
+	rec := httptest.NewRecorder()
+	ui.OnboardingPage(rec, req)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" {
+		t.Fatalf("GET /onboarding after complete = %d (Location=%q), want 303 /login", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+func TestOnboardingAuthorizationAndBootstrap(t *testing.T) {
+	ui, _, _ := setupOnboardingEnv(t, config.Config{Token: "initial-generated-tok", Onboarded: boolPtr(false)})
+
+	// Remote IP without bootstrap -> 403.
+	req := httptest.NewRequest(http.MethodGet, "/onboarding", nil)
+	req.RemoteAddr = "203.0.113.10:12345"
+	rec := httptest.NewRecorder()
+	ui.OnboardingPage(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("remote /onboarding without bootstrap = %d, want 403", rec.Code)
+	}
+
+	// Loopback with X-Forwarded-For without bootstrap -> 403.
+	req = httptest.NewRequest(http.MethodGet, "/onboarding", nil)
+	req.RemoteAddr = "127.0.0.1:12345"
+	req.Header.Set("X-Forwarded-For", "203.0.113.10")
+	rec = httptest.NewRecorder()
+	ui.OnboardingPage(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("proxied loopback /onboarding without bootstrap = %d, want 403", rec.Code)
+	}
+
+	// Remote IP with valid bootstrap token -> 200 and sets cookie.
+	bt, err := ui.EnsureBootstrapToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/onboarding?bootstrap="+bt, nil)
+	req.RemoteAddr = "203.0.113.10:12345"
+	rec = httptest.NewRecorder()
+	ui.OnboardingPage(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("remote /onboarding with bootstrap = %d, want 200", rec.Code)
+	}
+	if !strings.Contains(rec.Header().Get("Set-Cookie"), onboardingBootstrapCookie+"="+bt) {
+		t.Fatalf("expected bootstrap cookie to be set")
+	}
+
+	// Cross-origin POST -> 403.
+	post := httptest.NewRequest(http.MethodPost, "/api/onboarding/complete", bytes.NewBufferString(`{}`))
+	post.RemoteAddr = "127.0.0.1:12345"
+	post.Host = "127.0.0.1:8080"
+	post.Header.Set("Origin", "https://evil.example")
+	post.Header.Set("Content-Type", "application/json")
+	prec := httptest.NewRecorder()
+	ui.handleOnboardingComplete(prec, post)
+	if prec.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin complete = %d, want 403", prec.Code)
+	}
+}
+
+func TestOnboardingCompleteValidationAndAtomicFlow(t *testing.T) {
+	ui, wsDir, envPath := setupOnboardingEnv(t, config.Config{Token: "initial-generated-tok", Onboarded: boolPtr(false)})
+	restarted := 0
+	ui.SetRestarter(func() (string, error) {
+		restarted++
+		return "scheduled", nil
+	})
+
+	doPost := func(payload map[string]any) *httptest.ResponseRecorder {
+		b, _ := json.Marshal(payload)
+		req := httptest.NewRequest(http.MethodPost, "/api/onboarding/complete", bytes.NewReader(b))
+		req.RemoteAddr = "127.0.0.1:54321"
+		req.Host = "127.0.0.1:8080"
+		req.Header.Set("Origin", "http://127.0.0.1:8080")
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		ui.handleOnboardingComplete(rec, req)
+		return rec
+	}
+
+	// Short custom token rejected.
+	if rec := doPost(map[string]any{"tokenMode": "custom", "customToken": "short", "root": wsDir}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("short token = %d, want 400", rec.Code)
+	}
+	// Invalid PublicURL rejected.
+	if rec := doPost(map[string]any{"tokenMode": "keep", "root": wsDir, "publicUrl": "ftp://bad.example"}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad publicUrl = %d, want 400", rec.Code)
+	}
+	// Missing Root without createRootIfMissing rejected.
+	missingRoot := filepath.Join(wsDir, "new-workspace")
+	if rec := doPost(map[string]any{"tokenMode": "keep", "root": missingRoot, "createRootIfMissing": false}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("missing root = %d, want 400", rec.Code)
+	}
+
+	// Happy path with custom token, created root, domain, and basic toggles.
+	rec := doPost(map[string]any{
+		"tokenMode":           "custom",
+		"customToken":         "my-super-secret-token-2026",
+		"root":                missingRoot,
+		"createRootIfMissing": true,
+		"workspaceRoots":      []string{wsDir, wsDir},
+		"publicUrl":           "https://mcp.example.com/",
+		"oauth":               false,
+		"allowSensitive":      false,
+		"lockScripts":         true,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("complete = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var resp onboardingCompleteResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if !resp.OK || !resp.RestartRequired || !resp.Restarted || restarted != 1 {
+		t.Fatalf("unexpected response %+v (restarted=%d)", resp, restarted)
+	}
+
+	// Config persisted with Onboarded=true and trimmed/deduped values.
+	cfg := config.Load()
+	if cfg.NeedsOnboarding() {
+		t.Fatalf("expected NeedsOnboarding() == false after complete")
+	}
+	if cfg.Token != "my-super-secret-token-2026" {
+		t.Fatalf("config token = %q, want custom token", cfg.Token)
+	}
+	if cfg.PublicURL != "https://mcp.example.com" {
+		t.Fatalf("publicUrl = %q, want trimmed URL", cfg.PublicURL)
+	}
+	if len(cfg.WorkspaceRoots) != 1 || cfg.WorkspaceRoots[0] != wsDir {
+		t.Fatalf("workspaceRoots = %v, want [%s]", cfg.WorkspaceRoots, wsDir)
+	}
+	if cfg.OAuth == nil || *cfg.OAuth != false || !cfg.LockScripts {
+		t.Fatalf("unexpected security toggles: oauth=%v lock=%v", cfg.OAuth, cfg.LockScripts)
+	}
+
+	// Env file synced atomically with mode 0600.
+	envBytes, err := os.ReadFile(envPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(envBytes), "NGODINGMCP_TOKEN=my-super-secret-token-2026") {
+		t.Fatalf("env file not synced: %q", string(envBytes))
+	}
+	if info, err := os.Stat(envPath); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("env file mode = %v, err = %v; want 0600", info.Mode().Perm(), err)
+	}
+
+	// Live authenticator updated immediately.
+	if !ui.auth.Validate("my-super-secret-token-2026") {
+		t.Fatalf("live authenticator did not accept new token")
+	}
+	if ui.auth.Validate("initial-generated-tok") {
+		t.Fatalf("live authenticator still accepted old token")
+	}
+
+	// Second call to /api/onboarding/complete must return 403.
+	if second := doPost(map[string]any{"tokenMode": "keep", "root": wsDir}); second.Code != http.StatusForbidden {
+		t.Fatalf("second complete = %d, want 403", second.Code)
+	}
+}

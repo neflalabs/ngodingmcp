@@ -1,0 +1,490 @@
+package webui
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"ngodingmcp/internal/config"
+)
+
+const (
+	onboardingBootstrapTTL    = 30 * time.Minute
+	onboardingBootstrapCookie = "ngodingmcp_bootstrap"
+	onboardingMinCustomToken  = 12
+)
+
+// SetEnvFile configures the systemd env file path so onboarding keeps
+// NGODINGMCP_TOKEN in sync when the user chooses a custom token.
+func (u *UI) SetEnvFile(path string) {
+	u.envFile = strings.TrimSpace(path)
+}
+
+// NeedsOnboarding reports whether the first-run Web UI onboarding wizard
+// should be shown for the current persisted configuration.
+func (u *UI) NeedsOnboarding() bool {
+	return config.Load().NeedsOnboarding()
+}
+
+// EnsureBootstrapToken returns an active one-time bootstrap token for
+// non-loopback onboarding access, generating one when absent or expired.
+func (u *UI) EnsureBootstrapToken() (string, error) {
+	u.bootstrapMu.Lock()
+	defer u.bootstrapMu.Unlock()
+	if u.bootstrapToken != "" && time.Now().Before(u.bootstrapExpiry) {
+		return u.bootstrapToken, nil
+	}
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	u.bootstrapToken = hex.EncodeToString(b)
+	u.bootstrapExpiry = time.Now().Add(onboardingBootstrapTTL)
+	return u.bootstrapToken, nil
+}
+
+func (u *UI) clearBootstrapToken() {
+	u.bootstrapMu.Lock()
+	u.bootstrapToken = ""
+	u.bootstrapExpiry = time.Time{}
+	u.bootstrapMu.Unlock()
+}
+
+func (u *UI) matchBootstrapToken(got string) bool {
+	got = strings.TrimSpace(got)
+	if got == "" {
+		return false
+	}
+	u.bootstrapMu.Lock()
+	tok := u.bootstrapToken
+	exp := u.bootstrapExpiry
+	u.bootstrapMu.Unlock()
+	if tok == "" || time.Now().After(exp) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(tok)) == 1
+}
+
+func isLoopbackRemoteAddr(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	return ip != nil && ip.IsLoopback()
+}
+
+// isDirectLoopback returns true only when the socket peer is loopback and no
+// reverse proxy forwarding header is present, preventing proxied internet
+// requests from bypassing the bootstrap token check.
+func isDirectLoopback(r *http.Request) bool {
+	if !isLoopbackRemoteAddr(r) {
+		return false
+	}
+	if r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Forwarded") != "" {
+		return false
+	}
+	return true
+}
+
+func (u *UI) onboardingAuthorized(r *http.Request) bool {
+	if isDirectLoopback(r) {
+		return true
+	}
+	if u.matchBootstrapToken(r.Header.Get("X-Bootstrap-Token")) {
+		return true
+	}
+	if u.matchBootstrapToken(r.URL.Query().Get("bootstrap")) {
+		return true
+	}
+	if c, err := r.Cookie(onboardingBootstrapCookie); err == nil {
+		if u.matchBootstrapToken(c.Value) {
+			return true
+		}
+	}
+	return false
+}
+
+func sameOrigin(r *http.Request) bool {
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		return true
+	}
+	ou, err := url.Parse(origin)
+	if err != nil || ou.Host == "" {
+		return false
+	}
+	return strings.EqualFold(ou.Host, r.Host)
+}
+
+// RegisterOnboardingRoutes mounts the public first-run onboarding endpoints.
+func (u *UI) RegisterOnboardingRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /onboarding", u.OnboardingPage)
+	mux.HandleFunc("GET /api/onboarding/status", u.handleOnboardingStatus)
+	mux.HandleFunc("POST /api/onboarding/complete", u.handleOnboardingComplete)
+}
+
+// OnboardingPage serves the standalone first-run onboarding wizard.
+func (u *UI) OnboardingPage(w http.ResponseWriter, r *http.Request) {
+	if !u.NeedsOnboarding() {
+		if u.auth.Check(r) {
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
+	if q := strings.TrimSpace(r.URL.Query().Get("bootstrap")); q != "" && u.matchBootstrapToken(q) {
+		secure := r.TLS != nil || (strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") && u.peerTrusted(r))
+		http.SetCookie(w, &http.Cookie{
+			Name:     onboardingBootstrapCookie,
+			Value:    q,
+			Path:     "/",
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+			Secure:   secure,
+			MaxAge:   int(onboardingBootstrapTTL.Seconds()),
+		})
+	}
+	if !u.onboardingAuthorized(r) {
+		http.Error(w, "onboarding is only accessible from localhost or with a valid bootstrap token", http.StatusForbidden)
+		return
+	}
+	u.serveFile(w, "onboarding.html")
+}
+
+type onboardingStatusResponse struct {
+	NeedsOnboarding bool     `json:"needsOnboarding"`
+	Onboarded       bool     `json:"onboarded"`
+	Version         string   `json:"version"`
+	GeneratedToken  string   `json:"generatedToken,omitempty"`
+	DefaultRoot     string   `json:"defaultRoot,omitempty"`
+	WorkspaceRoots  []string `json:"workspaceRoots,omitempty"`
+	PublicURL       string   `json:"publicUrl,omitempty"`
+	OAuth           bool     `json:"oauth"`
+	AllowSensitive  bool     `json:"allowSensitive"`
+	LockScripts     bool     `json:"lockScripts"`
+	HasRestarter    bool     `json:"hasRestarter"`
+	Authorized      bool     `json:"authorized"`
+}
+
+func (u *UI) handleOnboardingStatus(w http.ResponseWriter, r *http.Request) {
+	cfg := config.Load()
+	needs := cfg.NeedsOnboarding()
+	resp := onboardingStatusResponse{
+		NeedsOnboarding: needs,
+		Onboarded:       !needs,
+		Version:         u.version,
+	}
+	if needs {
+		authOK := u.onboardingAuthorized(r)
+		resp.Authorized = authOK
+		if authOK {
+			resp.GeneratedToken = strings.TrimSpace(cfg.Token)
+			resp.DefaultRoot = strings.TrimSpace(cfg.Root)
+			if resp.DefaultRoot == "" && u.ws != nil {
+				resp.DefaultRoot = u.ws.Root()
+			}
+			resp.WorkspaceRoots = cfg.WorkspaceRoots
+			resp.PublicURL = cfg.PublicURL
+			resp.OAuth = cfg.OAuth == nil || *cfg.OAuth
+			resp.AllowSensitive = cfg.AllowSensitive
+			resp.LockScripts = cfg.LockScripts
+			resp.HasRestarter = u.restarter != nil
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+type onboardingCompleteRequest struct {
+	TokenMode           string   `json:"tokenMode"` // "keep" | "custom"
+	CustomToken         string   `json:"customToken"`
+	Root                string   `json:"root"`
+	CreateRootIfMissing bool     `json:"createRootIfMissing"`
+	WorkspaceRoots      []string `json:"workspaceRoots"`
+	PublicURL           string   `json:"publicUrl"`
+	OAuth               bool     `json:"oauth"`
+	AllowSensitive      bool     `json:"allowSensitive"`
+	LockScripts         bool     `json:"lockScripts"`
+}
+
+type onboardingCompleteResponse struct {
+	OK              bool   `json:"ok"`
+	RestartRequired bool   `json:"restartRequired"`
+	Restarted       bool   `json:"restarted"`
+	Warning         string `json:"warning,omitempty"`
+}
+
+func (u *UI) handleOnboardingComplete(w http.ResponseWriter, r *http.Request) {
+	if !u.NeedsOnboarding() {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "onboarding already completed"})
+		return
+	}
+	if !u.onboardingAuthorized(r) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "onboarding requires localhost or a valid bootstrap token"})
+		return
+	}
+	if !sameOrigin(r) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-origin onboarding request blocked"})
+		return
+	}
+	if !jsonContentType(r) {
+		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": errWrongContentType.Error()})
+		return
+	}
+
+	var req onboardingCompleteRequest
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32*1024))
+	if err := dec.Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+
+	prev := config.Load()
+
+	var finalToken string
+	switch strings.ToLower(strings.TrimSpace(req.TokenMode)) {
+	case "", "keep", "generated":
+		finalToken = strings.TrimSpace(prev.Token)
+		if finalToken == "" {
+			tok, err := generateOnboardingToken(24)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to generate token"})
+				return
+			}
+			finalToken = tok
+		}
+	case "custom":
+		tok := strings.TrimSpace(req.CustomToken)
+		if len(tok) < onboardingMinCustomToken {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("custom token must be at least %d characters", onboardingMinCustomToken)})
+			return
+		}
+		if strings.ContainsAny(tok, " \t\r\n") {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "custom token cannot contain whitespace"})
+			return
+		}
+		finalToken = tok
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid tokenMode"})
+		return
+	}
+
+	root := strings.TrimSpace(req.Root)
+	if root == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "workspace root is required"})
+		return
+	}
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid workspace root path"})
+		return
+	}
+	if info, statErr := os.Stat(absRoot); statErr != nil {
+		if errors.Is(statErr, os.ErrNotExist) && req.CreateRootIfMissing {
+			if mkErr := os.MkdirAll(absRoot, 0o755); mkErr != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "could not create workspace directory"})
+				return
+			}
+		} else {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "workspace directory does not exist"})
+			return
+		}
+	} else if !info.IsDir() {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "workspace root must be a directory"})
+		return
+	}
+
+	pubURL := strings.TrimSpace(req.PublicURL)
+	if pubURL != "" {
+		pu, err := url.Parse(pubURL)
+		if err != nil || pu.Host == "" || (pu.Scheme != "http" && pu.Scheme != "https") {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "public URL must start with http:// or https://"})
+			return
+		}
+		pubURL = strings.TrimRight(pu.String(), "/")
+	}
+
+	seen := make(map[string]struct{}, len(req.WorkspaceRoots))
+	wsRoots := make([]string, 0, len(req.WorkspaceRoots))
+	for _, raw := range req.WorkspaceRoots {
+		p := strings.TrimSpace(raw)
+		if p == "" {
+			continue
+		}
+		if _, dup := seen[p]; dup {
+			continue
+		}
+		seen[p] = struct{}{}
+		wsRoots = append(wsRoots, p)
+	}
+
+	tokenChanged := finalToken != strings.TrimSpace(prev.Token)
+	var prevEnvBytes []byte
+	envUpdated := false
+	if tokenChanged && u.envFile != "" {
+		old, updated, err := updateEnvFileToken(u.envFile, finalToken)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to sync token to env file"})
+			return
+		}
+		prevEnvBytes = old
+		envUpdated = updated
+	}
+
+	onboarded := true
+	oauthEnabled := req.OAuth
+	if err := config.Update(func(c *config.Config) {
+		c.Onboarded = &onboarded
+		c.Token = finalToken
+		c.Root = absRoot
+		c.WorkspaceRoots = wsRoots
+		c.PublicURL = pubURL
+		c.OAuth = &oauthEnabled
+		c.AllowSensitive = req.AllowSensitive
+		c.LockScripts = req.LockScripts
+	}); err != nil {
+		if envUpdated && len(prevEnvBytes) > 0 {
+			_ = writeFileAtomic(u.envFile, prevEnvBytes, 0o600)
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save configuration"})
+		return
+	}
+
+	// Update live in-memory state immediately.
+	u.auth.SetToken(finalToken)
+	if u.onAllowSensitive != nil {
+		u.onAllowSensitive(req.AllowSensitive)
+	}
+	if u.onLockScripts != nil {
+		u.onLockScripts(req.LockScripts)
+	}
+	u.clearBootstrapToken()
+
+	secure := r.TLS != nil || (strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") && u.peerTrusted(r))
+	if sessionID, err := u.auth.StartSessionWithRemember(true); err == nil {
+		http.SetCookie(w, &http.Cookie{
+			Name:     u.auth.CookieName(),
+			Value:    sessionID,
+			Path:     "/",
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+			Secure:   secure,
+			MaxAge:   cookieMaxAge,
+		})
+	}
+	// Expire the temporary bootstrap cookie if one was used.
+	http.SetCookie(w, &http.Cookie{
+		Name:     onboardingBootstrapCookie,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   secure,
+		MaxAge:   -1,
+	})
+
+	prevOAuth := prev.OAuth == nil || *prev.OAuth
+	restartRequired := absRoot != strings.TrimSpace(prev.Root) ||
+		oauthEnabled != prevOAuth ||
+		pubURL != strings.TrimSpace(prev.PublicURL)
+
+	resp := onboardingCompleteResponse{
+		OK:              true,
+		RestartRequired: restartRequired,
+	}
+	if restartRequired {
+		if u.restarter != nil {
+			if _, err := u.restarter(); err != nil {
+				resp.Warning = "settings saved, but automatic restart failed: " + err.Error()
+			} else {
+				resp.Restarted = true
+			}
+		} else {
+			resp.Warning = "restart the process manually so workspace root, OAuth, or public URL changes take effect"
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func generateOnboardingToken(n int) (string, error) {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// updateEnvFileToken atomically replaces or appends NGODINGMCP_TOKEN in path
+// if the file exists. Returns the previous contents for best-effort rollback.
+func updateEnvFileToken(path, token string) (prev []byte, updated bool, err error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	lines := strings.Split(string(data), "\n")
+	replaced := false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "NGODINGMCP_TOKEN=") {
+			lines[i] = "NGODINGMCP_TOKEN=" + token
+			replaced = true
+		}
+	}
+	if !replaced {
+		if len(lines) > 0 && lines[len(lines)-1] == "" {
+			lines[len(lines)-1] = "NGODINGMCP_TOKEN=" + token
+			lines = append(lines, "")
+		} else {
+			lines = append(lines, "NGODINGMCP_TOKEN="+token)
+		}
+	}
+	next := []byte(strings.Join(lines, "\n"))
+	if err := writeFileAtomic(path, next, 0o600); err != nil {
+		return nil, false, err
+	}
+	return data, true, nil
+}
+
+func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".ngodingmcp-env-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		cleanup()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		cleanup()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return os.Rename(tmpName, path)
+}
