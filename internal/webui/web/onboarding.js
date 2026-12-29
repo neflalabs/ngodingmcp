@@ -187,7 +187,7 @@
         </div>
       `;
       foot.innerHTML = `
-        <span style="font-size:12px;color:var(--muted);">Takes less than a minute</span>
+        <span class="ob-foot-note">Takes less than a minute</span>
         <button type="button" class="primary" id="obStart">Get started</button>
       `;
       $("obStart").addEventListener("click", () => {
@@ -242,7 +242,7 @@
               <button type="button" id="obToggleShow">${state.showCustomToken ? "Hide" : "Show"}</button>
             </div>
             <div class="ob-strength">
-              <div class="ob-strength-track"><div class="ob-strength-fill" id="obStrFill" style="width:${state.customToken ? tokStr.pct : 0}%;background:${tokStr.color}"></div></div>
+              <div class="ob-strength-track"><div class="ob-strength-fill" id="obStrFill"></div></div>
               <span id="obStrLabel">${state.customToken ? tokStr.label : "Min 12 chars"}</span>
             </div>
           </div>
@@ -264,6 +264,10 @@
         state.showCustomToken = !state.showCustomToken;
         render();
       });
+      if ($("obStrFill")) {
+        $("obStrFill").style.width = (state.customToken ? tokStr.pct : 0) + "%";
+        $("obStrFill").style.background = tokStr.color;
+      }
       if ($("obCustomTok")) $("obCustomTok").addEventListener("input", (e) => {
         state.customToken = e.target.value;
         const s = tokenStrength(state.customToken);
@@ -428,7 +432,7 @@
             <span class="ob-review-v"><span class="badge">${state.lockScripts ? "Locked" : "Unlocked"}</span></span>
           </div>
         </div>
-        ${!state.hasRestarter ? `<div class="ob-banner warn" style="margin-top:14px;margin-bottom:0;">Running without systemd. You may need to restart the process manually for workspace root, OAuth, or public URL changes.</div>` : ""}
+        ${!state.hasRestarter ? `<div class="ob-banner warn ob-banner-bottom">Running without systemd. You may need to restart the process manually for workspace root, OAuth, or public URL changes.</div>` : ""}
       `;
       if ($("obRevTok")) $("obRevTok").addEventListener("click", () => {
         state.revealReviewToken = !state.revealReviewToken;
@@ -452,9 +456,9 @@
       body.innerHTML = `
         <div class="ob-applying">
           <img class="ob-mascot-avatar" src="${MASCOT_SRC}" alt="NgodingMCP Mascot" width="54" height="54">
-          <h2 style="margin:12px 0 4px;font-size:17px;">Applying settings...</h2>
-          <p id="obApplyMsg" style="margin:0;font-size:13px;color:var(--muted);">Saving configuration atomically...</p>
-          <div class="ob-progress"><div class="ob-progress-fill" id="obApplyBar" style="width:45%"></div></div>
+          <h2 class="ob-apply-title">Applying settings...</h2>
+          <p id="obApplyMsg" class="ob-apply-msg">Saving configuration atomically...</p>
+          <div class="ob-progress"><div class="ob-progress-fill" id="obApplyBar"></div></div>
         </div>
       `;
       return;
@@ -466,11 +470,11 @@
           <img class="ob-mascot-hero" src="${MASCOT_SRC}" alt="NgodingMCP Mascot" width="168" height="168">
           <h1>You're all set!</h1>
           <p>Your configuration is saved and ready.</p>
-          ${state.warning ? `<div class="ob-banner warn" style="text-align:left;">${esc(state.warning)}</div>` : `<div class="ob-banner ok" style="text-align:left;">Onboarding completed cleanly.</div>`}
+          ${state.warning ? `<div class="ob-banner warn ob-banner-left">${esc(state.warning)}</div>` : `<div class="ob-banner ok ob-banner-left">Onboarding completed cleanly.</div>`}
         </div>
       `;
       foot.innerHTML = `
-        <span style="font-size:12px;color:var(--muted);">onboarded: true</span>
+        <span class="ob-foot-note">onboarded: true</span>
         <button type="button" class="primary" id="obOpen">Open Web UI</button>
       `;
       $("obOpen").addEventListener("click", () => {

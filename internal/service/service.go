@@ -197,11 +197,17 @@ const (
 	UnitUnchanged UnitChange = "unchanged"
 )
 
+// InstallOptions customizes how `-d` / `install` writes service settings.
+type InstallOptions struct {
+	LAN bool // set NGODINGMCP_ADDR=0.0.0.0:<port> in the env file
+}
+
 // InstallResult reports what `-d` did.
 type InstallResult struct {
 	Unit       UnitChange
 	OldExe     string // previous ExecStart binary when the unit was updated
 	EnvCreated bool
+	EnvUpdated bool
 	WasActive  bool
 	Restarted  bool
 	Addr       string
@@ -213,11 +219,20 @@ type InstallResult struct {
 // restarted when its unit or env file changed, so it picks up the new binary
 // path or token.
 func (m *Manager) Install(ctx context.Context) (*InstallResult, error) {
+	return m.InstallWithOptions(ctx, InstallOptions{})
+}
+
+// InstallWithOptions is Install with optional settings overrides such as --lan.
+func (m *Manager) InstallWithOptions(ctx context.Context, opts InstallOptions) (*InstallResult, error) {
 	if strings.Contains(m.Exe, string(filepath.Separator)+"go-build") {
 		return nil, errors.New("this binary was started by `go run` from a temporary folder; " +
 			"build it first (go build -o ngodingmcp .) and run ./ngodingmcp -d")
 	}
-	res := &InstallResult{Addr: m.Addr()}
+	addr := m.Addr()
+	if opts.LAN {
+		addr = lanListenAddr(addr)
+	}
+	res := &InstallResult{Addr: addr}
 	res.WasActive = m.State(ctx) == "active"
 	if !res.WasActive && m.Listening(res.Addr) {
 		return res, &PortBusyError{Addr: res.Addr}
@@ -227,6 +242,12 @@ func (m *Manager) Install(ctx context.Context) (*InstallResult, error) {
 	if res.EnvCreated, err = m.ensureEnvFile(); err != nil {
 		return res, err
 	}
+	if opts.LAN {
+		if res.EnvUpdated, err = upsertEnvKey(m.EnvPath, "NGODINGMCP_ADDR", addr); err != nil {
+			return res, err
+		}
+	}
+	res.Addr = m.Addr()
 	if res.Unit, res.OldExe, err = m.writeUnit(); err != nil {
 		return res, err
 	}
@@ -237,13 +258,84 @@ func (m *Manager) Install(ctx context.Context) (*InstallResult, error) {
 	if _, err := m.systemctl(ctx, "enable", "--now", Unit); err != nil {
 		return res, fmt.Errorf("enable and start the service: %w", err)
 	}
-	if res.WasActive && (res.Unit != UnitUnchanged || res.EnvCreated) {
+	if res.WasActive && (res.Unit != UnitUnchanged || res.EnvCreated || res.EnvUpdated) {
 		if _, err := m.systemctl(ctx, "restart", Unit); err != nil {
 			return res, fmt.Errorf("restart the service: %w", err)
 		}
 		res.Restarted = true
 	}
 	return res, m.waitReady(ctx, res.Addr)
+}
+
+func lanListenAddr(current string) string {
+	_, port, err := net.SplitHostPort(strings.TrimSpace(current))
+	if err != nil || port == "" {
+		_, port, _ = net.SplitHostPort(DefaultAddr)
+	}
+	return net.JoinHostPort("0.0.0.0", port)
+}
+
+// upsertEnvKey updates or appends key=value in an existing owner-only env file
+// while preserving comments and other keys.
+func upsertEnvKey(path, key, value string) (bool, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() {
+		return false, fmt.Errorf("secure %s: not a regular file", path)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false, err
+	}
+	wantLine := strings.TrimSuffix(envLine(key, value), "\n")
+	lines := strings.Split(string(raw), "\n")
+	found := false
+	changed := false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, ";") {
+			continue
+		}
+		k, v, ok := strings.Cut(trimmed, "=")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(strings.TrimPrefix(k, "export "))
+		if k != key {
+			continue
+		}
+		found = true
+		cur := strings.TrimSpace(v)
+		if len(cur) >= 2 && (cur[0] == '"' || cur[0] == '\'') && cur[len(cur)-1] == cur[0] {
+			cur = cur[1 : len(cur)-1]
+		}
+		if cur != value || line != wantLine {
+			lines[i] = wantLine
+			changed = true
+		}
+	}
+	if !found {
+		// Avoid leaving an extra blank line when the file already ends with \n.
+		if len(lines) > 0 && lines[len(lines)-1] == "" {
+			lines[len(lines)-1] = wantLine
+		} else {
+			lines = append(lines, wantLine)
+		}
+		changed = true
+	}
+	if !changed {
+		return false, nil
+	}
+	out := strings.Join(lines, "\n")
+	if !strings.HasSuffix(out, "\n") {
+		out += "\n"
+	}
+	if err := writeFileAtomic(path, []byte(out), 0o600); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // waitReady polls until the unit is active and its port answers.

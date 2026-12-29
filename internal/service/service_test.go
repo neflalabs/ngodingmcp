@@ -473,3 +473,55 @@ func TestUnitMatchesSelfRestart(t *testing.T) {
 		t.Fatalf("service.Unit = %q, selfrestart.Unit = %q", Unit, selfrestart.Unit)
 	}
 }
+
+func TestInstallLANUpdatesEnvPreservingToken(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+
+	// Fresh install with --lan writes NGODINGMCP_ADDR=0.0.0.0:8080 and keeps the generated token.
+	res, err := h.m.InstallWithOptions(ctx, InstallOptions{LAN: true})
+	if err != nil {
+		t.Fatalf("InstallWithOptions LAN: %v", err)
+	}
+	if !res.EnvCreated || !res.EnvUpdated {
+		t.Fatalf("expected EnvCreated=true EnvUpdated=true, got %+v", res)
+	}
+	if res.Addr != "0.0.0.0:8080" {
+		t.Fatalf("addr = %q, want 0.0.0.0:8080", res.Addr)
+	}
+	env, err := readEnvFile(h.m.EnvPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env["NGODINGMCP_ADDR"] != "0.0.0.0:8080" {
+		t.Fatalf("env addr = %q", env["NGODINGMCP_ADDR"])
+	}
+	if env["NGODINGMCP_TOKEN"] == "" {
+		t.Fatal("expected NGODINGMCP_TOKEN to be preserved")
+	}
+
+	// Re-running with --lan is idempotent.
+	res2, err := h.m.InstallWithOptions(ctx, InstallOptions{LAN: true})
+	if err != nil {
+		t.Fatalf("second InstallWithOptions LAN: %v", err)
+	}
+	if res2.EnvUpdated {
+		t.Fatalf("expected idempotent EnvUpdated=false, got %+v", res2)
+	}
+
+	// Custom port is preserved when switching to --lan.
+	if _, err := upsertEnvKey(h.m.EnvPath, "NGODINGMCP_ADDR", "127.0.0.1:9191"); err != nil {
+		t.Fatal(err)
+	}
+	res3, err := h.m.InstallWithOptions(ctx, InstallOptions{LAN: true})
+	if err != nil {
+		t.Fatalf("third InstallWithOptions LAN: %v", err)
+	}
+	if !res3.EnvUpdated || !res3.Restarted || res3.Addr != "0.0.0.0:9191" {
+		t.Fatalf("expected restart on 0.0.0.0:9191, got %+v", res3)
+	}
+	env3, _ := readEnvFile(h.m.EnvPath)
+	if env3["NGODINGMCP_TOKEN"] != env["NGODINGMCP_TOKEN"] {
+		t.Fatal("NGODINGMCP_TOKEN changed during LAN update")
+	}
+}

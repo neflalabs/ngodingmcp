@@ -22,6 +22,7 @@ type fakeManager struct {
 	lingerCalled  bool
 	logLines      int
 	follow        bool
+	installOpts   service.InstallOptions
 }
 
 func (f *fakeManager) EnableLinger(context.Context) error {
@@ -30,6 +31,11 @@ func (f *fakeManager) EnableLinger(context.Context) error {
 }
 
 func (f *fakeManager) Install(context.Context) (*service.InstallResult, error) {
+	return f.res, f.err
+}
+
+func (f *fakeManager) InstallWithOptions(_ context.Context, opts service.InstallOptions) (*service.InstallResult, error) {
+	f.installOpts = opts
 	return f.res, f.err
 }
 
@@ -252,5 +258,32 @@ func TestInstallAliasAndUninstallCommands(t *testing.T) {
 	code, out, errOut = runSvc("uninstall")
 	if code != 0 || errOut != "" || !f.uninstalled || f.uninstallOpts.Purge || !strings.Contains(out, "Kept config directory") {
 		t.Fatalf("uninstall interactive keep: code=%d err=%q opts=%+v out=%q", code, errOut, f.uninstallOpts, out)
+	}
+}
+
+func TestInstallLANFlag(t *testing.T) {
+	f := &fakeManager{
+		res: &service.InstallResult{
+			Unit:       service.UnitCreated,
+			EnvCreated: true,
+			EnvUpdated: true,
+			Addr:       "0.0.0.0:8080",
+		},
+		status: service.Status{Installed: true, State: "active", Listening: true, Addr: "0.0.0.0:8080"},
+	}
+	useFakeManager(t, f)
+
+	code, out, errOut := runSvc("-d", "--lan")
+	if code != 0 || errOut != "" {
+		t.Fatalf("-d --lan: code=%d err=%q out=%q", code, errOut, out)
+	}
+	if !f.installOpts.LAN {
+		t.Fatal("expected InstallOptions.LAN=true")
+	}
+	if !strings.Contains(out, "NGODINGMCP_ADDR=0.0.0.0:8080") || !strings.Contains(out, "LAN mode binds HTTP without TLS") {
+		t.Fatalf("unexpected output:\n%s", out)
+	}
+	if code, _, _ := runSvc("install", "--lan", "extra"); code != 2 {
+		t.Fatalf("expected exit 2 for extra arg, got %d", code)
 	}
 }

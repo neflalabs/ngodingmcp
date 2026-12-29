@@ -21,6 +21,7 @@ import (
 // output can be tested without systemd.
 type serviceManager interface {
 	Install(ctx context.Context) (*service.InstallResult, error)
+	InstallWithOptions(ctx context.Context, opts service.InstallOptions) (*service.InstallResult, error)
 	Uninstall(ctx context.Context, opts service.UninstallOptions) (*service.UninstallResult, error)
 	Stop(ctx context.Context) error
 	Restart(ctx context.Context) error
@@ -49,8 +50,22 @@ var newServiceManager = func() (serviceManager, error) { return service.New() }
 // and returns the exit code.
 func runServiceCommand(cmd string, args []string, out, errOut io.Writer) int {
 	lines, follow := 50, true
-	var purge, yes, dryRun bool
+	var purge, yes, dryRun, lan bool
 	switch cmd {
+	case "install", "-d", "--daemon":
+		fs := flag.NewFlagSet("ngodingmcp "+cmd, flag.ContinueOnError)
+		fs.SetOutput(errOut)
+		fs.BoolVar(&lan, "lan", false, "bind to 0.0.0.0 so devices on the LAN can reach the service")
+		if err := fs.Parse(args); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return 0
+			}
+			return 2
+		}
+		if fs.NArg() > 0 {
+			fmt.Fprintf(errOut, "error: unexpected argument %q\n", fs.Arg(0))
+			return 2
+		}
 	case "logs":
 		fs := flag.NewFlagSet("ngodingmcp logs", flag.ContinueOnError)
 		fs.SetOutput(errOut)
@@ -102,7 +117,7 @@ func runServiceCommand(cmd string, args []string, out, errOut io.Writer) int {
 
 	switch cmd {
 	case "install", "-d", "--daemon":
-		return cmdInstall(ctx, m, out, errOut)
+		return cmdInstall(ctx, m, service.InstallOptions{LAN: lan}, out, errOut)
 	case "uninstall":
 		return cmdUninstall(ctx, m, service.UninstallOptions{Purge: purge, DryRun: dryRun}, yes, out, errOut)
 	case "stop":
@@ -208,10 +223,10 @@ func cmdUninstall(ctx context.Context, m serviceManager, opts service.UninstallO
 	return 0
 }
 
-func cmdInstall(ctx context.Context, m serviceManager, out, errOut io.Writer) int {
+func cmdInstall(ctx context.Context, m serviceManager, opts service.InstallOptions, out, errOut io.Writer) int {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	res, err := m.Install(ctx)
+	res, err := m.InstallWithOptions(ctx, opts)
 	if res != nil {
 		switch res.Unit {
 		case service.UnitCreated:
@@ -225,6 +240,9 @@ func cmdInstall(ctx context.Context, m serviceManager, out, errOut io.Writer) in
 		}
 		if res.EnvCreated {
 			fmt.Fprintln(out, "Created the env file with your token (owner-only).")
+		}
+		if res.EnvUpdated {
+			fmt.Fprintf(out, "Set NGODINGMCP_ADDR=%s in %s for LAN access.\n", res.Addr, m.EnvFile())
 		}
 	}
 	if err != nil {
@@ -248,6 +266,12 @@ func cmdInstall(ctx context.Context, m serviceManager, out, errOut io.Writer) in
 	printAddresses(out, res.Addr, st)
 	if config.Load().NeedsOnboarding() {
 		fmt.Fprintf(out, "  setup:     %s/onboarding\n", strings.TrimRight(service.UIURL(res.Addr), "/"))
+		if opts.LAN {
+			fmt.Fprintln(out, "  note:      remote onboarding needs the ?bootstrap=... link from `ngodingmcp logs`")
+		}
+	}
+	if opts.LAN {
+		fmt.Fprintln(out, "  warning:   LAN mode binds HTTP without TLS on "+res.Addr+"; use only on trusted networks")
 	}
 	fmt.Fprintf(out, "  token:     NGODINGMCP_TOKEN in %s\n", m.EnvFile())
 	for _, w := range st.Warnings {
