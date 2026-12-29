@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -73,11 +74,11 @@ func (w *Workspace) ReadFile(rel string, offset, limit int) (ReadResult, error) 
 	if err != nil {
 		return ReadResult{}, err
 	}
-	total := countLinesBytes(data)
 	hash := hashBytes(data)
 	if offset < 1 {
 		offset = 1
 	}
+	total, endLine, start, end := scanLinesSpan(data, offset, limit)
 	if offset > total {
 		return ReadResult{
 			Path:       w.relPath(full),
@@ -89,11 +90,6 @@ func (w *Workspace) ReadFile(rel string, offset, limit int) (ReadResult, error) 
 			Hash:       hash,
 		}, nil
 	}
-	endLine := total
-	if limit > 0 && offset+limit-1 < total {
-		endLine = offset + limit - 1
-	}
-	start, end := lineSpanBytes(data, offset, endLine)
 	return ReadResult{
 		Path:       w.relPath(full),
 		Content:    string(data[start:end]),
@@ -105,27 +101,49 @@ func (w *Workspace) ReadFile(rel string, offset, limit int) (ReadResult, error) 
 	}, nil
 }
 
-// lineSpanBytes returns the byte range covering 1-based lines [offset, endLine]
-// in one pass over data. endLine is clamped to the file's line count.
-func lineSpanBytes(data []byte, offset, endLine int) (start, end int) {
+// scanLinesSpan counts total lines and finds the byte span [start, end] for
+// 1-based lines [offset, offset+limit-1] in a single SIMD IndexByte pass.
+func scanLinesSpan(data []byte, offset, limit int) (total, endLine, start, end int) {
+	if len(data) == 0 {
+		return 0, offset - 1, 0, 0
+	}
+	wantEnd := 0
+	if limit > 0 {
+		wantEnd = offset + limit - 1
+	}
 	start = -1
 	end = -1
 	if offset <= 1 {
 		start = 0
 	}
-	cur := 1
-	for i, b := range data {
-		if b != '\n' {
-			continue
-		}
-		cur++
-		if start == -1 && cur == offset {
-			start = i + 1
-		}
-		if cur == endLine+1 {
-			end = i + 1
+	newlines := 0
+	pos := 0
+	for {
+		idx := bytes.IndexByte(data[pos:], '\n')
+		if idx < 0 {
 			break
 		}
+		abs := pos + idx
+		newlines++
+		nextLine := newlines + 1
+		if start == -1 && nextLine == offset {
+			start = abs + 1
+		}
+		if end == -1 && wantEnd > 0 && nextLine == wantEnd+1 {
+			end = abs + 1
+		}
+		pos = abs + 1
+	}
+	total = newlines
+	if data[len(data)-1] != '\n' {
+		total++
+	}
+	if offset > total {
+		return total, offset - 1, 0, 0
+	}
+	endLine = total
+	if wantEnd > 0 && wantEnd < total {
+		endLine = wantEnd
 	}
 	if start == -1 {
 		start = 0
@@ -133,7 +151,7 @@ func lineSpanBytes(data []byte, offset, endLine int) (start, end int) {
 	if end == -1 {
 		end = len(data)
 	}
-	return start, end
+	return total, endLine, start, end
 }
 
 // WriteFile writes content to rel atomically, creating parent directories.
