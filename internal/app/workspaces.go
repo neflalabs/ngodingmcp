@@ -68,6 +68,11 @@ type workspaceManager struct {
 	// labelForSession maps a per-client session ID ("tok-<hex>") to its
 	// configured token label for the UI and session_info tool. Nil is safe.
 	labelForSession func(string) string
+
+	discoverMu    sync.Mutex
+	discoverKey   string
+	discoverUntil time.Time
+	discoverItems []config.SavedWorkspace
 }
 
 var _ webui.Workspaces = (*workspaceManager)(nil)
@@ -417,18 +422,29 @@ func (m *workspaceManager) listLocked(cfg config.Config) webui.WorkspaceList {
 func (m *workspaceManager) ResolveWorkspace(name string) (webui.ResolvedWorkspace, error) {
 	m.mu.Lock()
 	cfg := m.store.Load()
-	all := append([]config.SavedWorkspace(nil), cfg.Workspaces...)
-	all = append(all, discoverWorkspaces(cfg.WorkspaceRoots, cfg.Workspaces)...)
-	idx, ambig := resolveWorkspaceMatch(all, name)
-	if idx < 0 {
-		m.mu.Unlock()
-		if len(ambig) > 1 {
-			return webui.ResolvedWorkspace{}, fmt.Errorf("%w: workspace %q is ambiguous (matches: %s); use exact name", webui.ErrWorkspaceInvalid, name, strings.Join(ambig, ", "))
-		}
-		return webui.ResolvedWorkspace{}, webui.ErrWorkspaceNotFound
-	}
-	entry := all[idx]
+	saved := append([]config.SavedWorkspace(nil), cfg.Workspaces...)
+	roots := append([]string(nil), cfg.WorkspaceRoots...)
 	m.mu.Unlock()
+
+	// Saved workspaces always win over auto-discovered ones (discoverWorkspaces
+	// skips names/paths already in saved), so avoid disk discovery on hits.
+	idx, ambig := resolveWorkspaceMatch(saved, name)
+	var entry config.SavedWorkspace
+	if idx >= 0 {
+		entry = saved[idx]
+	} else if len(ambig) > 1 {
+		return webui.ResolvedWorkspace{}, fmt.Errorf("%w: workspace %q is ambiguous (matches: %s); use exact name", webui.ErrWorkspaceInvalid, name, strings.Join(ambig, ", "))
+	} else {
+		discovered := m.discoverWorkspacesCached(roots, saved)
+		idx, ambig = resolveWorkspaceMatch(discovered, name)
+		if idx < 0 {
+			if len(ambig) > 1 {
+				return webui.ResolvedWorkspace{}, fmt.Errorf("%w: workspace %q is ambiguous (matches: %s); use exact name", webui.ErrWorkspaceInvalid, name, strings.Join(ambig, ", "))
+			}
+			return webui.ResolvedWorkspace{}, webui.ErrWorkspaceNotFound
+		}
+		entry = discovered[idx]
+	}
 
 	root, err := workspace.ResolveRoot(entry.Path)
 	if err != nil {
@@ -847,6 +863,48 @@ func (m *workspaceManager) Switch(ctx context.Context, name string, stopProcesse
 // discoverWorkspaces lists direct non-hidden subdirectories under each configured
 // workspace root that are not already registered in saved. Symlinks that escape
 // their parent root are ignored.
+// discoverWorkspacesCached caches discoverWorkspaces for a short window so
+// per-request Web UI resolution does not repeatedly ReadDir/EvalSymlinks roots.
+func (m *workspaceManager) discoverWorkspacesCached(roots []string, saved []config.SavedWorkspace) []config.SavedWorkspace {
+	if len(roots) == 0 {
+		return nil
+	}
+	key := discoveryCacheKey(roots, saved)
+	now := time.Now()
+	m.discoverMu.Lock()
+	if m.discoverKey == key && now.Before(m.discoverUntil) {
+		out := append([]config.SavedWorkspace(nil), m.discoverItems...)
+		m.discoverMu.Unlock()
+		return out
+	}
+	m.discoverMu.Unlock()
+
+	found := discoverWorkspaces(roots, saved)
+
+	m.discoverMu.Lock()
+	m.discoverKey = key
+	m.discoverUntil = time.Now().Add(5 * time.Second)
+	m.discoverItems = append([]config.SavedWorkspace(nil), found...)
+	m.discoverMu.Unlock()
+	return found
+}
+
+func discoveryCacheKey(roots []string, saved []config.SavedWorkspace) string {
+	var b strings.Builder
+	for _, r := range roots {
+		b.WriteString(r)
+		b.WriteByte(0)
+	}
+	b.WriteByte(1)
+	for _, s := range saved {
+		b.WriteString(s.Name)
+		b.WriteByte(2)
+		b.WriteString(s.Path)
+		b.WriteByte(0)
+	}
+	return b.String()
+}
+
 func discoverWorkspaces(roots []string, saved []config.SavedWorkspace) []config.SavedWorkspace {
 	if len(roots) == 0 {
 		return nil

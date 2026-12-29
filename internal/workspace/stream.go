@@ -119,7 +119,12 @@ func (w *Workspace) WriteStream(rel string, r io.Reader, opts StreamOptions) (St
 	// Serialize the placement with other mutations (edits, writes) so a
 	// concurrent read-modify-write cannot clobber the just-uploaded file.
 	w.writeMu.Lock()
-	defer w.writeMu.Unlock()
+	locked := true
+	defer func() {
+		if locked {
+			w.writeMu.Unlock()
+		}
+	}()
 	target := full
 	if opts.Overwrite {
 		target, err = w.writeTarget(full)
@@ -167,6 +172,8 @@ func (w *Workspace) WriteStream(rel string, r io.Reader, opts StreamOptions) (St
 			return StreamResult{}, err
 		}
 	}
+	locked = false
+	w.writeMu.Unlock()
 	source := strings.TrimSpace(opts.Source)
 	if source == "" {
 		source = "mcp"

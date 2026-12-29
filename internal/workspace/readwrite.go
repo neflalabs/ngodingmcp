@@ -145,85 +145,136 @@ func (w *Workspace) WriteFile(rel, content string) (string, int, error) {
 // WriteFileFrom is WriteFile tagged with a mutation source ("mcp" or "webui").
 func (w *Workspace) WriteFileFrom(source, rel, content string) (string, int, error) {
 	w.writeMu.Lock()
-	defer w.writeMu.Unlock()
-	return w.writeFileLockedFrom(source, rel, content)
+	relp, n, diff, err := w.writeFileLockedNoHistory(source, rel, content)
+	w.writeMu.Unlock()
+	if err != nil {
+		return "", 0, err
+	}
+	w.finishFileWrite(diff)
+	return relp, n, nil
 }
 
 // WriteFileIfHash validates expected against rel and writes content under one
 // write lock, closing the check-then-write race with other writers.
 func (w *Workspace) WriteFileIfHash(rel, content, expected string) (string, int, error) {
 	w.writeMu.Lock()
-	defer w.writeMu.Unlock()
 	if err := w.CheckHash(rel, expected); err != nil {
+		w.writeMu.Unlock()
 		return "", 0, err
 	}
-	return w.writeFileLockedFrom("mcp", rel, content)
+	relp, n, diff, err := w.writeFileLockedNoHistory("mcp", rel, content)
+	w.writeMu.Unlock()
+	if err != nil {
+		return "", 0, err
+	}
+	w.finishFileWrite(diff)
+	return relp, n, nil
+}
+
+// pendingFileDiff carries the metadata needed to record history and notify
+// listeners after releasing w.writeMu so disk history I/O does not serialize
+// concurrent workspace writes.
+type pendingFileDiff struct {
+	source  string
+	op      string
+	relPath string
+	oldData []byte
+	newData []byte
+}
+
+func (w *Workspace) finishFileWrite(diff pendingFileDiff) {
+	w.recordFileDiff(diff.source, diff.op, diff.relPath, "", diff.oldData, diff.newData)
+	w.hub.notify("write", diff.relPath, "")
 }
 
 // writeFileLocked is WriteFile without taking writeMu. Callers that already
 // hold writeMu must use this to avoid a self-deadlock.
 func (w *Workspace) writeFileLocked(rel, content string) (string, int, error) {
-	return w.writeFileLockedFrom("mcp", rel, content)
-}
-
-func (w *Workspace) writeFileLockedFrom(source, rel, content string) (string, int, error) {
-	full, err := w.resolve(rel)
+	relp, n, diff, err := w.writeFileLockedNoHistory("mcp", rel, content)
 	if err != nil {
 		return "", 0, err
+	}
+	w.finishFileWrite(diff)
+	return relp, n, nil
+}
+
+func (w *Workspace) writeFileLockedNoHistory(source, rel, content string) (string, int, pendingFileDiff, error) {
+	full, err := w.resolve(rel)
+	if err != nil {
+		return "", 0, pendingFileDiff{}, err
 	}
 	target, err := w.writeTarget(full)
 	if err != nil {
-		return "", 0, err
+		return "", 0, pendingFileDiff{}, err
 	}
 	if w.scriptWriteBlocked(target) {
-		return "", 0, ErrScriptLocked
+		return "", 0, pendingFileDiff{}, ErrScriptLocked
 	}
 	chmod := os.FileMode(0o644)
 	if info, err := os.Stat(target); err == nil {
 		if info.IsDir() {
-			return "", 0, ErrIsDir
+			return "", 0, pendingFileDiff{}, ErrIsDir
 		}
 		chmod = info.Mode().Perm()
 	}
 	oldData, existed := w.readSnapshotForHistory(target)
 	dir := filepath.Dir(target)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", 0, err
+		return "", 0, pendingFileDiff{}, err
 	}
 	tmp, err := os.CreateTemp(dir, ".ngodingmcp-*")
 	if err != nil {
-		return "", 0, err
+		return "", 0, pendingFileDiff{}, err
 	}
 	tmpName := tmp.Name()
 	defer os.Remove(tmpName)
 	if _, err := tmp.WriteString(content); err != nil {
 		tmp.Close()
-		return "", 0, err
+		return "", 0, pendingFileDiff{}, err
 	}
 	if err := tmp.Close(); err != nil {
-		return "", 0, err
+		return "", 0, pendingFileDiff{}, err
 	}
 	if err := os.Chmod(tmpName, chmod); err != nil {
-		return "", 0, err
+		return "", 0, pendingFileDiff{}, err
 	}
 	if err := os.Rename(tmpName, target); err != nil {
-		return "", 0, err
+		return "", 0, pendingFileDiff{}, err
 	}
 	relp := w.relPath(full)
 	op := "create"
 	if existed {
 		op = "edit"
 	}
-	w.recordFileDiff(source, op, relp, "", oldData, []byte(content))
-	w.hub.notify("write", relp, "")
-	return relp, len(content), nil
+	return relp, len(content), pendingFileDiff{
+		source:  source,
+		op:      op,
+		relPath: relp,
+		oldData: oldData,
+		newData: []byte(content),
+	}, nil
+}
+
+// readAllChecked reads rel once and verifies expected hash in memory when non-empty.
+func (w *Workspace) readAllChecked(rel, expected string) (string, string, error) {
+	full, data, err := w.readAllBytes(rel)
+	if err != nil {
+		return "", "", err
+	}
+	if expected = strings.TrimSpace(expected); expected != "" {
+		actual := hashBytes(data)
+		if !strings.EqualFold(actual, expected) {
+			return "", "", fmt.Errorf("%w: got %s, expected %s (file changed since read)", ErrHashMismatch, actual, expected)
+		}
+	}
+	return full, string(data), nil
 }
 
 // ReplaceText replaces occurrences of old with new inside rel.
 func (w *Workspace) ReplaceText(rel, old, new string, all bool) (string, int, error) {
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
-	return w.replaceTextLocked(rel, old, new, all)
+	return w.replaceTextLocked(rel, old, new, all, "")
 }
 
 // ReplaceTextIfHash validates expected and applies ReplaceText atomically under
@@ -231,17 +282,14 @@ func (w *Workspace) ReplaceText(rel, old, new string, all bool) (string, int, er
 func (w *Workspace) ReplaceTextIfHash(rel, old, new string, all bool, expected string) (string, int, error) {
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
-	if err := w.CheckHash(rel, expected); err != nil {
-		return "", 0, err
-	}
-	return w.replaceTextLocked(rel, old, new, all)
+	return w.replaceTextLocked(rel, old, new, all, expected)
 }
 
-func (w *Workspace) replaceTextLocked(rel, old, new string, all bool) (string, int, error) {
+func (w *Workspace) replaceTextLocked(rel, old, new string, all bool, expected string) (string, int, error) {
 	if old == "" {
 		return "", 0, errors.New("old text must not be empty")
 	}
-	full, content, err := w.readAll(rel)
+	full, content, err := w.readAllChecked(rel, expected)
 	if err != nil {
 		return "", 0, err
 	}
@@ -267,7 +315,7 @@ func (w *Workspace) replaceTextLocked(rel, old, new string, all bool) (string, i
 func (w *Workspace) InsertText(rel string, line int, text string) (string, error) {
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
-	return w.insertTextLocked(rel, line, text)
+	return w.insertTextLocked(rel, line, text, "")
 }
 
 // InsertTextIfHash validates expected and inserts text atomically under the
@@ -275,14 +323,11 @@ func (w *Workspace) InsertText(rel string, line int, text string) (string, error
 func (w *Workspace) InsertTextIfHash(rel string, line int, text, expected string) (string, error) {
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
-	if err := w.CheckHash(rel, expected); err != nil {
-		return "", err
-	}
-	return w.insertTextLocked(rel, line, text)
+	return w.insertTextLocked(rel, line, text, expected)
 }
 
-func (w *Workspace) insertTextLocked(rel string, line int, text string) (string, error) {
-	full, content, err := w.readAll(rel)
+func (w *Workspace) insertTextLocked(rel string, line int, text, expected string) (string, error) {
+	full, content, err := w.readAllChecked(rel, expected)
 	if err != nil {
 		return "", err
 	}
@@ -315,7 +360,7 @@ func (w *Workspace) insertTextLocked(rel string, line int, text string) (string,
 func (w *Workspace) DeleteLines(rel string, from, to int) (string, int, error) {
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
-	return w.deleteLinesLocked(rel, from, to)
+	return w.deleteLinesLocked(rel, from, to, "")
 }
 
 // DeleteLinesIfHash validates expected and deletes the line range atomically
@@ -323,14 +368,11 @@ func (w *Workspace) DeleteLines(rel string, from, to int) (string, int, error) {
 func (w *Workspace) DeleteLinesIfHash(rel string, from, to int, expected string) (string, int, error) {
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
-	if err := w.CheckHash(rel, expected); err != nil {
-		return "", 0, err
-	}
-	return w.deleteLinesLocked(rel, from, to)
+	return w.deleteLinesLocked(rel, from, to, expected)
 }
 
-func (w *Workspace) deleteLinesLocked(rel string, from, to int) (string, int, error) {
-	full, content, err := w.readAll(rel)
+func (w *Workspace) deleteLinesLocked(rel string, from, to int, expected string) (string, int, error) {
+	full, content, err := w.readAllChecked(rel, expected)
 	if err != nil {
 		return "", 0, err
 	}
@@ -359,7 +401,7 @@ func (w *Workspace) deleteLinesLocked(rel string, from, to int) (string, int, er
 func (w *Workspace) ReplaceLines(rel string, from, to int, newContent string) (string, int, error) {
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
-	return w.replaceLinesLocked(rel, from, to, newContent)
+	return w.replaceLinesLocked(rel, from, to, newContent, "")
 }
 
 // ReplaceLinesIfHash validates expected and replaces the line range atomically
@@ -367,14 +409,11 @@ func (w *Workspace) ReplaceLines(rel string, from, to int, newContent string) (s
 func (w *Workspace) ReplaceLinesIfHash(rel string, from, to int, newContent, expected string) (string, int, error) {
 	w.writeMu.Lock()
 	defer w.writeMu.Unlock()
-	if err := w.CheckHash(rel, expected); err != nil {
-		return "", 0, err
-	}
-	return w.replaceLinesLocked(rel, from, to, newContent)
+	return w.replaceLinesLocked(rel, from, to, newContent, expected)
 }
 
-func (w *Workspace) replaceLinesLocked(rel string, from, to int, newContent string) (string, int, error) {
-	full, content, err := w.readAll(rel)
+func (w *Workspace) replaceLinesLocked(rel string, from, to int, newContent, expected string) (string, int, error) {
+	full, content, err := w.readAllChecked(rel, expected)
 	if err != nil {
 		return "", 0, err
 	}

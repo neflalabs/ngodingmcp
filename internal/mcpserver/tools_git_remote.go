@@ -115,8 +115,6 @@ func addGitRemoteTool(s *mcp.Server, ws Workspace, g *gitwrite.Git) {
 			msg, err := active.RemoveRemote(ctx, in.Name)
 			return remoteMessage(msg, err)
 		case "fetch":
-			unlock := lockWrite(ctx)
-			defer unlock()
 			res, err := active.Fetch(ctx, gitwrite.FetchOptions{Remote: in.Remote, Prune: in.Prune})
 			if err != nil {
 				return nil, nil, err
@@ -152,8 +150,6 @@ func addGitRemoteTool(s *mcp.Server, ws Workspace, g *gitwrite.Git) {
 			}
 			return textResult(text), res, nil
 		case "push":
-			unlock := lockWrite(ctx)
-			defer unlock()
 			res, err := active.Push(ctx, gitwrite.PushOptions{Remote: in.Remote, Branch: in.Branch, RemoteBranch: in.RemoteBranch, SetUpstream: in.SetUpstream})
 			if err != nil {
 				return nil, nil, err
@@ -206,8 +202,6 @@ func addGitHubTool(s *mcp.Server, g *gitwrite.Git) {
 		active := sessionGitWrite(ctx, g)
 		switch strings.ToLower(strings.TrimSpace(in.Action)) {
 		case "create_repo":
-			unlock := lockWrite(ctx)
-			defer unlock()
 			res, err := active.CreateGitHubRepo(ctx, gitwrite.GitHubRepoOptions{
 				Name: in.Name, Owner: in.Owner, Visibility: in.Visibility, Description: in.Description,
 				Remote: in.Remote, SkipRemote: in.SkipRemote,
