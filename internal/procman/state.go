@@ -30,6 +30,10 @@ func (m *Manager) saveState() {
 	m.stateMu.Lock()
 	defer m.stateMu.Unlock()
 	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return
+	}
 	procs := make([]*Process, 0, len(m.order))
 	for _, name := range m.order {
 		if p := m.procs[name]; p != nil {

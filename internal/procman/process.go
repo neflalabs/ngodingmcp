@@ -60,14 +60,12 @@ func (p *Process) wait() {
 		p.tree.Close()
 		p.tree = nil
 	}
-	p.mu.Unlock()
-	close(p.done)
-	p.mu.Lock()
 	cb := p.onChange
 	p.mu.Unlock()
 	if cb != nil {
 		cb()
 	}
+	close(p.done)
 }
 
 // waitAdopted polls a re-attached PID (not a direct child of this process)
@@ -87,14 +85,12 @@ func (p *Process) waitAdopted() {
 		p.tree.Close()
 		p.tree = nil
 	}
-	p.mu.Unlock()
-	close(p.done)
-	p.mu.Lock()
 	cb := p.onChange
 	p.mu.Unlock()
 	if cb != nil {
 		cb()
 	}
+	close(p.done)
 }
 
 func (p *Process) isRunning() bool {
