@@ -9,6 +9,7 @@ import (
 
 	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/buildinfo"
+	"ngodingmcp/internal/config"
 	"ngodingmcp/internal/workspace"
 )
 
@@ -16,11 +17,7 @@ import (
 // tooling, so these guard the mobile breakpoints and modal behaviour from
 // silent regressions.
 func TestResponsiveUIAssets(t *testing.T) {
-	ws, err := workspace.New(t.TempDir(), 1<<20)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ui := New(ws, auth.New("tok", "session"), "test")
+	ui, _, _ := setupOnboardingEnv(t, config.Config{Token: "tok", Onboarded: boolPtr(true)})
 
 	get := func(path string) string {
 		t.Helper()
@@ -152,11 +149,7 @@ func TestResponsiveUIAssets(t *testing.T) {
 }
 
 func TestLoginPageEnhancements(t *testing.T) {
-	ws, err := workspace.New(t.TempDir(), 1<<20)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ui := New(ws, auth.New("tok", "session"), "test")
+	ui, _, _ := setupOnboardingEnv(t, config.Config{Token: "tok", Onboarded: boolPtr(true)})
 
 	rec := httptest.NewRecorder()
 	ui.LoginPage(rec, httptest.NewRequest(http.MethodGet, "/login", nil))
@@ -244,11 +237,7 @@ func TestStaticAssetsRevalidateWithETag(t *testing.T) {
 }
 
 func TestPWAAssets(t *testing.T) {
-	ws, err := workspace.New(t.TempDir(), 1<<20)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ui := New(ws, auth.New("tok", "session"), "test")
+	ui, _, _ := setupOnboardingEnv(t, config.Config{Token: "tok", Onboarded: boolPtr(true)})
 	mux := http.NewServeMux()
 	ui.RegisterPWARoutes(mux)
 

@@ -6,16 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"ngodingmcp/internal/auth"
-	"ngodingmcp/internal/workspace"
+	"ngodingmcp/internal/config"
 )
 
 func TestThemeAssetsServedAndLinked(t *testing.T) {
-	ws, err := workspace.New(t.TempDir(), 1<<20)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ui := New(ws, auth.New("tok", "session"), "test")
+	ui, _, _ := setupOnboardingEnv(t, config.Config{Token: "tok", Onboarded: boolPtr(true)})
 
 	rec := httptest.NewRecorder()
 	ui.Static().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/theme.js", nil))

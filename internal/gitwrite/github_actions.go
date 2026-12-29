@@ -359,6 +359,17 @@ func (g *Git) fetchFailedJobLogs(ctx context.Context, jobs []GitHubRunJob) (stri
 			out, trunc, err = g.ghTail(ctx, maxFailedLogBytes, "run", "view", "--job", jobID, "--log")
 			if err != nil {
 				lastErr = err
+				out = ""
+			} else {
+				out = strings.TrimSpace(out)
+			}
+		}
+		if out == "" {
+			// Reusable workflows (workflow_call) can return empty output from both
+			// `gh run view --log-failed` and `--log`; fall back to the REST job logs endpoint.
+			out, trunc, err = g.ghTail(ctx, maxFailedLogBytes, "api", "repos/{owner}/{repo}/actions/jobs/"+jobID+"/logs")
+			if err != nil {
+				lastErr = err
 				continue
 			}
 			out = strings.TrimSpace(out)
