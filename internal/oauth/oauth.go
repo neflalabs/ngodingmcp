@@ -64,8 +64,9 @@ type Server struct {
 	logger *slog.Logger
 	auth   *auth.Authenticator
 
-	key     *applianceoauth.SigningKey
-	kid     string
+	key           *applianceoauth.SigningKey
+	signingKeyPEM string // cached lazily under mu
+	kid           string
 	clients map[string]registeredClient
 	trusted []*net.IPNet
 	// trustedMu guards trusted so SetTrustedProxies can update it live.

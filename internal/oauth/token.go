@@ -149,6 +149,7 @@ func (s *Server) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Req
 	}
 
 	s.mu.Lock()
+	_, clientKnown := s.clients[clientID]
 	ac, ok := s.authCodes[string(hashSecret(code))]
 	if ok {
 		// Single-use: consume whether valid or not.
@@ -156,6 +157,10 @@ func (s *Server) handleAuthorizationCodeGrant(w http.ResponseWriter, r *http.Req
 	}
 	s.mu.Unlock()
 
+	if !clientKnown {
+		writeTokenError(w, http.StatusBadRequest, "invalid_grant", "unknown or evicted client")
+		return
+	}
 	if !ok {
 		writeTokenError(w, http.StatusBadRequest, "invalid_grant",
 			"authorization code is invalid or was already used")
@@ -235,6 +240,11 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 	// and store the successor. Otherwise a replay arriving in the gap can
 	// revoke the family before the successor exists and miss it.
 	s.mu.Lock()
+	if _, clientKnown := s.clients[clientID]; !clientKnown {
+		s.mu.Unlock()
+		writeTokenError(w, http.StatusBadRequest, "invalid_grant", "unknown or evicted client")
+		return
+	}
 	rt, ok := s.refresh[key]
 	if !ok {
 		// A refresh token that was already used is evidence of theft
@@ -319,26 +329,27 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	// Check replay-marker capacity before consuming the caller's refresh token
+	// so unexpired RFC 6819 replay markers are never evicted.
+	if len(s.consumed) >= 8192 {
+		for k, v := range s.consumed {
+			if !now.Before(v.exp) {
+				delete(s.consumed, k)
+			}
+		}
+		if len(s.consumed) >= 8192 {
+			s.mu.Unlock()
+			writeTokenError(w, http.StatusServiceUnavailable, "temporarily_unavailable",
+				"refresh replay cache is full; try again shortly")
+			return
+		}
+	}
+
 	// Consume on rotation; a reused token is evidence of theft.
 	delete(s.refresh, key)
 	// Keep the marker for as long as the successor can be used. The
 	// presented token may expire much earlier than the token about to be
 	// issued, and a sweep must not forget the replay before then.
-	if len(s.consumed) >= 8192 {
-		var oldestKey string
-		var oldestExp time.Time
-		for k, v := range s.consumed {
-			if !now.Before(v.exp) {
-				delete(s.consumed, k)
-			} else if oldestKey == "" || v.exp.Before(oldestExp) {
-				oldestKey = k
-				oldestExp = v.exp
-			}
-		}
-		if len(s.consumed) >= 8192 && oldestKey != "" {
-			delete(s.consumed, oldestKey)
-		}
-	}
 	s.consumed[key] = consumedGrant{grant: rt.grant, exp: now.Add(refreshTokenTTL)}
 
 	scope := rt.scope

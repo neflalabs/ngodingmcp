@@ -41,9 +41,8 @@ func (s *Server) allowRegisterIP(ip string) bool {
 			}
 		}
 		if len(s.regWindow) >= maxRegRateEntries {
-			for k := range s.regWindow {
-				delete(s.regWindow, k)
-				break
+			if _, exists := s.regWindow[ip]; !exists {
+				return false
 			}
 		}
 	}
@@ -162,6 +161,16 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		evictedClient = s.clients[victim]
 		hasEvicted = true
 		delete(s.clients, victim)
+		for k, ac := range s.authCodes {
+			if ac.clientID == victim {
+				delete(s.authCodes, k)
+			}
+		}
+		for k, rt := range s.refresh {
+			if rt.clientID == victim {
+				delete(s.refresh, k)
+			}
+		}
 	}
 	s.clients[clientID] = client
 	st, snapErr := s.snapshotStateLocked()
@@ -376,10 +385,14 @@ func (s *Server) snapshotStateLocked() (*stateSnapshot, error) {
 	for _, c := range s.clients {
 		clients = append(clients, c)
 	}
-	pemBytes, err := marshalSigningKey(s.key)
-	if err != nil {
-		return nil, err
+	if s.signingKeyPEM == "" {
+		pemStr, err := marshalSigningKey(s.key)
+		if err != nil {
+			return nil, err
+		}
+		s.signingKeyPEM = pemStr
 	}
+	pemBytes := s.signingKeyPEM
 	live, consumed := s.snapshotRefreshLocked(time.Now())
 	s.stateSeq++
 	return &stateSnapshot{
