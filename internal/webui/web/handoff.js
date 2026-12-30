@@ -71,11 +71,48 @@ export async function loadHandoff() {
       left.appendChild(el("span", "handoff-slot", note.slot || "default"));
       const st = String(note.status || "in_progress");
       left.appendChild(el("span", `handoff-badge is-${st}`, st));
+      if (note.baseline_unverified) {
+        left.appendChild(el("span", "handoff-badge is-unverified", "unverified"));
+      }
+      const updatedMs = note.updated_at ? Date.parse(note.updated_at) : NaN;
+      if (!Number.isNaN(updatedMs) && Date.now() - updatedMs > 14 * 24 * 60 * 60 * 1000) {
+        left.appendChild(el("span", "handoff-badge is-expired", "expired"));
+      }
       head.appendChild(left);
 
+      const right = el("div", "handoff-card-actions");
       const meta = [note.from_client, formatTime(note.updated_at)].filter(Boolean).join(" • ");
-      if (meta) head.appendChild(el("span", "handoff-meta", meta));
+      if (meta) right.appendChild(el("span", "handoff-meta", meta));
+      const delBtn = el("button", "btn btn-sm handoff-slot-del", "Delete");
+      delBtn.type = "button";
+      delBtn.title = `Delete slot ${note.slot}`;
+      delBtn.addEventListener("click", async () => {
+        const ok = await uiConfirm(`Delete handoff slot "${note.slot}"?`, {
+          title: "Delete handoff slot",
+          confirmLabel: "Delete",
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          await api(`/handoff?slot=${encodeURIComponent(note.slot)}`, { method: "DELETE" });
+          await loadHandoff();
+        } catch (err) {
+          setStatus("handoff delete: " + err.message, true);
+        }
+      });
+      right.appendChild(delBtn);
+      head.appendChild(right);
       card.appendChild(head);
+
+      const baseParts = [];
+      if (note.base_branch) baseParts.push(note.base_branch);
+      if (note.base_commit) baseParts.push(String(note.base_commit).slice(0, 7));
+      if (baseParts.length > 0) {
+        const baseEl = el("div", "handoff-baseline");
+        baseEl.appendChild(el("span", "handoff-sec-label", "Baseline: "));
+        baseEl.appendChild(el("code", "", baseParts.join(" @ ")));
+        card.appendChild(baseEl);
+      }
 
       if (note.summary) {
         card.appendChild(el("p", "handoff-summary", note.summary));

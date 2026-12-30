@@ -1269,6 +1269,10 @@
 .handoff-badge.is-in_progress { color: var(--accent); border-color: var(--accent); }
 .handoff-badge.is-blocked { color: var(--danger, #e11d48); border-color: var(--danger, #e11d48); }
 .handoff-badge.is-done { color: var(--ok, #10b981); border-color: var(--ok, #10b981); }
+.handoff-badge.is-unverified, .handoff-badge.is-expired { color: var(--warn, #d97706); border-color: var(--warn, #d97706); }
+.handoff-card-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.handoff-slot-del { padding: 2px 8px; font-size: 11px; }
+.handoff-baseline { font-size: 12px; color: var(--muted); }
 .handoff-summary { margin: 0; font-size: 13px; line-height: 1.45; }
 .handoff-ref { font-size: 12px; color: var(--muted); }
 .handoff-sec-label { font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--muted); }

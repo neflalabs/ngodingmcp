@@ -621,6 +621,9 @@
           "description": "get|save|clear",
           "type": "string"
         },
+        "all": {
+          "type": "boolean"
+        },
         "blockers": {
           "items": {
             "type": "string"
@@ -656,6 +659,9 @@
             "null",
             "array"
           ]
+        },
+        "slot": {
+          "type": "string"
         },
         "status": {
           "description": "in_progress|blocked|done",

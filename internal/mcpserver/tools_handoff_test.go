@@ -224,13 +224,25 @@ func TestHandoffToolRoundTripAndSchemaBudget(t *testing.T) {
 		}
 	}
 
-	// Clear
-	clearRes, err := session.CallTool(ctx, &mcp.CallToolParams{
+	// Clear with slot/task_ref only removes matching slot; all=true removes all.
+	clearSlotRes, err := session.CallTool(ctx, &mcp.CallToolParams{
 		Name:      "handoff",
-		Arguments: map[string]any{"action": "clear"},
+		Arguments: map[string]any{"action": "clear", "task_ref": "TaskDev/38.md"},
 	})
-	if err != nil || clearRes.IsError {
-		t.Fatalf("clear failed: err=%v res=%+v", err, clearRes)
+	if err != nil || clearSlotRes.IsError {
+		t.Fatalf("clear slot failed: err=%v res=%+v", err, clearSlotRes)
+	}
+	sfAfterSlot, exists, err := store.Load(canonical)
+	if err != nil || !exists || len(sfAfterSlot.Notes) != 1 || sfAfterSlot.Notes[0].Slot != "old-slot" {
+		t.Fatalf("expected old-slot to survive task_ref clear, got exists=%v err=%v notes=%+v", exists, err, sfAfterSlot.Notes)
+	}
+
+	clearAllRes, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "handoff",
+		Arguments: map[string]any{"action": "clear", "all": true},
+	})
+	if err != nil || clearAllRes.IsError {
+		t.Fatalf("clear all failed: err=%v res=%+v", err, clearAllRes)
 	}
 
 	// Corrupt store returns unavailable: ["note"]

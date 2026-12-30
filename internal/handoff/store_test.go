@@ -188,3 +188,142 @@ func TestNormalizeTaskRefRedactionAndSelectActive(t *testing.T) {
 		t.Fatalf("after Clear: exists=%v err=%v", exists, err)
 	}
 }
+
+func TestStoreDoneWithoutTaskRefClosesSamePrincipalActiveSlot(t *testing.T) {
+	s := NewStore(t.TempDir())
+	root := "/tmp/ws-zombie"
+
+	// Client p1 starts work on task/a.md.
+	if _, err := s.Save(root, HandoffNote{
+		Slot:       "p1",
+		TaskRef:    "task/a.md",
+		Status:     StatusInProgress,
+		Summary:    "working on A",
+		FromClient: "p1 (tok-1111)",
+	}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	// Client p2 starts work on task/b.md (must not be touched by p1's done).
+	if _, err := s.Save(root, HandoffNote{
+		Slot:       "p2",
+		TaskRef:    "task/b.md",
+		Status:     StatusInProgress,
+		Summary:    "working on B",
+		FromClient: "p2 (tok-2222)",
+	}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// p1 marks done without task_ref from a new session.
+	sf, err := s.Save(root, HandoffNote{
+		Slot:       "p1",
+		Status:     StatusDone,
+		Summary:    "finished A",
+		FromClient: "p1 (tok-3333)",
+	}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sf.Notes[0].Slot != "task/a.md" || sf.Notes[0].Status != StatusDone || sf.Notes[0].TaskRef != "task/a.md" {
+		t.Fatalf("expected done note to close task/a.md, got %+v", sf.Notes[0])
+	}
+	for _, n := range sf.Notes {
+		if n.Slot == "task/a.md" && n.Status != StatusDone {
+			t.Fatalf("zombie active note remained for task/a.md: %+v", n)
+		}
+		if n.Slot == "p1" {
+			t.Fatalf("unexpected separate p1 slot created: %+v", n)
+		}
+	}
+	// p2's slot must remain untouched and active.
+	active, _ := SelectActiveNote(sf.Notes)
+	if active == nil || active.Slot != "task/b.md" || active.Status != StatusInProgress {
+		t.Fatalf("expected p2 task/b.md to remain active, got %+v", active)
+	}
+}
+
+func TestStoreClearSlotPreservesOtherSlots(t *testing.T) {
+	s := NewStore(t.TempDir())
+	root := "/tmp/ws-clear-slot"
+
+	if _, err := s.Save(root, HandoffNote{
+		TaskRef:    "task/a.md",
+		Summary:    "slot A",
+		FromClient: "p1",
+	}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Save(root, HandoffNote{
+		TaskRef:    "task/b.md",
+		Summary:    "slot B",
+		FromClient: "p2",
+	}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Clearing a non-existent slot reports false and keeps both slots.
+	removed, err := s.ClearSlot(root, "task/missing.md")
+	if err != nil || removed {
+		t.Fatalf("ClearSlot missing = (%v, %v), want (false, nil)", removed, err)
+	}
+
+	// Clearing slot A preserves slot B.
+	removed, err = s.ClearSlot(root, "task/a.md")
+	if err != nil || !removed {
+		t.Fatalf("ClearSlot A = (%v, %v), want (true, nil)", removed, err)
+	}
+	sf, exists, err := s.Load(root)
+	if err != nil || !exists || len(sf.Notes) != 1 || sf.Notes[0].Slot != "task/b.md" {
+		t.Fatalf("after ClearSlot A: exists=%v err=%v notes=%+v", exists, err, sf.Notes)
+	}
+
+	// Clearing the last slot deletes the store file.
+	removed, err = s.ClearSlot(root, "task/b.md")
+	if err != nil || !removed {
+		t.Fatalf("ClearSlot B = (%v, %v), want (true, nil)", removed, err)
+	}
+	if _, exists, err := s.Load(root); err != nil || exists {
+		t.Fatalf("after ClearSlot B: exists=%v err=%v, want (false, nil)", exists, err)
+	}
+}
+
+func TestSaveWithWarningsTruncationAndEviction(t *testing.T) {
+	s := NewStore(t.TempDir())
+	root := "/tmp/ws-warnings"
+
+	longSummary := strings.Repeat("s", MaxSummaryRunes+20)
+	longItem := strings.Repeat("i", MaxItemRunes+10)
+	_, warnings, err := s.SaveWithWarnings(root, HandoffNote{
+		TaskRef:    "task/0.md",
+		Status:     StatusDone,
+		Summary:    longSummary,
+		Decisions:  []string{longItem, "d2", "d3", "d4", "d5", "d6"},
+		FromClient: "c1",
+	}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(warnings, ",")
+	for _, want := range []string{"summary_truncated:280", "decisions_dropped:1", "decisions_item_truncated:160"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("expected warning %q in %v", want, warnings)
+		}
+	}
+
+	// Fill past MaxSlots so task/0.md (done) is evicted and reported.
+	var evictWarn []string
+	for _, sl := range []string{"task/1.md", "task/2.md", "task/3.md", "task/4.md", "task/5.md"} {
+		_, evictWarn, err = s.SaveWithWarnings(root, HandoffNote{
+			TaskRef:    sl,
+			Status:     StatusInProgress,
+			Summary:    "ok",
+			FromClient: "c1",
+		}, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !strings.Contains(strings.Join(evictWarn, ","), "evicted:task/0.md") {
+		t.Fatalf("expected evicted:task/0.md warning, got %v", evictWarn)
+	}
+}

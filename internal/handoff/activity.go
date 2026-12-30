@@ -33,51 +33,85 @@ var mutatingAuditTools = map[string]bool{
 	"git_write":               true,
 }
 
+// FormatClientLabel formats a uniform client identity across handoff notes and
+// last_activity entries. It prefers label (e.g. configured client token label),
+// falls back to principal (stripping a leading "oauth:" prefix), and appends
+// the short session ID in parentheses when available.
+func FormatClientLabel(label, principal, session string) string {
+	lbl := strings.TrimSpace(label)
+	prin := strings.TrimSpace(principal)
+	prin = strings.TrimPrefix(prin, "oauth:")
+	sess := strings.TrimSpace(session)
+
+	name := lbl
+	if name == "" {
+		name = prin
+	}
+	switch {
+	case name != "" && sess != "":
+		return name + " (" + sess + ")"
+	case name != "":
+		return name
+	case sess != "":
+		return sess
+	default:
+		return "unknown"
+	}
+}
+
 // LastActivityFromAudit reads up to 512 KiB from the tail of auditPath and
 // auditPath+".1" to find the newest non-dry-run mutating tool call matching
-// canonicalRoot's RootKey. Returns nil when unavailable or not found.
+// canonicalRoot's RootKey. If the active audit log exceeds maxAuditTailBytes
+// without a match in its tail window, it returns nil instead of falling back
+// to auditPath+".1" so stale rotated activity is never reported.
 func LastActivityFromAudit(ctx context.Context, auditPath, canonicalRoot string) *LastActivity {
 	if auditPath == "" || canonicalRoot == "" {
 		return nil
 	}
 	targetKey := KeyForRoot(canonicalRoot)
-	for _, path := range []string{auditPath, auditPath + ".1"} {
+	for i, path := range []string{auditPath, auditPath + ".1"} {
 		if ctx.Err() != nil {
 			return nil
 		}
-		if act := findInAuditTail(ctx, path, targetKey); act != nil {
+		act, truncated := findInAuditTail(ctx, path, targetKey)
+		if act != nil {
 			return act
+		}
+		if i == 0 && truncated {
+			return nil
 		}
 	}
 	return nil
 }
 
-func findInAuditTail(ctx context.Context, path, targetKey string) *LastActivity {
+func findInAuditTail(ctx context.Context, path, targetKey string) (*LastActivity, bool) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	defer func() { _ = f.Close() }()
 
 	info, err := f.Stat()
 	if err != nil || info.Size() == 0 {
-		return nil
+		return nil, false
 	}
 	start := int64(0)
+	truncated := false
 	if info.Size() > maxAuditTailBytes {
 		start = info.Size() - maxAuditTailBytes
+		truncated = true
 	}
 	if _, err := f.Seek(start, io.SeekStart); err != nil {
-		return nil
+		return nil, false
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxAuditTailBytes))
 	if err != nil || len(data) == 0 {
-		return nil
+		return nil, truncated
 	}
 	if start > 0 {
 		idx := bytes.IndexByte(data, '\n')
 		if idx < 0 {
-			return nil
+			return nil, true
 		}
 		data = data[idx+1:]
 	}
@@ -85,7 +119,7 @@ func findInAuditTail(ctx context.Context, path, targetKey string) *LastActivity 
 	lines := bytes.Split(data, []byte("\n"))
 	for i := len(lines) - 1; i >= 0; i-- {
 		if ctx.Err() != nil {
-			return nil
+			return nil, truncated
 		}
 		line := bytes.TrimSpace(lines[i])
 		if len(line) == 0 {
@@ -98,23 +132,13 @@ func findInAuditTail(ctx context.Context, path, targetKey string) *LastActivity 
 		if e.DryRun || e.RootKey != targetKey || !mutatingAuditTools[e.Tool] {
 			continue
 		}
-		from := strings.TrimSpace(e.PrincipalID)
-		sess := strings.TrimSpace(e.Session)
-		switch {
-		case from != "" && sess != "":
-			from = from + " (" + sess + ")"
-		case from == "" && sess != "":
-			from = sess
-		case from == "":
-			from = "unknown"
-		}
 		return &LastActivity{
 			Tool:       e.Tool,
 			Target:     RedactSecrets(e.Path),
 			Result:     e.Result,
-			FromClient: from,
+			FromClient: FormatClientLabel("", e.PrincipalID, e.Session),
 			At:         e.TS.UTC(),
-		}
+		}, truncated
 	}
-	return nil
+	return nil, truncated
 }

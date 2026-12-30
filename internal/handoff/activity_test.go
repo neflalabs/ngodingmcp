@@ -115,3 +115,76 @@ func TestLastActivityFromAuditTailSeekTruncatedFirstLine(t *testing.T) {
 		t.Fatalf("unexpected activity after seek: %+v", act)
 	}
 }
+
+func TestLastActivityFromAuditSkipsRotatedFallbackWhenActiveTruncated(t *testing.T) {
+	dir := t.TempDir()
+	auditPath := filepath.Join(dir, "audit.jsonl")
+	root := "/tmp/ws-trunc-fallback"
+	key := KeyForRoot(root)
+
+	tOld := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+	tNew := tOld.Add(time.Hour)
+
+	oldEntry, _ := json.Marshal(audit.Entry{
+		TS:          tOld,
+		RootKey:     key,
+		Tool:        "edit_file",
+		Path:        "stale.go",
+		PrincipalID: "tok-old",
+		Result:      "ok",
+	})
+	if err := os.WriteFile(auditPath+".1", append(oldEntry, '\n'), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Put a newer mutation at the start of audit.jsonl, followed by >512 KiB of read_file calls.
+	var b strings.Builder
+	newEntry, _ := json.Marshal(audit.Entry{
+		TS:          tNew,
+		RootKey:     key,
+		Tool:        "write_file",
+		Path:        "newer.go",
+		PrincipalID: "tok-new",
+		Result:      "ok",
+	})
+	b.Write(newEntry)
+	b.WriteByte('\n')
+
+	pad, _ := json.Marshal(audit.Entry{
+		TS:      tNew.Add(time.Minute),
+		RootKey: key,
+		Tool:    "read_file",
+		Path:    strings.Repeat("y", 120),
+		Result:  "ok",
+	})
+	for b.Len() < int(maxAuditTailBytes)+8192 {
+		b.Write(pad)
+		b.WriteByte('\n')
+	}
+	if err := os.WriteFile(auditPath, []byte(b.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if act := LastActivityFromAudit(context.Background(), auditPath, root); act != nil {
+		t.Fatalf("expected nil instead of stale rotated entry from audit.jsonl.1, got %+v", act)
+	}
+}
+
+func TestFormatClientLabel(t *testing.T) {
+	cases := []struct {
+		label, principal, session string
+		want                      string
+	}{
+		{"mayaAi", "oauth:ngodingmcp-user", "tok-5d59", "mayaAi (tok-5d59)"},
+		{"", "oauth:ngodingmcp-user", "tok-0ead", "ngodingmcp-user (tok-0ead)"},
+		{"", "tok-1", "s1", "tok-1 (s1)"},
+		{"", "", "tok-abc", "tok-abc"},
+		{"cli", "", "", "cli"},
+		{"", "", "", "unknown"},
+	}
+	for _, tc := range cases {
+		if got := FormatClientLabel(tc.label, tc.principal, tc.session); got != tc.want {
+			t.Errorf("FormatClientLabel(%q, %q, %q) = %q, want %q", tc.label, tc.principal, tc.session, got, tc.want)
+		}
+	}
+}

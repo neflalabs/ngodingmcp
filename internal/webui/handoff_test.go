@@ -78,7 +78,32 @@ func TestHandoffEndpoints(t *testing.T) {
 		t.Fatalf("workspace=%q want base %q (must not leak full path)", getResp.Workspace, filepath.Base(canon))
 	}
 
-	// DELETE clears note
+	// Save a second slot and test per-slot DELETE (?slot=...) preserves the other slot.
+	if _, err = store.Save(canon, handoff.HandoffNote{
+		Slot:       "slot-b",
+		FromClient: "maya",
+		Status:     handoff.StatusInProgress,
+		Summary:    "Second slot",
+	}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest(http.MethodDelete, "/handoff?slot=tok-abc123", nil)
+	rec = httptest.NewRecorder()
+	api.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("DELETE slot status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodGet, "/handoff", nil)
+	rec = httptest.NewRecorder()
+	api.ServeHTTP(rec, req)
+	if err := json.Unmarshal(rec.Body.Bytes(), &getResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(getResp.Notes) != 1 || getResp.Notes[0].Slot != "slot-b" {
+		t.Fatalf("expected slot-b to survive per-slot DELETE, got %+v", getResp.Notes)
+	}
+
+	// DELETE without slot clears all notes
 	req = httptest.NewRequest(http.MethodDelete, "/handoff", nil)
 	rec = httptest.NewRecorder()
 	api.ServeHTTP(rec, req)

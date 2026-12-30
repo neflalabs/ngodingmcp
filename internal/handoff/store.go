@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -79,9 +80,16 @@ func (s *Store) loadLocked(canonicalRoot string) (StoreFile, bool, error) {
 // preserving all other slots (capped at MaxSlots). On corrupt JSON, the broken
 // file is moved to .bak before writing a fresh store.
 func (s *Store) Save(canonicalRoot string, note HandoffNote, scrubber func(string) string, isSensitive func(string) bool) (StoreFile, error) {
-	norm, err := NormalizeNote(note, scrubber, isSensitive)
+	sf, _, err := s.SaveWithWarnings(canonicalRoot, note, scrubber, isSensitive)
+	return sf, err
+}
+
+// SaveWithWarnings behaves like Save and returns truncation, drop, and slot
+// eviction warnings so callers can surface them instead of failing silently.
+func (s *Store) SaveWithWarnings(canonicalRoot string, note HandoffNote, scrubber func(string) string, isSensitive func(string) bool) (StoreFile, []string, error) {
+	norm, warnings, err := NormalizeNoteWithWarnings(note, scrubber, isSensitive)
 	if err != nil {
-		return StoreFile{}, err
+		return StoreFile{}, nil, err
 	}
 
 	s.mu.Lock()
@@ -89,6 +97,7 @@ func (s *Store) Save(canonicalRoot string, note HandoffNote, scrubber func(strin
 
 	target := s.PathForKey(KeyForRoot(canonicalRoot))
 	var saved StoreFile
+	var evicted []string
 	if err := config.WithFileLock(target, func() error {
 		sf, _, loadErr := s.loadLocked(canonicalRoot)
 		if loadErr != nil {
@@ -100,6 +109,27 @@ func (s *Store) Save(canonicalRoot string, note HandoffNote, scrubber func(strin
 			}
 		}
 
+		// §2.1: When marking done without task_ref, close the newest active
+		// note belonging to the same principal instead of leaving a zombie slot.
+		if norm.TaskRef == "" && norm.Status == StatusDone {
+			hasActiveOwnSlot := false
+			for _, existing := range sf.Notes {
+				if existing.Slot == norm.Slot && existing.Status != StatusDone {
+					hasActiveOwnSlot = true
+					break
+				}
+			}
+			if !hasActiveOwnSlot {
+				for _, existing := range sf.Notes {
+					if existing.Status != StatusDone && samePrincipal(existing.FromClient, norm.FromClient) {
+						norm.Slot = existing.Slot
+						norm.TaskRef = existing.TaskRef
+						break
+					}
+				}
+			}
+		}
+
 		next := make([]HandoffNote, 0, len(sf.Notes)+1)
 		next = append(next, norm)
 		for _, existing := range sf.Notes {
@@ -108,7 +138,7 @@ func (s *Store) Save(canonicalRoot string, note HandoffNote, scrubber func(strin
 			}
 			next = append(next, existing)
 		}
-		next = evictSlots(next, MaxSlots)
+		next, evicted = evictSlotsWithReport(next, MaxSlots)
 		sf.Version = StoreVersion
 		sf.Workspace = canonicalRoot
 		sf.Notes = next
@@ -119,9 +149,12 @@ func (s *Store) Save(canonicalRoot string, note HandoffNote, scrubber func(strin
 		saved = sf
 		return nil
 	}); err != nil {
-		return StoreFile{}, err
+		return StoreFile{}, nil, err
 	}
-	return saved, nil
+	for _, slot := range evicted {
+		warnings = append(warnings, "evicted:"+slot)
+	}
+	return saved, warnings, nil
 }
 
 // Clear removes canonicalRoot's store file. It refuses to remove a file whose
@@ -146,9 +179,68 @@ func (s *Store) Clear(canonicalRoot string) error {
 	})
 }
 
+// ClearSlot removes only the matching slot from canonicalRoot's store file.
+// If the file becomes empty after removal, the store file itself is deleted.
+// Returns (true, nil) when a slot was removed.
+func (s *Store) ClearSlot(canonicalRoot, slot string) (bool, error) {
+	slot = strings.TrimSpace(slot)
+	if slot == "" {
+		return false, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	target := s.PathForKey(KeyForRoot(canonicalRoot))
+	removed := false
+	err := config.WithFileLock(target, func() error {
+		sf, exists, loadErr := s.loadLocked(canonicalRoot)
+		if loadErr != nil {
+			return loadErr
+		}
+		if !exists {
+			return nil
+		}
+		next := make([]HandoffNote, 0, len(sf.Notes))
+		for _, n := range sf.Notes {
+			if n.Slot == slot {
+				removed = true
+				continue
+			}
+			next = append(next, n)
+		}
+		if !removed {
+			return nil
+		}
+		if len(next) == 0 {
+			if rmErr := os.Remove(target); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+				return rmErr
+			}
+			return nil
+		}
+		sf.Notes = next
+		return writeJSONAtomic(target, sf)
+	})
+	return removed, err
+}
+
+func samePrincipal(a, b string) bool {
+	pa := principalPrefix(a)
+	pb := principalPrefix(b)
+	return pa != "" && pa == pb
+}
+
+func principalPrefix(fromClient string) string {
+	s := strings.TrimSpace(fromClient)
+	if idx := strings.Index(s, " ("); idx > 0 {
+		s = strings.TrimSpace(s[:idx])
+	}
+	return s
+}
+
 // evictSlots trims notes (newest first) to maxSlots, removing the oldest done
 // slot first and otherwise the oldest slot overall.
-func evictSlots(notes []HandoffNote, maxSlots int) []HandoffNote {
+func evictSlotsWithReport(notes []HandoffNote, maxSlots int) ([]HandoffNote, []string) {
+	var evicted []string
 	for len(notes) > maxSlots {
 		dropIdx := len(notes) - 1
 		for i := len(notes) - 1; i >= 0; i-- {
@@ -157,9 +249,10 @@ func evictSlots(notes []HandoffNote, maxSlots int) []HandoffNote {
 				break
 			}
 		}
+		evicted = append(evicted, notes[dropIdx].Slot)
 		notes = append(notes[:dropIdx], notes[dropIdx+1:]...)
 	}
-	return notes
+	return notes, evicted
 }
 
 // SelectActiveNote prefers the newest in_progress/blocked note and falls back

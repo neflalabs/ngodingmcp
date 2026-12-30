@@ -22,6 +22,7 @@ type sessionCtxKey struct{}
 type SessionContext struct {
 	ID        string
 	Name      string
+	Label     string
 	Workspace Workspace
 	Runner    *runner.Runner
 	Processes *procman.Manager

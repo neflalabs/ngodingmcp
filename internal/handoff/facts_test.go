@@ -261,3 +261,77 @@ func containsString(items []string, target string) bool {
 	}
 	return false
 }
+
+func TestCaptureGitBaselineUnverifiedAndDetectStale(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	root := t.TempDir()
+	runGit(t, root, "init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(root, "a.txt"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, root, "add", "a.txt")
+	runGit(t, root, "commit", "-m", "initial")
+
+	ws, err := workspace.New(root, 1<<20)
+	if err != nil {
+		t.Fatalf("workspace.New: %v", err)
+	}
+	g := gitread.New(ws)
+
+	// Canceled context in a real repo must mark BaselineResult as unverified.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	base := CaptureGitBaseline(ctx, root, g)
+	if !base.IsRepo || !base.Unverified {
+		t.Fatalf("expected IsRepo=true Unverified=true on canceled git baseline, got %+v", base)
+	}
+
+	// Non-git dir stays verified=false, IsRepo=false.
+	nonGit := CaptureGitBaseline(context.Background(), t.TempDir(), nil)
+	if nonGit.IsRepo || nonGit.Unverified {
+		t.Fatalf("expected IsRepo=false Unverified=false for nil git, got %+v", nonGit)
+	}
+
+	// DetectStale reports unverified (not false head_changed) when baseline failed with empty BaseCommit.
+	note := &HandoffNote{
+		Slot:               "s1",
+		Status:             StatusInProgress,
+		Summary:            "saved while git timed out",
+		FromClient:         "cli",
+		UpdatedAt:          time.Now().UTC(),
+		BaseCommit:         base.Head,
+		Fingerprint:        base.Fingerprint,
+		BaselineUnverified: base.Unverified,
+	}
+	facts := GatherFacts(context.Background(), FactsRequest{CanonicalRoot: root, Git: g})
+	stale, reasons := DetectStale(note, facts, time.Now().UTC())
+	if !stale || !containsString(reasons, "unverified") {
+		t.Fatalf("expected stale with unverified, got stale=%v reasons=%v", stale, reasons)
+	}
+	if containsString(reasons, "head_changed") {
+		t.Fatalf("did not expect false head_changed when BaselineUnverified with empty BaseCommit, got %v", reasons)
+	}
+}
+
+func TestDetectStaleActivityNewerInGitRepo(t *testing.T) {
+	baseTime := time.Date(2026, 12, 30, 11, 29, 42, 0, time.UTC)
+	note := &HandoffNote{
+		Slot:       "s1",
+		Status:     StatusInProgress,
+		Summary:    "working on gitignored file",
+		FromClient: "cli",
+		UpdatedAt:  baseTime,
+		BaseCommit: "abc123",
+	}
+	facts := FactsResult{
+		IsRepo:           true,
+		Head:             "abc123",
+		LastActivityTime: baseTime.Add(75 * time.Second),
+	}
+	stale, reasons := DetectStale(note, facts, baseTime.Add(2*time.Minute))
+	if !stale || !containsString(reasons, "activity_newer") {
+		t.Fatalf("expected stale with activity_newer, got stale=%v reasons=%v", stale, reasons)
+	}
+}

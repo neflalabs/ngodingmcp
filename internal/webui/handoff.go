@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"strings"
 
 	"ngodingmcp/internal/handoff"
 )
@@ -72,6 +73,15 @@ func (u *UI) handleHandoffClear(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	canon := handoffCanonicalRoot(u.requestWS(r).Root())
+	if slot := strings.TrimSpace(r.URL.Query().Get("slot")); slot != "" {
+		removed, err := u.handoff.ClearSlot(canon, slot)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "removed": removed, "slot": slot})
+		return
+	}
 	if err := u.handoff.Clear(canon); err != nil {
 		writeErr(w, err)
 		return

@@ -24,6 +24,8 @@ type handoffInput struct {
 	Summary   string   `json:"summary,omitempty"`
 	Status    string   `json:"status,omitempty" jsonschema:"in_progress|blocked|done"`
 	TaskRef   string   `json:"task_ref,omitempty"`
+	Slot      string   `json:"slot,omitempty"`
+	All       bool     `json:"all,omitempty"`
 	Decisions []string `json:"decisions,omitempty"`
 	DoNot     []string `json:"do_not,omitempty"`
 	NextSteps []string `json:"next_steps,omitempty"`
@@ -47,7 +49,7 @@ func addHandoffTool(s *mcp.Server, defaultWS Workspace, store *handoff.Store, de
 		case "save":
 			return handleHandoffSave(ctx, req, store, ws, wsName, canonicalRoot, in)
 		case "clear":
-			return handleHandoffClear(store, wsName, canonicalRoot)
+			return handleHandoffClear(ctx, req, store, wsName, canonicalRoot, in)
 		default:
 			return nil, nil, fmt.Errorf("invalid handoff action %q: expected get, save, or clear", in.Action)
 		}
@@ -99,20 +101,15 @@ func handoffIdentity(ctx context.Context, req *mcp.CallToolRequest) (fromClient,
 		shortSID = ShortSessionID(sid)
 	}
 
-	label := principalName
+	var sessionLabel string
+	if sc := SessionContextFromContext(ctx); sc != nil {
+		sessionLabel = strings.TrimSpace(sc.Label)
+	}
+	label := sessionLabel
 	if label == "" {
-		label = principalID
+		label = principalName
 	}
-	switch {
-	case label != "" && shortSID != "":
-		fromClient = label + " (" + shortSID + ")"
-	case label != "":
-		fromClient = label
-	case shortSID != "":
-		fromClient = shortSID
-	default:
-		fromClient = "unknown"
-	}
+	fromClient = handoff.FormatClientLabel(label, principalID, shortSID)
 
 	if principalID != "" {
 		defaultSlot = principalID
@@ -179,6 +176,7 @@ func handleHandoffGet(ctx context.Context, store *handoff.Store, ws Workspace, w
 		if act := handoff.LastActivityFromAudit(ctx, auditLogger.Path(), canonicalRoot); act != nil {
 			act.Target = ws.ScrubPaths(act.Target)
 			snap.LastActivity = act
+			facts.LastActivityTime = act.At
 		}
 	}
 	if len(facts.Unavailable) > 0 {
@@ -201,38 +199,65 @@ func handleHandoffGet(ctx context.Context, store *handoff.Store, ws Workspace, w
 func handleHandoffSave(ctx context.Context, req *mcp.CallToolRequest, store *handoff.Store, ws Workspace, wsName, canonicalRoot string, in handoffInput) (*mcp.CallToolResult, any, error) {
 	fromClient, defaultSlot := handoffIdentity(ctx, req)
 	// Gather git baseline before acquiring handoff.mu (leaf lock).
-	baseBranch, baseCommit, fingerprint, _ := handoff.GitBaseline(ctx, canonicalRoot, gitread.New(ws))
+	base := handoff.CaptureGitBaseline(ctx, canonicalRoot, gitread.New(ws))
 
 	note := handoff.HandoffNote{
-		Slot:        defaultSlot,
-		Status:      in.Status,
-		BaseBranch:  baseBranch,
-		Summary:     in.Summary,
-		TaskRef:     in.TaskRef,
-		Decisions:   in.Decisions,
-		DoNot:       in.DoNot,
-		NextSteps:   in.NextSteps,
-		Blockers:    in.Blockers,
-		FromClient:  fromClient,
-		UpdatedAt:   time.Now().UTC(),
-		BaseCommit:  baseCommit,
-		Fingerprint: fingerprint,
+		Slot:               defaultSlot,
+		Status:             in.Status,
+		BaseBranch:         base.Branch,
+		Summary:            in.Summary,
+		TaskRef:            in.TaskRef,
+		Decisions:          in.Decisions,
+		DoNot:              in.DoNot,
+		NextSteps:          in.NextSteps,
+		Blockers:           in.Blockers,
+		FromClient:         fromClient,
+		UpdatedAt:          time.Now().UTC(),
+		BaseCommit:         base.Head,
+		Fingerprint:        base.Fingerprint,
+		BaselineUnverified: base.Unverified,
 	}
-	sf, err := store.Save(canonicalRoot, note, ws.ScrubPaths, workspace.IsSensitive)
+	sf, warnings, err := store.SaveWithWarnings(canonicalRoot, note, ws.ScrubPaths, workspace.IsSensitive)
 	if err != nil {
 		return nil, nil, err
 	}
 	saved := sf.Notes[0]
 	msg := fmt.Sprintf("handoff saved: workspace=%s slot=%s status=%s updated_at=%s",
 		wsName, saved.Slot, saved.Status, saved.UpdatedAt.UTC().Format(time.RFC3339))
+	if len(warnings) > 0 {
+		msg += " warnings=" + strings.Join(warnings, ",")
+	}
 	return textResult(msg), nil, nil
 }
 
-func handleHandoffClear(store *handoff.Store, wsName, canonicalRoot string) (*mcp.CallToolResult, any, error) {
-	if err := store.Clear(canonicalRoot); err != nil {
+func handleHandoffClear(ctx context.Context, req *mcp.CallToolRequest, store *handoff.Store, wsName, canonicalRoot string, in handoffInput) (*mcp.CallToolResult, any, error) {
+	if in.All {
+		if err := store.Clear(canonicalRoot); err != nil {
+			return nil, nil, err
+		}
+		return textResult(fmt.Sprintf("handoff cleared: workspace=%s all=true", wsName)), nil, nil
+	}
+
+	targetSlot := strings.TrimSpace(in.Slot)
+	if targetSlot == "" && strings.TrimSpace(in.TaskRef) != "" {
+		ref, err := handoff.NormalizeTaskRef(in.TaskRef, workspace.IsSensitive)
+		if err != nil {
+			return nil, nil, err
+		}
+		targetSlot = ref
+	}
+	if targetSlot == "" {
+		_, defaultSlot := handoffIdentity(ctx, req)
+		targetSlot = defaultSlot
+	}
+	removed, err := store.ClearSlot(canonicalRoot, targetSlot)
+	if err != nil {
 		return nil, nil, err
 	}
-	return textResult(fmt.Sprintf("handoff cleared: workspace=%s", wsName)), nil, nil
+	if !removed {
+		return textResult(fmt.Sprintf("handoff clear: no matching slot %q in workspace=%s (use all=true to remove all slots)", targetSlot, wsName)), nil, nil
+	}
+	return textResult(fmt.Sprintf("handoff cleared: workspace=%s slot=%s", wsName, targetSlot)), nil, nil
 }
 
 func scrubHandoffNote(n handoff.HandoffNote, ws Workspace) handoff.HandoffNote {

@@ -59,17 +59,28 @@ type FactsResult struct {
 	RecentLog         []string
 	History           []string
 	LatestHistoryTime time.Time
+	LastActivityTime  time.Time
 	Processes         []string
 	Elsewhere         []string
 	Unavailable       []string
 }
 
-// GitBaseline returns the current branch, HEAD commit hash, and dirty-file
-// fingerprint for a repository. On non-git workspaces ok is false. On unborn
-// branches head is "" while branch and fingerprint are populated.
-func GitBaseline(ctx context.Context, root string, g *gitread.Git) (branch, head, fingerprint string, ok bool) {
+// BaselineResult holds git baseline state captured when saving a handoff note.
+// Unverified distinguishes failed/truncated git reads in a real repo from
+// non-git workspaces (IsRepo=false, Unverified=false) and unborn branches
+// (IsRepo=true, Head="", Unverified=false).
+type BaselineResult struct {
+	Branch      string
+	Head        string
+	Fingerprint string
+	IsRepo      bool
+	Unverified  bool
+}
+
+// CaptureGitBaseline gathers git baseline state with explicit unverified signaling.
+func CaptureGitBaseline(ctx context.Context, root string, g *gitread.Git) BaselineResult {
 	if g == nil {
-		return "", "", "", false
+		return BaselineResult{}
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -78,17 +89,46 @@ func GitBaseline(ctx context.Context, root string, g *gitread.Git) (branch, head
 	defer cancel()
 
 	sum, err := g.StatusSummary(ctx)
-	if err != nil || !sum.IsRepo {
+	if err != nil {
+		if isNonGitError(err) {
+			return BaselineResult{}
+		}
+		return BaselineResult{IsRepo: true, Unverified: true}
+	}
+	if !sum.IsRepo {
+		return BaselineResult{}
+	}
+
+	res := BaselineResult{
+		IsRepo: true,
+		Branch: sum.Branch,
+	}
+	if sum.Truncated {
+		res.Unverified = true
+	} else {
+		res.Fingerprint = ComputeFingerprint(root, sum)
+	}
+	entries, _, logErr := g.LogEntries(ctx, gitread.LogOptions{Limit: 1})
+	if logErr != nil {
+		if !isNonGitError(logErr) {
+			res.Unverified = true
+		}
+	} else if len(entries) > 0 {
+		res.Head = entries[0].Hash
+	}
+	return res
+}
+
+// GitBaseline returns the current branch, HEAD commit hash, and dirty-file
+// fingerprint for a repository. On non-git workspaces or failed/truncated git
+// reads ok is false. On unborn branches head is "" while branch and fingerprint
+// are populated.
+func GitBaseline(ctx context.Context, root string, g *gitread.Git) (branch, head, fingerprint string, ok bool) {
+	res := CaptureGitBaseline(ctx, root, g)
+	if !res.IsRepo || res.Unverified {
 		return "", "", "", false
 	}
-	branch = sum.Branch
-	if !sum.Truncated {
-		fingerprint = ComputeFingerprint(root, sum)
-	}
-	if entries, _, logErr := g.LogEntries(ctx, gitread.LogOptions{Limit: 1}); logErr == nil && len(entries) > 0 {
-		head = entries[0].Hash
-	}
-	return branch, head, fingerprint, true
+	return res.Branch, res.Head, res.Fingerprint, true
 }
 
 // ComputeFingerprint returns the SHA-256 hex digest over sorted dirty entries
@@ -292,11 +332,14 @@ func DetectStale(note *HandoffNote, facts FactsResult, now time.Time) (bool, []s
 		if note.BaseBranch != "" && facts.Branch != "" && facts.Branch != note.BaseBranch {
 			reasons = append(reasons, "branch_changed")
 		}
-		if facts.Head != note.BaseCommit {
+		if !(note.BaselineUnverified && note.BaseCommit == "") && facts.Head != note.BaseCommit {
 			reasons = append(reasons, "head_changed")
 		}
 		if !facts.GitUnverified && note.Fingerprint != "" && facts.Fingerprint != note.Fingerprint {
 			reasons = append(reasons, "files_changed")
+		}
+		if !facts.LastActivityTime.IsZero() && facts.LastActivityTime.After(note.UpdatedAt) {
+			reasons = append(reasons, "activity_newer")
 		}
 	} else if !facts.LatestHistoryTime.IsZero() && facts.LatestHistoryTime.After(note.UpdatedAt) {
 		reasons = append(reasons, "history_newer")
@@ -304,7 +347,7 @@ func DetectStale(note *HandoffNote, facts FactsResult, now time.Time) (bool, []s
 	if now.Sub(note.UpdatedAt) > ExpiryAge {
 		reasons = append(reasons, "expired")
 	}
-	if facts.GitUnverified {
+	if facts.GitUnverified || note.BaselineUnverified {
 		reasons = append(reasons, "unverified")
 	}
 	return len(reasons) > 0, reasons
