@@ -240,17 +240,48 @@ export async function saveFile() {
   }
 }
 
+let lastCursorValue = "";
+let lastCursorPos = 0;
+let lastCursorLine = 1;
+let lastCursorNL = -1;
+
 export function updateCursor() {
   const pos = editor.selectionStart;
   const value = editor.value;
-  let line = 1;
-  let lastNL = -1;
-  for (let i = 0; i < pos; i++) {
-    if (value.charCodeAt(i) === 10) {
-      line++;
-      lastNL = i;
+  let line;
+  let lastNL;
+  if (value === lastCursorValue && lastCursorPos <= value.length) {
+    line = lastCursorLine;
+    if (pos >= lastCursorPos) {
+      lastNL = lastCursorNL;
+      for (let i = lastCursorPos; i < pos; i++) {
+        if (value.charCodeAt(i) === 10) {
+          line++;
+          lastNL = i;
+        }
+      }
+    } else {
+      for (let i = lastCursorPos - 1; i >= pos; i--) {
+        if (value.charCodeAt(i) === 10) {
+          line--;
+        }
+      }
+      lastNL = pos > 0 ? value.lastIndexOf("\n", pos - 1) : -1;
+    }
+  } else {
+    line = 1;
+    lastNL = -1;
+    for (let i = 0; i < pos; i++) {
+      if (value.charCodeAt(i) === 10) {
+        line++;
+        lastNL = i;
+      }
     }
   }
+  lastCursorValue = value;
+  lastCursorPos = pos;
+  lastCursorLine = line;
+  lastCursorNL = lastNL;
   const col = pos - lastNL;
   $("cursor").textContent = `Ln ${line}, Col ${col}`;
 }

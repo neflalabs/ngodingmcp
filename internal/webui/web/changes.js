@@ -1260,9 +1260,11 @@ export function bindChanges() {
     });
   }
   if (searchInput) {
+    let railSearchTimer = null;
     searchInput.addEventListener("input", (ev) => {
       railQuery = ev.target.value;
-      renderRail();
+      clearTimeout(railSearchTimer);
+      railSearchTimer = setTimeout(() => renderRail(), 120);
     });
   }
 

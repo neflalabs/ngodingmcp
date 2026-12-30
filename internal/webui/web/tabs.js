@@ -344,9 +344,17 @@ export async function closeTab(path) {
   renderTabs();
 }
 
+let lastTabsSig = "";
+
 export function renderTabs() {
   const bar = $("tabBar");
   if (!bar) return;
+  const sig = openTabs.map((t) => `${t.path}\0${t.dirty ? 1 : 0}\0${t.path === state.currentPath ? 1 : 0}`).join("\n");
+  if (sig === lastTabsSig) {
+    bar.classList.toggle("hidden", openTabs.length === 0);
+    return;
+  }
+  lastTabsSig = sig;
   bar.classList.toggle("hidden", openTabs.length === 0);
   bar.innerHTML = "";
   const frag = document.createDocumentFragment();
