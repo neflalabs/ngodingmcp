@@ -8,7 +8,7 @@ PKG := ngodingmcp/internal/buildinfo
 #   - the exact v20* git tag on HEAD, if there is one;
 #   - VERSION when given: make release VERSION=v2026.12.0;
 #   - otherwise v<YYYY.MM.tHH:MM>-dev, worked out by buildinfo from the commit
-#     time in local time, so `make build` and a plain `go build -o ngodingmcp .`
+#     time in local time, so `make build` and a plain `go build -o ngodingmcp ./cmd/ngodingmcp`
 #     print the same version.
 GIT_TAG := $(shell git describe --tags --match 'v20*' --exact-match 2>/dev/null)
 ifeq ($(strip $(VERSION)),)
@@ -48,15 +48,15 @@ help: ## Show available make targets
 ##@ Build & Service
 
 build: ## Build static ./ngodingmcp binary (CGO_ENABLED=0)
-	CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BINARY) .
+	CGO_ENABLED=0 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/ngodingmcp
 
 release: ## Cross-compile release binaries into dist/
 	@mkdir -p dist
-	CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-linux-amd64 .
-	CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-linux-arm64 .
-	CGO_ENABLED=0 GOOS=darwin  GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-apple-amd64 .
-	CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-apple-arm64 .
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-windows-amd64.exe .
+	CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-linux-amd64 ./cmd/ngodingmcp
+	CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-linux-arm64 ./cmd/ngodingmcp
+	CGO_ENABLED=0 GOOS=darwin  GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-apple-amd64 ./cmd/ngodingmcp
+	CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-apple-arm64 ./cmd/ngodingmcp
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(GOFLAGS) -ldflags "$(LDFLAGS)" -o dist/$(BINARY)-windows-amd64.exe ./cmd/ngodingmcp
 	@ls -lh dist/
 
 version: build ## Build and print embedded version

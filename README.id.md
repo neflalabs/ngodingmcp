@@ -79,7 +79,7 @@ curl.exe -fL -o ngodingmcp.exe "https://github.com/neflalabs/ngodingmcp/releases
 Asset release tercakup `checksums.txt.sig` yang ditandatangani, dan updater bawaan memverifikasi signature secara otomatis. Atau build dari source (**Go 1.27.4+**):
 
 ```sh
-make build               # atau: go build -o ngodingmcp .
+make build               # atau: go build -o ngodingmcp ./cmd/ngodingmcp
 ./ngodingmcp serve       # jalankan HTTP server di foreground
 ./ngodingmcp tui         # buka TUI interaktif (--root, --addr, --token, --lan)
 ./ngodingmcp version     # tampilkan versi, commit, dan waktu build

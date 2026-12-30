@@ -79,7 +79,7 @@ curl.exe -fL -o ngodingmcp.exe "https://github.com/neflalabs/ngodingmcp/releases
 Release assets are covered by signed `checksums.txt.sig`, and the built-in updater verifies signatures automatically. Or build from source (**Go 1.27.4+**):
 
 ```sh
-make build               # or: go build -o ngodingmcp .
+make build               # or: go build -o ngodingmcp ./cmd/ngodingmcp
 ./ngodingmcp serve       # start HTTP server in the foreground
 ./ngodingmcp tui         # launch interactive TUI (--root, --addr, --token, --lan)
 ./ngodingmcp version     # print version, commit, and build time

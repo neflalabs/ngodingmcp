@@ -11,7 +11,7 @@ editor, pencarian, inspect, dan git. Ada TUI (default), Web UI, dan mode
 
 ## Struktur
 
-- `main.go`, `service_cmd.go` — entrypoint dan subcommand service.
+- `cmd/ngodingmcp/` (`main.go`, `service_cmd.go`, `key_cmd.go`, `bundle_cmd.go`) — entrypoint dan subcommand CLI/service.
 - `internal/app` — wiring server bersama CLI/TUI dan workspace manager.
 - `internal/mcpserver` — definisi tool, satu file per domain (`tools_*.go`);
   `server.go` memilih tool aktif, `register.go` mengisi hasil tool.
