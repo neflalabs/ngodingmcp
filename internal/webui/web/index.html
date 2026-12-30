@@ -20,7 +20,7 @@
 <body>
 <header class="topbar">
   <button id="btnSidebar" class="ghost sidebar-toggle" type="button" title="Toggle sidebar (Ctrl+B)" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="true"><img class="brand-logo" src="/static/favicon.svg" alt="" width="24" height="24"></button>
-  <div class="root" id="rootPath" title="workspace root">…</div>
+  <div class="root" id="rootPath" title="Workspace root">…</div>
   <div class="top-actions">
     <div id="yoloBadge" class="yolo-badge hidden" role="status" aria-live="polite">
       <span class="yolo-badge-text">YOLO <strong id="yoloCountdown" aria-live="off">00:00</strong></span>
@@ -52,14 +52,14 @@
       <div id="wsDropdown" class="sb-dropdown hidden" role="dialog" aria-label="Switch workspace">
         <div class="sb-dd-search-wrap">
           <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
-          <input id="wsDropSearch" class="sb-dd-search" type="search" placeholder="Switch workspace…" autocomplete="off" spellcheck="false" aria-label="Filter workspaces">
+          <input id="wsDropSearch" class="sb-dd-search" type="search" placeholder="Filter workspaces…" autocomplete="off" spellcheck="false" aria-label="Filter workspaces">
           <span class="sb-dd-kbd" aria-hidden="true">Esc</span>
         </div>
         <div id="wsDropList" class="sb-dd-list" role="listbox" aria-label="Workspaces"></div>
         <div class="sb-dd-footer">
           <button type="button" id="btnWsDropSettings" class="sb-dd-item sb-dd-footer-btn">
             <svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>
-            <span>Manage policy &amp; Discovery Roots…</span>
+            <span>Manage workspaces…</span>
           </button>
         </div>
       </div>
@@ -72,7 +72,7 @@
     </div>
     <div class="search">
       <input id="searchInput" placeholder="Search contents…" autocomplete="off" aria-label="Search file contents">
-      <input id="globInput" placeholder="glob filter (e.g. *.go)" autocomplete="off" aria-label="Glob filter">
+      <input id="globInput" placeholder="Filter (e.g. *.go)" autocomplete="off" aria-label="Glob filter">
     </div>
     <div id="searchResults" class="search-results hidden"></div>
     <ul id="tree" class="tree" role="tree" aria-label="Workspace files"></ul>
@@ -93,7 +93,7 @@
   <section class="editor-pane">
     <div id="tabBar" class="tab-bar hidden" role="tablist"></div>
     <div class="editorbar">
-      <span id="currentPath" class="path">no file selected</span>
+      <span id="currentPath" class="path">No file selected</span>
       <span class="badge hidden" id="saveState">unsaved</span>
       <div class="editor-actions hidden">
         <div id="mdModeToggle" class="md-mode-toggle hidden" role="group" aria-label="Markdown view mode">
@@ -116,7 +116,7 @@
       <div id="lineNumbers" class="line-numbers" aria-hidden="true">1</div>
       <div id="editorStack" class="editor-stack">
         <pre id="editorHighlight" class="editor-highlight" aria-hidden="true"><code id="editorHighlightCode"></code></pre>
-        <textarea id="editor" aria-label="File editor" spellcheck="false" placeholder="Select a file on the left to start editing…" disabled></textarea>
+        <textarea id="editor" aria-label="File editor" spellcheck="false" placeholder="Select a file to edit" disabled></textarea>
       </div>
       <div id="mdPreview" class="md-preview hidden" role="document" tabindex="0" aria-label="Markdown preview"></div>
       <div id="imagePreview" class="image-preview hidden" aria-label="Image preview">
@@ -144,20 +144,20 @@
     </div>
     <div class="modal-body">
       <div class="form-group">
-        <label for="srPattern">Regex Pattern:</label>
+        <label for="srPattern">Regex pattern</label>
         <input id="srPattern" placeholder="e.g. func ([A-Z]\w+)">
       </div>
       <div class="form-group">
-        <label for="srReplacement">Replacement (supports $1, $2):</label>
+        <label for="srReplacement">Replacement ($1, $2)</label>
         <input id="srReplacement" placeholder="e.g. func Exported$1">
       </div>
       <div class="form-group">
-        <label for="srGlob">Glob Filter (optional):</label>
+        <label for="srGlob">Glob filter (optional)</label>
         <input id="srGlob" placeholder="e.g. *.go or internal/**/*.go">
       </div>
       <div class="modal-actions">
-        <button id="btnSrDryRun">Simulate (Dry Run)</button>
-        <button id="btnSrExecute" class="primary">Execute Replace</button>
+        <button id="btnSrDryRun">Dry run</button>
+        <button id="btnSrExecute" class="primary">Replace all</button>
       </div>
       <div id="srResults" class="sr-results hidden"></div>
     </div>
@@ -174,7 +174,7 @@
     <div class="proc-logs-bar">
       <span id="procLogsMeta" class="proc-logs-meta">…</span>
       <label class="proc-follow"><input type="checkbox" id="procLogsFollow" checked> Follow</label>
-      <button id="btnProcLogsClear" class="ghost" title="Clear the view (the process log is kept)">Clear</button>
+      <button id="btnProcLogsClear" class="ghost" title="Clear view">Clear</button>
       <button id="btnProcLogsRestart" title="Restart this process"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Restart</button>
       <button id="btnProcLogsStop" class="danger" title="Stop this process"><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg>Stop</button>
     </div>
@@ -219,7 +219,7 @@
           </button>
         </div>
         <button type="button" id="btnHubRefresh" class="ghost icon-only" title="Refresh" aria-label="Refresh"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
-        <button type="button" id="btnCloseHub" class="ghost close-modal" aria-label="Close Activity &amp; History"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        <button type="button" id="btnCloseHub" class="ghost close-modal" aria-label="Close History &amp; Logs"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
       </div>
     </header>
 
@@ -254,8 +254,8 @@
             <div class="changes-files-pane">
               <div class="changes-source-tabs" id="changesSourceTabs" role="group" aria-label="Change source">
                 <button type="button" class="changes-src-btn is-active" data-change-source="working" title="Unstaged Git changes (git diff)">Working <span class="src-count" id="srcCountWorking">0</span></button>
-                <button type="button" class="changes-src-btn" data-change-source="staged" title="Staged Git changes ready to commit (git diff --cached)">Staged <span class="src-count" id="srcCountStaged">0</span></button>
-                <button type="button" class="changes-src-btn" data-change-source="mcp" title="Step-by-step edit log by AI/MCP &amp; Web UI">AI / MCP <span class="src-count" id="srcCountMcp">0</span></button>
+                <button type="button" class="changes-src-btn" data-change-source="staged" title="Staged changes (git diff --cached)">Staged <span class="src-count" id="srcCountStaged">0</span></button>
+                <button type="button" class="changes-src-btn" data-change-source="mcp" title="Edits via MCP &amp; Web UI">AI / MCP <span class="src-count" id="srcCountMcp">0</span></button>
               </div>
               <div class="changes-files-head">
                 <span id="hubFilesCount">0 files</span>
@@ -278,7 +278,7 @@
               <div class="changes-diff-toolbar">
                 <div class="changes-diff-path-wrap">
                   <button type="button" id="btnHubBackToFiles" class="ghost hub-mobile-back">← Files</button>
-                  <span class="changes-diff-path" id="hubDiffPath">Select a file to inspect diff</span>
+                  <span class="changes-diff-path" id="hubDiffPath">—</span>
                   <span class="changes-src-tag hidden" id="hubDiffSrcTag"></span>
                 </div>
                 <div class="changes-diff-actions">
@@ -291,7 +291,7 @@
                 </div>
               </div>
               <div class="changes-diff-scroll" id="changesDiffView">
-                <div class="logs-empty">Select a file from the list to inspect its diff.</div>
+                <div class="logs-empty">No file selected.</div>
               </div>
             </div>
           </div>
@@ -338,11 +338,11 @@
     <div class="hub-lens" id="hubLensHandoff" hidden>
       <div class="handoff-pane">
         <div class="handoff-toolbar">
-          <span class="logs-status-text" id="handoffStatus">No notes saved</span>
+          <span class="logs-status-text" id="handoffStatus"></span>
           <button type="button" id="btnHandoffClear" class="ghost danger" disabled>Clear</button>
         </div>
         <div id="handoffContent" class="handoff-content">
-          <div class="logs-empty">No handoff notes saved for this workspace yet.</div>
+          <div class="logs-empty">No handoff notes.</div>
         </div>
       </div>
     </div>
@@ -371,8 +371,8 @@
     </div>
     <div class="modal-body">
       <div class="form-group">
-        <label for="uploadDir">Destination folder (relative to the workspace root):</label>
-        <input id="uploadDir" placeholder=". (workspace root)" autocomplete="off">
+        <label for="uploadDir">Destination folder</label>
+        <input id="uploadDir" placeholder="." autocomplete="off">
       </div>
       <div id="uploadDrop" class="upload-drop" tabindex="0">
         <div>Drop files here, or <button id="btnUploadPick" type="button" class="ghost">choose files</button></div>
@@ -381,7 +381,7 @@
       </div>
       <ul id="uploadList" class="upload-list"></ul>
       <div class="modal-actions">
-        <label class="proc-follow"><input type="checkbox" id="uploadOverwrite"> overwrite existing files</label>
+        <label class="proc-follow"><input type="checkbox" id="uploadOverwrite"> Overwrite existing files</label>
         <button id="btnUploadClear" class="ghost">Clear</button>
         <button id="btnUploadSend" class="primary" disabled>Upload</button>
       </div>
@@ -425,11 +425,11 @@
             <span class="settings-effect-badge is-restart">Restart</span>
           </div>
           <div class="password-input-row">
-            <input id="settingsToken" type="password" placeholder="Empty = auto-generate on start" autocomplete="off" spellcheck="false">
+            <input id="settingsToken" type="password" placeholder="Leave empty to auto-generate" autocomplete="off" spellcheck="false">
             <button type="button" id="btnToggleSettingsToken" class="ghost icon-btn" title="Show token" aria-label="Show token" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
             <button type="button" id="btnCopySettingsToken" class="ghost icon-btn" title="Copy token" aria-label="Copy token"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button>
           </div>
-          <div class="upload-hint">Main token for Web UI &amp; default <code>/mcp</code>.</div>
+          <div class="upload-hint">Web UI &amp; <code>/mcp</code>.</div>
         </div>
         <div class="form-group">
           <div class="settings-field-head">
@@ -451,17 +451,17 @@
         </div>
         <div class="form-group">
           <div class="settings-field-head">
-            <label class="checkbox-row" for="settingsLoginFlashbang"><input type="checkbox" id="settingsLoginFlashbang" checked> Show flashbang Gopher animation on login</label>
+            <label class="checkbox-row" for="settingsLoginFlashbang"><input type="checkbox" id="settingsLoginFlashbang" checked> Login transition animation</label>
             <span class="settings-effect-badge is-auto">Auto-save</span>
           </div>
-          <div class="upload-hint">Stored in this browser; disable to enter the workspace directly after sign-in.</div>
+          <div class="upload-hint">Browser-only setting.</div>
         </div>
       </section>
 
       <!-- Tab 2: Commands & Tier -->
       <section class="settings-panel" id="settingsPanelCommands" role="tabpanel" aria-labelledby="settingsTabCommands" data-settings-panel="commands" hidden>
         <div class="form-group">
-          <label class="checkbox-row" for="settingsRun"><input type="checkbox" id="settingsRun"> Allow AI to run commands</label>
+          <label class="checkbox-row" for="settingsRun"><input type="checkbox" id="settingsRun"> Enable <code>run_command</code></label>
         </div>
 
         <div class="tier-card" id="tierPreviewCard">
@@ -488,7 +488,7 @@
             </button>
           </div>
           <div class="tier-summary" id="tierSummaryText"></div>
-          <div class="upload-hint tier-global-note">Applies globally to all workspaces and clients. Changes take effect after restart.</div>
+          <div class="upload-hint tier-global-note">Applies to all workspaces.</div>
         </div>
 
         <div class="rules-grid">
@@ -522,7 +522,7 @@
               <button type="button" id="btnDisableYoloSettings" class="ghost danger hidden">Disable Now</button>
             </div>
           </div>
-          <div class="upload-hint">Global, time-boxed (5m/10m/15m/20m), no shell, in-memory only. Auto-reverts on timeout or restart.</div>
+          <div class="upload-hint">5–20m · no shell · in-memory. Reverts on timeout or restart.</div>
         </div>
       </section>
 
@@ -538,14 +538,14 @@
                 <label class="checkbox-row" for="settingsSensitive"><input type="checkbox" id="settingsSensitive"><span>Allow sensitive files</span></label>
                 <span class="settings-effect-badge is-live">Live</span>
               </div>
-              <div class="upload-hint settings-option-hint">Applies immediately. Includes <code>.env</code>, keys, and <code>.git</code>.</div>
+              <div class="upload-hint settings-option-hint"><code>.env</code>, keys, <code>.git</code></div>
             </div>
             <div class="settings-option">
               <div class="settings-field-head">
                 <label class="checkbox-row" for="settingsLockScripts"><input type="checkbox" id="settingsLockScripts"><span>Lock build manifests &amp; hooks</span></label>
                 <span class="settings-effect-badge is-live">Live</span>
               </div>
-              <div class="upload-hint settings-option-hint">Applies immediately. Blocks AI edits to <code>package.json</code>, <code>Makefile</code>, <code>.husky</code>, <code>.githooks</code>.</div>
+              <div class="upload-hint settings-option-hint"><code>package.json</code>, <code>Makefile</code>, <code>.husky</code>, <code>.githooks</code></div>
             </div>
             <div class="settings-option">
               <div class="settings-field-head">
@@ -577,7 +577,7 @@
               <label class="checkbox-row settings-head-toggle" for="settingsRTKEnabled"><input type="checkbox" id="settingsRTKEnabled" checked> Enable</label>
             </div>
           </div>
-          <div class="upload-hint settings-card-desc">Applies immediately to <code>run_command</code>. Always bypassed when <code>full=true</code>.</div>
+          <div class="upload-hint settings-card-desc">For <code>run_command</code>. Bypassed when <code>full=true</code>.</div>
           <div class="settings-rtk-grid">
             <div class="form-group">
               <label for="settingsRTKMode">Compaction mode</label>
@@ -642,7 +642,7 @@
                 <span class="tier-card-title" id="updateHeroTitle">Updates</span>
                 <span class="tier-badge" id="updateHeroBadge">CalVer</span>
               </div>
-              <div class="upload-hint" id="updateHeroSub">Checks GitHub Releases (neflalabs/ngodingmcp).</div>
+              <div class="upload-hint" id="updateHeroSub">GitHub: neflalabs/ngodingmcp</div>
             </div>
             <button type="button" class="ghost" id="btnCheckUpdates">Check now</button>
           </div>
@@ -692,7 +692,7 @@
           <div class="update-backups-head">
             <div>
               <div class="tier-card-title">Backup Snapshots (<code>.nfla.prev</code>)</div>
-              <div class="upload-hint" id="updateBackupsHint">Auto-keeps the 3 newest snapshots. Restore saves the active binary first so you can move backward or forward.</div>
+              <div class="upload-hint" id="updateBackupsHint">Keeps 3 newest. Restore backs up current first.</div>
             </div>
             <div class="update-backups-actions">
               <button type="button" class="ghost" id="btnRefreshBackups">Refresh</button>
@@ -708,7 +708,7 @@
           <div class="settings-bundle-head">
             <div>
               <div class="tier-card-title">Portable config backup</div>
-              <div class="upload-hint">Exports <code>config.json</code> (without workspace paths), <code>keys.json</code>, <code>oauth.json</code>, filtered <code>env</code>, and <code>skills/</code> as a <code>.tar.gz</code> bundle. Contains sensitive credentials—store safely.</div>
+              <div class="upload-hint">Exports config, keys, OAuth, and skills (<code>.tar.gz</code>, no paths). Contains secrets.</div>
             </div>
             <div class="settings-bundle-actions">
               <button type="button" class="ghost" id="btnExportConfigBundle">Export bundle</button>
@@ -720,10 +720,10 @@
 
         <div class="form-group">
           <div class="settings-field-head">
-            <label class="checkbox-row" for="settingsAutoUpdateCheck"><input type="checkbox" id="settingsAutoUpdateCheck"> Check for updates automatically (every 6 hours)</label>
+            <label class="checkbox-row" for="settingsAutoUpdateCheck"><input type="checkbox" id="settingsAutoUpdateCheck"> Auto-check for updates (every 6h)</label>
             <span class="settings-effect-badge is-auto">Auto-save</span>
           </div>
-          <div class="upload-hint">Never downloads, replaces, or restarts without your confirmation.</div>
+          <div class="upload-hint">Check only — no auto-install.</div>
         </div>
       </section>
 
@@ -772,13 +772,13 @@
             <input type="hidden" id="wsOriginal">
             <div class="form-group">
               <label for="wsFormName">Name</label>
-              <input id="wsFormName" placeholder="e.g. website-sekolah" maxlength="48" required>
+              <input id="wsFormName" placeholder="e.g. my-app" maxlength="48" required>
             </div>
             <div class="form-group">
               <label for="wsFormPath">Folder (absolute path)</label>
               <div class="ws-path-row">
-                <input id="wsFormPath" placeholder="/home/you/projects/app or ~/projects/app" required>
-                <button type="button" id="btnWsCreateFolder" class="ghost" title="Create this folder if it does not exist">Create folder</button>
+                <input id="wsFormPath" placeholder="~/projects/app" required>
+                <button type="button" id="btnWsCreateFolder" class="ghost">Create folder</button>
               </div>
             </div>
             <div class="ws-form-row">
@@ -828,7 +828,7 @@
             <div class="ws-roots-header">
               <h4>Discovery roots</h4>
             </div>
-            <p class="upload-hint">Select parent folders whose direct subfolders should be auto-discovered as workspaces.</p>
+            <p class="upload-hint">Direct subfolders appear as workspaces.</p>
             <ul id="wsRootsList" class="ws-roots-list"></ul>
             <div class="ws-picker" aria-label="Folder selector">
               <div class="ws-picker-bar">
@@ -840,7 +840,7 @@
               <ul id="wsPickerList" class="ws-picker-list"></ul>
             </div>
             <div class="ws-roots-add">
-              <input id="wsRootsAddInput" type="text" placeholder="Or type path: ~/projects" autocomplete="off" spellcheck="false" aria-label="Add root directory path">
+              <input id="wsRootsAddInput" type="text" placeholder="~/projects" autocomplete="off" spellcheck="false" aria-label="Add root directory path">
               <button type="button" id="btnWsRootsAdd" class="ghost">Add</button>
             </div>
             <div id="wsRootsSummary" class="ws-roots-summary"></div>
@@ -867,7 +867,7 @@
     </div>
     <div class="settings-footer">
       <div class="settings-footer-note">
-        <p class="upload-hint restart-note">Saved to <code>config.json</code>. Most changes need a restart.</p>
+        <p class="upload-hint restart-note">Saved to <code>config.json</code>.</p>
         <span id="settingsDirtyBadge" class="settings-dirty-badge hidden" role="status" aria-live="polite">Unsaved changes</span>
       </div>
       <div class="modal-actions">
@@ -901,13 +901,13 @@
 <dialog id="yoloModal" class="modal ui-dialog" aria-labelledby="yoloModalTitle">
   <div class="modal-content">
     <div class="modal-header">
-      <h3 id="yoloModalTitle">Enable Temporary YOLO Mode</h3>
+      <h3 id="yoloModalTitle">Enable YOLO Mode</h3>
       <button class="ghost close-modal" id="yoloModalClose" type="button" title="Close" aria-label="Close YOLO dialog"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
     </div>
     <form id="yoloForm">
       <div class="modal-body">
         <div class="yolo-warning" role="alert">
-          <strong>Warning:</strong> While active, AI can run non-shell commands across all workspaces and bypass allowlist &amp; outside-path guards. <code>customDeny</code> and fatal denylist (<code>sudo</code>, <code>su</code>, <code>pkexec</code>, <code>doas</code>, <code>rm -rf /</code>, <code>mkfs</code>, <code>dd</code>) stay blocked. Running background processes keep running after timeout.
+          Bypasses allowlist &amp; path guards across all workspaces. Blocked: <code>customDeny</code>, <code>sudo</code>, <code>su</code>, <code>pkexec</code>, <code>doas</code>, <code>rm -rf /</code>, <code>mkfs</code>, <code>dd</code>. Active processes continue after timeout.
         </div>
         <div class="form-group">
           <label for="yoloDurationSelect">Duration</label>
@@ -950,11 +950,11 @@
       </div>
     </div>
     <div class="shortcuts-search-bar">
-      <input id="shortcutsFilter" type="search" placeholder="Filter shortcuts (e.g. git, tab, save, modal)…" autocomplete="off" spellcheck="false" aria-label="Filter keyboard shortcuts">
+      <input id="shortcutsFilter" type="search" placeholder="Filter shortcuts…" autocomplete="off" spellcheck="false" aria-label="Filter keyboard shortcuts">
     </div>
     <div class="modal-body shortcuts-modal-body" id="shortcutsModalBody"></div>
     <div class="shortcuts-footer">
-      <span>Press <kbd class="kbd-chip">?</kbd> or <kbd class="kbd-chip">Ctrl+/</kbd> anywhere to toggle this guide · <kbd class="kbd-chip">Esc</kbd> to close</span>
+      <span><kbd class="kbd-chip">?</kbd> / <kbd class="kbd-chip">Ctrl+/</kbd> toggle · <kbd class="kbd-chip">Esc</kbd> close</span>
     </div>
   </div>
 </dialog>

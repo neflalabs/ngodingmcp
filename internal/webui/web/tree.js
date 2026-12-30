@@ -105,7 +105,7 @@ export async function renderDir(parent, dir, token = treeLoadToken) {
 
     if (entry.isDir) {
       const btnAddFile = document.createElement("button");
-      btnAddFile.title = "New file in this folder";
+      btnAddFile.title = "New file";
       btnAddFile.textContent = "+f";
       btnAddFile.addEventListener("click", async (ev) => {
         ev.stopPropagation();
@@ -235,9 +235,9 @@ export function renamePath(oldPath, isDir) {
 
 export function movePath(oldPath, isDir) {
   return relocatePath(oldPath, isDir, {
-    label: `Move ${isDir ? "folder" : "file"} to (relative path):`,
+    label: `Move ${isDir ? "folder" : "file"} to:`,
     title: "Move",
-    placeholder: "target/folder/name",
+    placeholder: "dir/name",
     verb: "Moved",
   });
 }
@@ -254,9 +254,9 @@ function defaultCopyPath(srcPath, isDir) {
 
 export async function copyPath(oldPath, isDir) {
   const suggested = defaultCopyPath(oldPath, isDir);
-  const to = await uiPrompt(`Copy ${isDir ? "folder" : "file"} to (relative path):`, suggested, {
+  const to = await uiPrompt(`Copy ${isDir ? "folder" : "file"} to:`, suggested, {
     title: "Copy",
-    placeholder: "target/folder/name",
+    placeholder: "dir/name",
   });
   if (!to || to === oldPath) return;
   try {
@@ -320,7 +320,7 @@ export function setActiveNode(path) {
 // --- Top-level Tree / Current File Actions --------------------------------
 
 export async function newFile() {
-  const p = await uiPrompt("New file path (relative to workspace root):", "", { title: "New file", placeholder: "docs/notes.md" });
+  const p = await uiPrompt("New file path:", "", { title: "New file", placeholder: "docs/notes.md" });
   if (!p) return;
   try {
     const data = await api("/file", { method: "PUT", body: { path: p, content: "" } });
@@ -332,7 +332,7 @@ export async function newFile() {
 }
 
 export async function newFolder() {
-  const p = await uiPrompt("New folder path (relative to workspace root):", "", { title: "New folder", placeholder: "docs/assets" });
+  const p = await uiPrompt("New folder path:", "", { title: "New folder", placeholder: "docs/assets" });
   if (!p) return;
   try {
     await api("/mkdir", { method: "POST", body: { path: p } });
@@ -357,7 +357,7 @@ export async function renameCurrent() {
     ctx.remapTabPaths(oldPath, data.path);
     await loadTree();
     setActiveNode(state.currentPath);
-    setStatus("renamed");
+    setStatus(`Renamed to ${data.path}`);
   } catch (err) {
     setStatus(err.message, true);
   }
@@ -367,10 +367,11 @@ export async function deleteCurrent() {
   if (!state.currentPath) return;
   if (!(await uiConfirm(`Delete ${state.currentPath}?`, { danger: true, okLabel: "Delete" }))) return;
   try {
-    await api("/file?path=" + encodeURIComponent(state.currentPath), { method: "DELETE" });
-    ctx.dropTabs(state.currentPath, false);
+    const deletedPath = state.currentPath;
+    await api("/file?path=" + encodeURIComponent(deletedPath), { method: "DELETE" });
+    ctx.dropTabs(deletedPath, false);
     await loadTree();
-    setStatus("deleted");
+    setStatus(`Deleted ${deletedPath}`);
   } catch (err) {
     setStatus(err.message, true);
   }

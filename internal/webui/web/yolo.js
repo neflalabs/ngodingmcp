@@ -37,7 +37,7 @@ function updateYoloDOM(active, remainingSec, prevTier) {
       settingsStatus.textContent = `Active — auto-reverts to ${prevTier || "ops"} in ${formatMMSS(remainingSec)}.`;
       settingsStatus.classList.add("is-active");
     } else {
-      settingsStatus.textContent = `Inactive (running tier: ${prevTier || "ops"}).`;
+      settingsStatus.textContent = `Inactive (${prevTier || "ops"})`;
       settingsStatus.classList.remove("is-active");
     }
   }
@@ -94,7 +94,7 @@ async function disableYolo() {
   try {
     const data = await api("/yolo/disable", { method: "POST" });
     applyYoloStatus(data);
-    setStatus("YOLO mode disabled.");
+    setStatus("YOLO disabled");
   } catch (err) {
     setStatus(err.message || "Failed to disable YOLO mode", true);
   }
@@ -146,7 +146,7 @@ async function submitEnableYolo(e) {
     });
     applyYoloStatus(data);
     closeYoloModal();
-    setStatus(`YOLO mode enabled for ${durationMinutes}m.`);
+    setStatus(`YOLO enabled (${durationMinutes}m)`);
   } catch (err) {
     if (errEl) {
       errEl.textContent = err.message || "Failed to enable YOLO mode.";

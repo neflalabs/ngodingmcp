@@ -146,21 +146,21 @@ export async function loadHandoff({ silent = false } = {}) {
       if (status) status.textContent = "Handoff disabled";
       if (btnClear) btnClear.disabled = true;
       syncToggleAllButton();
-      body.appendChild(el("div", "logs-empty", "Handoff store is not configured on this server."));
+      body.appendChild(el("div", "logs-empty", "Handoff disabled."));
       return;
     }
     if (data?.corrupt) {
       if (status) status.textContent = "Corrupt store";
       if (btnClear) btnClear.disabled = false;
       syncToggleAllButton();
-      body.appendChild(el("div", "logs-empty", "Handoff note file is unreadable JSON. You can clear it to reset."));
+      body.appendChild(el("div", "logs-empty", "Corrupt handoff file. Clear to reset."));
       return;
     }
     if (notes.length === 0) {
       if (status) status.textContent = "No notes saved";
       if (btnClear) btnClear.disabled = true;
       syncToggleAllButton();
-      body.appendChild(el("div", "logs-empty", "No handoff notes saved for this workspace yet."));
+      body.appendChild(el("div", "logs-empty", "No handoff notes."));
       return;
     }
 
@@ -219,7 +219,9 @@ export async function loadHandoff({ silent = false } = {}) {
       titleGroup.appendChild(slotEl);
       titleGroup.appendChild(el("span", `handoff-badge is-${st}`, st.replace("_", " ")));
       if (note.baseline_unverified) {
-        titleGroup.appendChild(el("span", "handoff-badge is-unverified", "unverified"));
+        const unverified = el("span", "handoff-badge is-unverified", "unverified");
+        unverified.title = "Baseline unverified";
+        titleGroup.appendChild(unverified);
       }
       const updatedMs = note.updated_at ? Date.parse(note.updated_at) : NaN;
       if (!Number.isNaN(updatedMs) && Date.now() - updatedMs > 14 * 24 * 60 * 60 * 1000) {
@@ -232,7 +234,6 @@ export async function loadHandoff({ silent = false } = {}) {
       if (st !== "done") {
         const doneBtn = el("button", "ghost handoff-action-btn", "Mark done");
         doneBtn.type = "button";
-        doneBtn.title = `Mark slot ${note.slot} as done`;
         doneBtn.addEventListener("click", async (e) => {
           e.stopPropagation();
           try {
@@ -247,7 +248,6 @@ export async function loadHandoff({ silent = false } = {}) {
       }
       const delBtn = el("button", "ghost danger handoff-action-btn", "Delete");
       delBtn.type = "button";
-      delBtn.title = `Delete slot ${note.slot}`;
       delBtn.addEventListener("click", async (e) => {
         e.stopPropagation();
         const ok = await uiConfirm(`Delete handoff slot "${note.slot}"?`, {
@@ -285,9 +285,9 @@ export async function loadHandoff({ silent = false } = {}) {
       }
       const sectionCounts = [
         note.next_steps?.length ? `${note.next_steps.length} next` : "",
-        note.blockers?.length ? `${note.blockers.length} blocker` : "",
-        note.decisions?.length ? `${note.decisions.length} decision` : "",
-        note.do_not?.length ? `${note.do_not.length} rule` : "",
+        note.blockers?.length ? `${note.blockers.length} ${note.blockers.length === 1 ? "blocker" : "blockers"}` : "",
+        note.decisions?.length ? `${note.decisions.length} ${note.decisions.length === 1 ? "decision" : "decisions"}` : "",
+        note.do_not?.length ? `${note.do_not.length} ${note.do_not.length === 1 ? "rule" : "rules"}` : "",
       ].filter(Boolean);
       if (sectionCounts.length > 0 || baseParts.length > 0) {
         const previewMeta = el("div", "handoff-preview-meta");
@@ -376,7 +376,7 @@ export function bindHandoffListeners() {
   const btnClear = $("btnHandoffClear");
   if (!btnClear) return;
   btnClear.addEventListener("click", async () => {
-    const ok = await uiConfirm("Clear all handoff notes for this workspace?", {
+    const ok = await uiConfirm("Clear all handoff notes?", {
       title: "Clear handoff",
       okLabel: "Clear",
       danger: true,

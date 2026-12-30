@@ -203,7 +203,9 @@ function buildRow(entry) {
     const st = Number(attrs.structured_tokens) || 0;
     const total = ct + st;
     if (total > 0) {
-      meta.append(createBadge(`~${total} tok`, "log-pill"));
+      const tokBadge = createBadge(`~${total} tok`, "log-pill");
+      tokBadge.title = "Estimated tokens";
+      meta.append(tokBadge);
     }
   }
   if (meta.childNodes.length > 0) main.append(meta);
@@ -223,7 +225,7 @@ function buildRow(entry) {
       const jump = document.createElement("button");
       jump.type = "button";
       jump.className = "log-jump-btn";
-      jump.textContent = `View Diff → ${attrs.path}`;
+      jump.textContent = `Diff → ${attrs.path}`;
       jump.addEventListener("click", (ev) => {
         ev.stopPropagation();
         if (ctx.jumpToMcpFileDiff) ctx.jumpToMcpFileDiff(String(attrs.path));
@@ -257,8 +259,8 @@ function renderLogs() {
     const empty = document.createElement("div");
     empty.className = "logs-empty";
     empty.textContent = logState.entries.length === 0
-      ? "No log entries yet."
-      : "No logs match the current filter.";
+      ? "No logs."
+      : "No matches.";
     list.append(empty);
     return;
   }

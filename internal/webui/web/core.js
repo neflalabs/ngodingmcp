@@ -379,7 +379,7 @@ export function setSidebarCollapsed(collapsed, remember = true) {
   $("layout").classList.toggle("sidebar-collapsed", collapsed);
   const btn = $("btnSidebar");
   btn.setAttribute("aria-expanded", String(!collapsed));
-  btn.title = (collapsed ? "Show sidebar" : "Collapse sidebar") + " (Ctrl+B)";
+  btn.title = (collapsed ? "Show sidebar" : "Hide sidebar") + " (Ctrl+B)";
   if (remember && !isMobileViewport()) {
     try {
       localStorage.setItem(SIDEBAR_KEY, collapsed ? "1" : "0");

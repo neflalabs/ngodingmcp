@@ -521,9 +521,9 @@ let settingsInitialDeny = [];
 let settingsPreviewDeny = [];
 
 const TIER_UI_INFO = {
-  read: "AI can only inspect files, git status, and logs. No changes allowed.",
-  build: "AI can build, test, and install packages. Server & Docker controls stay locked.",
-  ops: "AI can run containers, dev servers, and restart processes. Blocked items still stay locked.",
+  read: "Read-only: inspect files, git status, and logs.",
+  build: "Build, test, and install packages. Server & Docker locked.",
+  ops: "Run containers, dev servers, and restart processes.",
 };
 
 function setSettingsPhoneDetail(open) {
@@ -965,17 +965,17 @@ async function openSettingsModal() {
 async function saveSettings() {
   const pendingTok = $("settingsNewClientToken") ? $("settingsNewClientToken").value.trim() : "";
   if (pendingTok) {
-    setStatus('new client token is filled — click "Add token" before saving (or clear the field)', true);
+    setStatus('Click "Add token" or clear the token field.', true);
     return;
   }
   const pendingAllow = $("customAllowInput") ? $("customAllowInput").value.trim() : "";
   if (pendingAllow) {
-    setStatus('Always allow rule is filled — click "Add" before saving (or clear the field)', true);
+    setStatus('Click "Add" or clear the allow rule field.', true);
     return;
   }
   const pendingDeny = $("customDenyInput") ? $("customDenyInput").value.trim() : "";
   if (pendingDeny) {
-    setStatus('Always block rule is filled — click "Add" before saving (or clear the field)', true);
+    setStatus('Click "Add" or clear the block rule field.', true);
     return;
   }
   const publicUrl = $("settingsPublicURL").value.trim();
@@ -1032,7 +1032,7 @@ async function saveSettings() {
     settingsInitialSnapshot = getSettingsSnapshot();
     updateSettingsDirtyUI();
     $("settingsModal").close();
-    setStatus("settings saved — most changes apply after restart", false);
+    setStatus("Settings saved — restart to apply", false);
   } catch (err) {
     setStatus("settings: " + err.message, true);
     await uiAlert("settings: " + err.message, { title: "Settings" });
@@ -1040,7 +1040,7 @@ async function saveSettings() {
 }
 
 async function restartServer() {
-  const ok = await uiConfirm("Restart the NgodingMCP server now? Connections will drop for a few seconds.", {
+  const ok = await uiConfirm("Restart server? Connections will drop briefly.", {
     title: "Restart server",
     okLabel: "Restart",
   });
@@ -1178,19 +1178,19 @@ if ($("btnAddClientToken")) {
     const label = $("settingsNewClientLabel").value.trim();
     const token = $("settingsNewClientToken").value.trim();
     if (!label) {
-      await uiAlert("Please enter a label for the client token.", { title: "Client tokens" });
+      await uiAlert("Label is required.", { title: "Client tokens" });
       return;
     }
     if (token.length < 32) {
-      await uiAlert("Client token must be at least 32 characters (or click Generate).", { title: "Client tokens" });
+      await uiAlert("Token must be at least 32 characters.", { title: "Client tokens" });
       return;
     }
     if (settingsClientTokens.some((ct) => ct.label.toLowerCase() === label.toLowerCase())) {
-      await uiAlert("A client token with that label already exists.", { title: "Client tokens" });
+      await uiAlert("Label already exists.", { title: "Client tokens" });
       return;
     }
     if (settingsClientTokens.some((ct) => ct.token === token)) {
-      await uiAlert("That token value is already added.", { title: "Client tokens" });
+      await uiAlert("Token already exists.", { title: "Client tokens" });
       return;
     }
     settingsClientTokens.push({ label, token });
@@ -1210,7 +1210,7 @@ const btnExportBundle = $("btnExportConfigBundle");
 if (btnExportBundle) {
   btnExportBundle.addEventListener("click", async () => {
     const ok = await uiConfirm(
-      "This bundle contains sensitive credentials (token, client tokens, OAuth signing keys, and env secrets). Store the downloaded file safely. Export now?",
+      "Contains tokens, OAuth keys, and env secrets. Export?",
       { title: "Export portable config", okLabel: "Export" }
     );
     if (!ok) return;
@@ -1251,7 +1251,7 @@ if (btnExportBundle) {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setStatus("Downloaded " + filename + ".");
+      setStatus("Exported " + filename);
     } catch (err) {
       setStatus("Export failed: " + err.message);
       await uiAlert("Export failed: " + err.message, { title: "Portable config" });
@@ -1265,7 +1265,7 @@ const btnImportBundle = $("btnImportConfigBundle");
 if (btnImportBundle) {
   btnImportBundle.addEventListener("click", async () => {
     await uiAlert(
-      "Importing while the server is running is blocked to protect OAuth state. Stop the server first, preview with `ngodingmcp import --dry-run <file>`, then run `ngodingmcp import <file>`.",
+      "Stop the server first, then run `ngodingmcp import <file>` (add `--dry-run` to preview).",
       { title: "Import portable config" }
     );
   });
@@ -1395,7 +1395,7 @@ function initComposableUI() {
     const cardHead = checkGrid.closest(".settings-card")?.querySelector(".tier-card-head .tier-badge");
     const ctrl = enhanceChecklistGroup(checkGrid, {
       countTarget: cardHead || null,
-      formatCount: (count) => (count > 0 ? `${count} hidden` : "Save tokens"),
+      formatCount: (count) => `${count} hidden`,
     });
     if (ctrl) syncers.push(ctrl.sync);
   }

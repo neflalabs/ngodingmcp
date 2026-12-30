@@ -23,7 +23,7 @@ export async function runSearch() {
     if (seq !== searchSeq) return;
     searchResults.textContent = "";
     if (!data.matches.length) {
-      searchResults.textContent = "no matches";
+      searchResults.textContent = "No matches.";
     } else {
       const frag = document.createDocumentFragment();
       for (const m of data.matches) {
@@ -41,7 +41,7 @@ export async function runSearch() {
       searchResults.appendChild(frag);
     }
     searchResults.classList.remove("hidden");
-    setStatus(`${data.matches.length} match(es)`);
+    setStatus(`${data.matches.length} ${data.matches.length === 1 ? "match" : "matches"}`);
   } catch (err) {
     if (seq === searchSeq) {
       searchResults.classList.add("hidden");
@@ -135,7 +135,7 @@ function renderStats(st) {
     const { dir, name } = splitStatsPath(path);
     largestRows += `<tr>
       <td>
-        <button type="button" class="stats-file-link" data-path="${escapeHtml(path)}" title="Open ${escapeHtml(path)}">
+        <button type="button" class="stats-file-link" data-path="${escapeHtml(path)}">
           <span class="stats-file-name">${escapeHtml(name || path)}</span>
           ${dir ? `<span class="stats-file-dir">${escapeHtml(dir)}</span>` : ""}
         </button>
@@ -156,7 +156,7 @@ function renderStats(st) {
       <div class="stat-box"><div class="stat-val">${formatBytes(totalBytes)}</div><div class="stat-lbl">Size</div></div>
     </div>
     <div class="stats-section-head">
-      <div class="stats-section-title">Files By Extension</div>
+      <div class="stats-section-title">Files by extension</div>
       ${toggleBtn}
     </div>
     <div class="table-scroll">
@@ -229,9 +229,9 @@ export async function loadStats() {
     statsLastWorkspace = currentWs;
     statsShowAllExt = false;
     lastStatsData = null;
-    body.textContent = "Fetching workspace stats…";
+    body.textContent = "Loading…";
   } else if (!lastStatsData) {
-    body.textContent = "Fetching workspace stats…";
+    body.textContent = "Loading…";
   }
   const seq = ++statsLoadSeq;
   try {
@@ -271,7 +271,7 @@ export async function executeSearchReplace(dryRun) {
   if (btnExec) btnExec.disabled = true;
   try {
     if (!dryRun && state.dirty) {
-      const ok = await uiConfirm("You have unsaved changes in " + state.currentPath + ". Execute replace and reload from disk?", {
+      const ok = await uiConfirm("Unsaved changes in " + state.currentPath + ". Replace and reload?", {
         danger: true,
         okLabel: "Replace",
       });
@@ -287,12 +287,15 @@ export async function executeSearchReplace(dryRun) {
         body: { pattern, replacement, glob, dryRun, maxFiles: 50 },
       });
 
-      let msg = `<b>${dryRun ? "[DRY RUN] Would change" : "Changed"} ${Number(res.filesChanged) || 0} files (${Number(res.totalReplacements) || 0} replacements):</b><br>`;
+      const fc = Number(res.filesChanged) || 0;
+      const rc = Number(res.totalReplacements) || 0;
+      let msg = `<b>${dryRun ? "Dry run — would change" : "Changed"} ${fc} ${fc === 1 ? "file" : "files"} (${rc} ${rc === 1 ? "replacement" : "replacements"}):</b><br>`;
       for (const f of res.files || []) {
-        msg += `• ${escapeHtml(f.path)}: ${Number(f.replacements) || 0} replacements<br>`;
+        const n = Number(f.replacements) || 0;
+        msg += `• ${escapeHtml(f.path)}: ${n} ${n === 1 ? "replacement" : "replacements"}<br>`;
       }
       if (res.truncated) {
-        msg += `<i>(Truncated at 50 files limit)</i><br>`;
+        msg += `<i>Truncated at 50 files.</i><br>`;
       }
       resDiv.innerHTML = msg;
 
@@ -390,7 +393,7 @@ export async function sendUpload() {
       const line = document.createElement("div");
       if (f.error) {
         line.className = "upload-err";
-        line.textContent = "✗ " + (f.name || "?") + ": " + f.error + (f.status === 409 ? " — tick 'overwrite' to replace it" : "");
+        line.textContent = "✗ " + (f.name || "?") + ": " + f.error + (f.status === 409 ? " (enable overwrite to replace)" : "");
       } else {
         okCount++;
         line.textContent = "✓ " + f.path + " (" + formatBytes(f.bytes) + ")";
@@ -400,7 +403,7 @@ export async function sendUpload() {
     // Keep only the files that failed, so they can be retried.
     const failed = new Set(files.filter((f) => f.error).map((f) => f.name));
     upload.files = upload.files.filter((f) => failed.has(f.name));
-    setStatus("uploaded " + okCount + " of " + files.length + " file(s)", okCount !== files.length);
+    setStatus(`Uploaded ${okCount}/${files.length}`, okCount !== files.length);
     if (okCount > 0) await ctx.loadTree();
   } catch (err) {
     resDiv.textContent = err.message;
@@ -419,7 +422,7 @@ export function bindToolsListeners() {
   $("btnCloseSearchReplace").addEventListener("click", () => $("searchReplaceModal").close());
   $("btnSrDryRun").addEventListener("click", () => executeSearchReplace(true));
   $("btnSrExecute").addEventListener("click", async () => {
-    if (await uiConfirm("Are you sure you want to replace across the workspace?", {
+    if (await uiConfirm("Replace across workspace?", {
       danger: true,
       okLabel: "Replace",
     })) {

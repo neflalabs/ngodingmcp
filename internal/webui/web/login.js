@@ -114,9 +114,9 @@
               res.status === 429
                 ? "Too many failed logins. Try again in a minute."
                 : res.status >= 500
-                ? "Server error while signing in. Try again."
+                ? "Server error. Try again."
                 : res.status === 400
-                ? "Invalid request. Reload the page and try again."
+                ? "Invalid request. Reload and try again."
                 : "Invalid token. Try again.";
             errorEl.classList.remove("visible");
             void errorEl.offsetWidth;
@@ -131,7 +131,7 @@
         }
 
         const target = finalUrl ? finalUrl.href : "/";
-        submit.textContent = "Access granted…";
+        submit.textContent = "Redirecting…";
         playSuccessFlow(() => {
           window.location.assign(target);
         });

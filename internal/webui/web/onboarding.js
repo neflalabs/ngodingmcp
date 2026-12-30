@@ -178,16 +178,11 @@
         <div class="ob-welcome">
           <img class="ob-mascot-hero" src="${MASCOT_SRC}" alt="NgodingMCP Mascot" width="168" height="168">
           <h1>Welcome to NgodingMCP</h1>
-          <p>Let's finish setting up your server in under a minute. Configure your login token, workspace folder, optional domain, and basic security defaults.</p>
-          <div class="ob-chips">
-            <span class="badge">One-time setup</span>
-            <span class="badge">Safe defaults</span>
-            <span class="badge">Atomic config save</span>
-          </div>
+          <p>Set your token, workspace folder, optional URL, and security defaults.</p>
         </div>
       `;
       foot.innerHTML = `
-        <span class="ob-foot-note">Takes less than a minute</span>
+        <span class="ob-foot-note"></span>
         <button type="button" class="primary" id="obStart">Get started</button>
       `;
       $("obStart").addEventListener("click", () => {
@@ -213,32 +208,32 @@
           <button type="button" class="ob-choice ${state.tokenMode === "keep" ? "selected" : ""}" data-tokmode="keep">
             <span class="ob-radio"></span>
             <div>
-              <div class="ob-choice-title">Keep generated secure token <span class="ob-rec">Recommended</span></div>
-              <div class="ob-choice-desc">Generated securely during first install.</div>
+              <div class="ob-choice-title">Keep generated token <span class="ob-rec">Recommended</span></div>
+              <div class="ob-choice-desc">Created on first install.</div>
             </div>
           </button>
           <button type="button" class="ob-choice ${state.tokenMode === "custom" ? "selected" : ""}" data-tokmode="custom">
             <span class="ob-radio"></span>
             <div>
               <div class="ob-choice-title">Set a custom token</div>
-              <div class="ob-choice-desc">Choose your own passphrase (minimum 12 characters, no spaces).</div>
+              <div class="ob-choice-desc">12+ characters, no spaces.</div>
             </div>
           </button>
         </div>
         ${state.tokenMode === "keep" ? `
           <div class="ob-field">
-            <label>Generated token <span class="ob-opt">Synced with env file</span></label>
+            <label>Generated token</label>
             <div class="ob-token-box">
-              <div class="ob-token-val">${esc(state.generatedToken || "Will be generated automatically on save")}</div>
+              <div class="ob-token-val">${esc(state.generatedToken || "Will be generated on save")}</div>
               ${state.generatedToken ? `<button type="button" id="obCopyTok">Copy</button>` : ""}
             </div>
-            <div class="ob-hint">Save this somewhere safe. You can also view or rotate it later in Settings.</div>
+            <div class="ob-hint">Save this token. You can rotate it in Settings.</div>
           </div>
         ` : `
           <div class="ob-field">
             <label for="obCustomTok">Custom token</label>
             <div class="ob-row">
-              <input id="obCustomTok" type="${state.showCustomToken ? "text" : "password"}" placeholder="min. 12 characters" value="${esc(state.customToken)}" autocomplete="new-password">
+              <input id="obCustomTok" type="${state.showCustomToken ? "text" : "password"}" placeholder="" value="${esc(state.customToken)}" autocomplete="new-password">
               <button type="button" id="obToggleShow">${state.showCustomToken ? "Hide" : "Show"}</button>
             </div>
             <div class="ob-strength">
@@ -248,7 +243,7 @@
           </div>
           <div class="ob-field">
             <label for="obCustomTokConf">Confirm token</label>
-            <input id="obCustomTokConf" type="${state.showCustomToken ? "text" : "password"}" placeholder="re-enter token" value="${esc(state.customTokenConfirm)}" autocomplete="new-password">
+            <input id="obCustomTokConf" type="${state.showCustomToken ? "text" : "password"}" placeholder="" value="${esc(state.customTokenConfirm)}" autocomplete="new-password">
           </div>
         `}
       `;
@@ -301,7 +296,7 @@
           <input id="obRoot" type="text" value="${esc(state.root)}" placeholder="/path/to/workspace">
           <label class="ob-check">
             <input type="checkbox" id="obCreateRoot" ${state.createRootIfMissing ? "checked" : ""}>
-            <span>Create directory automatically if it does not exist yet</span>
+            <span>Create if missing</span>
           </label>
         </div>
         <div class="ob-field">
@@ -310,7 +305,7 @@
             <input id="obWsRoot" type="text" value="${esc(state.wsRootInput)}" placeholder="/home/user/projects">
             <button type="button" id="obAddWs">Add</button>
           </div>
-          <div class="ob-hint">Subfolders inside these directories can be switched or registered as workspaces.</div>
+          <div class="ob-hint">Direct subfolders appear as workspaces.</div>
           ${pills ? `<div class="ob-pills">${pills}</div>` : ""}
         </div>
       `;
@@ -348,34 +343,34 @@
           <img class="ob-mascot-avatar" src="${MASCOT_SRC}" alt="NgodingMCP Mascot" width="54" height="54">
           <div>
             <h2>Domain &amp; Basic Security</h2>
-            <p>Optional public domain for reverse proxies, plus safe baseline toggles.</p>
+            <p>Optional public URL and security defaults.</p>
           </div>
         </div>
         ${errHtml}
         <div class="ob-field">
           <label for="obPubUrl">Public URL <span class="ob-opt">Optional</span></label>
           <input id="obPubUrl" type="url" value="${esc(state.publicURL)}" placeholder="https://mcp.example.com">
-          <div class="ob-hint">Set this only if NgodingMCP sits behind a domain, tunnel, or reverse proxy.</div>
+          <div class="ob-hint">Only needed behind a domain, tunnel, or reverse proxy.</div>
         </div>
         <div class="ob-toggles">
           <div class="ob-toggle-item">
             <div>
               <div class="ob-t-title">Enable OAuth 2.1</div>
-              <div class="ob-t-desc">Allows MCP clients to connect via DCR + PKCE in addition to token auth.</div>
+              <div class="ob-t-desc">Let MCP clients sign in via OAuth as well as tokens.</div>
             </div>
             <label class="ob-switch"><input type="checkbox" id="obOauth" ${state.oauth ? "checked" : ""}><span class="ob-slider"></span></label>
           </div>
           <div class="ob-toggle-item">
             <div>
               <div class="ob-t-title">Allow sensitive files</div>
-              <div class="ob-t-desc">Off by default to keep <code>.env</code>, private keys, and <code>.git</code> blocked.</div>
+              <div class="ob-t-desc">Access <code>.env</code>, private keys, and <code>.git</code>.</div>
             </div>
             <label class="ob-switch"><input type="checkbox" id="obSens" ${state.allowSensitive ? "checked" : ""}><span class="ob-slider"></span></label>
           </div>
           <div class="ob-toggle-item">
             <div>
               <div class="ob-t-title">Lock scripts</div>
-              <div class="ob-t-desc">Prevents AI edits to <code>Makefile</code>, CI hooks, and startup scripts.</div>
+              <div class="ob-t-desc">Lock <code>package.json</code>, <code>Makefile</code>, <code>.husky</code>, <code>.githooks</code>.</div>
             </div>
             <label class="ob-switch"><input type="checkbox" id="obLock" ${state.lockScripts ? "checked" : ""}><span class="ob-slider"></span></label>
           </div>
@@ -399,7 +394,7 @@
           <img class="ob-mascot-avatar" src="${MASCOT_SRC}" alt="NgodingMCP Mascot" width="54" height="54">
           <div>
             <h2>Review &amp; Finish</h2>
-            <p>Once saved, onboarding closes permanently and will not show again.</p>
+            <p>Review your settings before saving.</p>
           </div>
         </div>
         ${errHtml}
@@ -432,7 +427,7 @@
             <span class="ob-review-v"><span class="badge">${state.lockScripts ? "Locked" : "Unlocked"}</span></span>
           </div>
         </div>
-        ${!state.hasRestarter ? `<div class="ob-banner warn ob-banner-bottom">Running without systemd. You may need to restart the process manually for workspace root, OAuth, or public URL changes.</div>` : ""}
+        ${!state.hasRestarter ? `<div class="ob-banner warn ob-banner-bottom">No systemd. Restart manually for root, OAuth, or URL changes.</div>` : ""}
       `;
       if ($("obRevTok")) $("obRevTok").addEventListener("click", () => {
         state.revealReviewToken = !state.revealReviewToken;
@@ -456,8 +451,8 @@
       body.innerHTML = `
         <div class="ob-applying">
           <img class="ob-mascot-avatar" src="${MASCOT_SRC}" alt="NgodingMCP Mascot" width="54" height="54">
-          <h2 class="ob-apply-title">Applying settings...</h2>
-          <p id="obApplyMsg" class="ob-apply-msg">Saving configuration atomically...</p>
+          <h2 class="ob-apply-title">Applying settings…</h2>
+          <p id="obApplyMsg" class="ob-apply-msg">Saving settings…</p>
           <div class="ob-progress"><div class="ob-progress-fill" id="obApplyBar"></div></div>
         </div>
       `;
@@ -468,13 +463,13 @@
       body.innerHTML = `
         <div class="ob-welcome">
           <img class="ob-mascot-hero" src="${MASCOT_SRC}" alt="NgodingMCP Mascot" width="168" height="168">
-          <h1>You're all set!</h1>
-          <p>Your configuration is saved and ready.</p>
-          ${state.warning ? `<div class="ob-banner warn ob-banner-left">${esc(state.warning)}</div>` : `<div class="ob-banner ok ob-banner-left">Onboarding completed cleanly.</div>`}
+          <h1>Ready.</h1>
+          <p>Configuration saved.</p>
+          ${state.warning ? `<div class="ob-banner warn ob-banner-left">${esc(state.warning)}</div>` : ""}
         </div>
       `;
       foot.innerHTML = `
-        <span class="ob-foot-note">onboarded: true</span>
+        <span class="ob-foot-note"></span>
         <button type="button" class="primary" id="obOpen">Open Web UI</button>
       `;
       $("obOpen").addEventListener("click", () => {
@@ -539,7 +534,7 @@
           window.location.href = "/";
           return;
         }
-        state.warning = "Settings saved. Service restart is taking longer than expected; check `ngodingmcp logs` or reload shortly.";
+        state.warning = "Saved. Restart is slow — run ngodingmcp logs or reload.";
         state.step = "done";
         render();
         return;
@@ -552,7 +547,7 @@
       }
       window.location.href = "/";
     } catch {
-      state.error = "Network error while saving settings. Please try again.";
+      state.error = "Network error. Try again.";
       state.step = 5;
       render();
     }
@@ -568,7 +563,7 @@
         <img class="ob-mascot-avatar" src="${MASCOT_SRC}" alt="NgodingMCP Mascot" width="54" height="54">
         <div>
           <h2>Enter Pairing PIN</h2>
-          <p>Type the 6-digit PIN printed in your terminal when you ran <code>ngodingmcp -d --lan</code>.</p>
+          <p>Enter the PIN from <code>ngodingmcp -d --lan</code>.</p>
         </div>
       </div>
       ${errHtml}
@@ -579,7 +574,7 @@
       <div class="ob-hint">Re-run <code>ngodingmcp -d --lan</code> on the server if you need a fresh PIN.</div>
     `;
     foot.innerHTML = `
-      <span class="ob-foot-note">Protected setup</span>
+      <span class="ob-foot-note"></span>
       <button type="button" class="primary" id="obPinSubmit">Unlock Setup</button>
     `;
     const input = $("obPinInput");
@@ -594,7 +589,7 @@
     const submit = async () => {
       const pin = (input ? input.value : "").trim();
       if (!/^\d{6}$/.test(pin)) {
-        renderPairing("Enter the 6-digit numeric pairing PIN.");
+        renderPairing("Enter a 6-digit PIN.");
         return;
       }
       if (btn) btn.disabled = true;
@@ -641,7 +636,7 @@
           renderPairing("");
           return;
         }
-        $("obBody").innerHTML = `<div class="ob-banner err">This onboarding page is only accessible from localhost or with a valid bootstrap token.</div>`;
+        $("obBody").innerHTML = `<div class="ob-banner err">Open from localhost or with a valid bootstrap token.</div>`;
         return;
       }
       state.generatedToken = data.generatedToken || "";
@@ -654,7 +649,7 @@
       state.hasRestarter = Boolean(data.hasRestarter);
       render();
     } catch {
-      $("obBody").innerHTML = `<div class="ob-banner err">Could not load onboarding status. Refresh the page and try again.</div>`;
+      $("obBody").innerHTML = `<div class="ob-banner err">Failed to load setup. Refresh to retry.</div>`;
     }
   }
 

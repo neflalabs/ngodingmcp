@@ -307,7 +307,7 @@ export function dropTabs(path, isDir = false) {
     if (openTabs.length > 0) {
       applyTabToEditor(openTabs[0]);
     } else {
-      resetEditorView("workspace loaded");
+      resetEditorView("ready");
     }
   }
   renderTabs();
@@ -344,7 +344,7 @@ export async function closeTab(path) {
       applyTabToEditor(openTabs[Math.min(curIdx, openTabs.length - 1)]);
       return;
     }
-    resetEditorView("workspace loaded");
+    resetEditorView("ready");
   }
   renderTabs();
 }
@@ -474,7 +474,7 @@ export function bindTabStateListeners() {
         : status === "reconnecting"
         ? "Reconnecting live sync…"
         : status === "offline"
-        ? "Offline — waiting for network…"
+        ? "Offline"
         : "Connecting live sync…";
   });
 }

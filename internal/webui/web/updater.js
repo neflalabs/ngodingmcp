@@ -100,7 +100,7 @@ function renderProgressFromStatus(st) {
   } else if (p.phase === "verifying") {
     setUpdateProgress(true, p.message || "Verifying SHA-256 & Ed25519…", "70%", 70, "verifying");
   } else if (p.phase === "installing") {
-    setUpdateProgress(true, p.message || "Replacing binary atomically…", "82%", 82, "installing");
+    setUpdateProgress(true, p.message || "Installing binary…", "82%", 82, "installing");
   } else if (p.phase === "restarting") {
     setUpdateProgress(true, p.message || "Restarting ngodingmcp.service…", "90%", 90, "restarting");
   } else if (p.phase === "done") {
@@ -240,8 +240,8 @@ function renderUpdateUI(st) {
       badge.textContent = "Latest";
       badge.className = "tier-badge update-badge-ok";
       sub.textContent = st.latestVersion
-        ? "Running the latest verified CalVer release."
-        : "No release check completed yet.";
+        ? "Up to date."
+        : "Not checked yet.";
     }
   }
 
@@ -396,8 +396,8 @@ async function applyUpdate() {
   const checkBtn = $("btnCheckUpdates");
   const ok = await uiConfirm(
     willRestart
-      ? `Download, verify, replace the binary with ${target}, and restart ngodingmcp.service? Active connections will drop briefly.`
-      : `Download, verify, and replace the binary with ${target}? You will need to restart NgodingMCP manually afterwards.`,
+      ? `Update to ${target} and restart? Connections will drop briefly.`
+      : `Replace binary with ${target}? Manual restart required.`,
     {
       title: "Update NgodingMCP",
       okLabel: willRestart ? "Update & Restart" : "Replace binary",
@@ -498,7 +498,7 @@ function renderUpdateBackups(data) {
   const backups = (data && Array.isArray(data.backups)) ? data.backups : [];
   const keepLast = (data && typeof data.keepLast === "number") ? data.keepLast : 3;
   if (hintEl) {
-    hintEl.textContent = `Auto-keeps the ${keepLast} newest .nfla.prev snapshots. Restore saves the active binary first so you can move backward or forward.`;
+    hintEl.textContent = `Keeps ${keepLast} newest. Restore backs up current first.`;
   }
   listEl.textContent = "";
   if (backups.length === 0) {
@@ -584,7 +584,7 @@ export async function refreshUpdateBackups({ reportError = false } = {}) {
 async function restoreBackup(item) {
   if (!item || !item.name || updating) return;
   const ok = await uiConfirm(
-    `Restore ${item.version || item.name}? The currently active binary will be saved as a .nfla.prev snapshot so you can roll back or forward anytime.`,
+    `Restore ${item.version || item.name}? Current binary will be backed up first.`,
     { title: "Restore backup snapshot", okLabel: "Restore" },
   );
   if (!ok) return;
@@ -615,7 +615,7 @@ async function restoreBackup(item) {
 async function deleteBackup(item) {
   if (!item || !item.name || updating) return;
   const ok = await uiConfirm(
-    `Delete snapshot ${item.name} (${formatBytes(item.sizeBytes || 0)})? This cannot be undone.`,
+    `Delete ${item.name} (${formatBytes(item.sizeBytes || 0)})?`,
     { title: "Delete backup", okLabel: "Delete", danger: true },
   );
   if (!ok) return;
@@ -632,7 +632,7 @@ async function deleteBackup(item) {
 async function pruneBackups() {
   if (updating) return;
   const ok = await uiConfirm(
-    "Remove older .nfla.prev snapshots and keep only the 3 newest?",
+    "Keep only the 3 newest snapshots?",
     { title: "Prune old backups", okLabel: "Prune", danger: true },
   );
   if (!ok) return;

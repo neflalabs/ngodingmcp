@@ -55,7 +55,7 @@ export function enhanceChecklistGroup(containerEl, options = {}) {
         ? options.formatCount(checkedCount, inputs.length)
         : checkedCount > 0
           ? `${checkedCount} selected`
-          : "None hidden";
+          : "None selected";
     }
   }
 

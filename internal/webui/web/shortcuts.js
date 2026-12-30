@@ -53,8 +53,8 @@ function syncKeymapBadge() {
     badge.textContent = pwa ? "PWA Mode" : "Browser Mode";
     badge.classList.toggle("is-pwa", pwa);
     badge.title = pwa
-      ? "Desktop / VS Code-style common shortcuts active"
-      : "Browser-safe shortcuts active (switch to PWA / Common for Ctrl+P, Ctrl+Shift+P, etc.)";
+      ? "PWA / desktop shortcuts active"
+      : "Browser-safe shortcuts active";
   }
   if (select && select.value !== getKeymapPreference()) {
     select.value = getKeymapPreference();
@@ -77,7 +77,7 @@ function getShortcutSections() {
         { keys: ["Alt+T"], desc: "Toggle theme", keywords: "dark light appearance" },
         { keys: ["Alt+U"], desc: "Upload files", keywords: "import modal" },
         { keys: ["Alt+Shift+Y"], desc: "Disable YOLO mode", keywords: "stop emergency" },
-        { keys: ["Alt+Shift+R"], desc: "Restart server (confirm)", keywords: "reboot reload service" },
+        { keys: ["Alt+Shift+R"], desc: "Restart server", keywords: "reboot reload service" },
       ],
     },
     {
@@ -142,7 +142,7 @@ function getShortcutSections() {
         { keys: ["1 – 4"], desc: "Switch Workspaces / Settings tabs", keywords: "section" },
         { keys: ["/", "r"], desc: "Filter / refresh Workspaces", keywords: "search reload" },
         { keys: ["Alt+D"], desc: "Dry Run (Search & Replace)", keywords: "simulate preview" },
-        { keys: ["Ctrl+Enter"], desc: "Execute Replace (confirm)", keywords: "apply" },
+        { keys: ["Ctrl+Enter"], desc: "Run replace", keywords: "apply" },
         { keys: ["r / c / s"], desc: "Restart / Clear / Stop (Process Logs)", keywords: "kill terminate" },
       ],
     },

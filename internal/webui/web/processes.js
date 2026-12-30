@@ -77,7 +77,7 @@ function buildProcItem(p) {
 
   const stop = document.createElement("button");
   stop.className = "proc-stop";
-  stop.textContent = "stop";
+  stop.textContent = "Stop";
   stop.addEventListener("click", async (ev) => {
     ev.stopPropagation();
     stop.disabled = true;
@@ -95,8 +95,7 @@ function buildProcItem(p) {
 
   const restart = document.createElement("button");
   restart.className = "proc-restart";
-  restart.textContent = "restart";
-  restart.title = "Restart " + p.name;
+  restart.textContent = "Restart";
   restart.addEventListener("click", (ev) => {
     ev.stopPropagation();
     restartProcess(p.name, restart);
@@ -104,8 +103,7 @@ function buildProcItem(p) {
 
   const remove = document.createElement("button");
   remove.className = "proc-remove";
-  remove.textContent = "remove";
-  remove.title = "Remove exited " + p.name;
+  remove.textContent = "Remove";
   remove.addEventListener("click", async (ev) => {
     ev.stopPropagation();
     remove.disabled = true;
@@ -127,7 +125,7 @@ function buildProcItem(p) {
 function updateProcItem(li, p) {
   const status = procStatus(p);
   li.classList.toggle("active", procLogs.name === p.name);
-  li.title = (p.argv || []).join(" ") + (p.dir ? "\ncwd: " + p.dir : "") + "\nclick to view logs";
+  li.title = (p.argv || []).join(" ") + (p.dir ? "\ncwd: " + p.dir : "");
   const dot = li.querySelector(".proc-dot");
   if (dot) dot.className = "proc-dot " + status;
   const sub = li.querySelector(".proc-sub");
@@ -159,7 +157,7 @@ export async function loadProcesses() {
       list.innerHTML = "";
       const li = document.createElement("li");
       li.className = "proc-empty";
-      li.textContent = "no background processes";
+      li.textContent = "No processes.";
       list.appendChild(li);
       scheduleProcessPoll();
       return procs;
@@ -332,7 +330,7 @@ export async function stopProcLogsProcess() {
 }
 
 export async function stopAllProcesses() {
-  if (!(await uiConfirm("Stop every background process?", { danger: true, okLabel: "Stop all" }))) return;
+  if (!(await uiConfirm("Stop all processes?", { danger: true, okLabel: "Stop all" }))) return;
   try {
     await api("/processes/stop-all", {
       method: "POST",

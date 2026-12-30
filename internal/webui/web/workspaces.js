@@ -361,7 +361,7 @@ function renderRootsList() {
   if (wsState.rootsDraft.length === 0) {
     const empty = document.createElement("li");
     empty.className = "ws-root-empty";
-    empty.textContent = "No discovery roots selected yet — pick a folder below.";
+    empty.textContent = "No discovery roots.";
     list.appendChild(empty);
     return;
   }
@@ -432,10 +432,10 @@ function updateRootsFormState() {
       : 0;
     if (isDirty) {
       summaryEl.textContent = currentLines.length
-        ? currentLines.length + (currentLines.length === 1 ? " root path" : " root paths") + " — unsaved changes"
+        ? currentLines.length + (currentLines.length === 1 ? " root" : " roots") + " (unsaved)"
         : "All discovery roots will be cleared on save";
     } else if (savedRoots.length === 0) {
-      summaryEl.textContent = "No discovery roots configured yet.";
+      summaryEl.textContent = "No discovery roots.";
     } else {
       summaryEl.textContent = savedRoots.length + (savedRoots.length === 1 ? " root active · " : " roots active · ") +
         discCount + (discCount === 1 ? " workspace auto-discovered" : " workspaces auto-discovered");
@@ -485,7 +485,7 @@ export async function loadWorkspaces() {
       const missing = getActiveWorkspace();
       setActiveWorkspace("");
       wsState.data = await api("/workspaces");
-      setStatus(`workspace "${missing}" no longer exists — switched to default`);
+      setStatus(`"${missing}" missing — switched to default`);
     } else {
       throw err;
     }
@@ -684,7 +684,7 @@ function buildWorkspaceItem(w) {
     const saveDisc = document.createElement("button");
     saveDisc.className = "ghost";
     saveDisc.textContent = "Save";
-    saveDisc.title = "Save this discovered folder to customize its settings";
+    saveDisc.title = "Save workspace";
     saveDisc.addEventListener("click", () => saveDiscoveredWorkspace(w));
     actions.append(saveDisc);
   } else {
@@ -695,7 +695,7 @@ function buildWorkspaceItem(w) {
     const del = document.createElement("button");
     del.className = "ghost danger ws-btn-del";
     del.appendChild(iconEl("x"));
-    del.title = "Remove from the list (the folder is not touched)";
+    del.title = "Remove workspace (keeps folder)";
     del.addEventListener("click", () => deleteWorkspace(w.name));
     actions.append(edit, del);
   }
@@ -727,7 +727,7 @@ export function renderWorkspaces() {
   statsChip.type = "button";
   statsChip.className = "ws-stats-chip";
   statsChip.textContent = "Stats →";
-  statsChip.title = "View statistics for active workspace";
+  statsChip.title = "Workspace stats";
   statsChip.addEventListener("click", () => switchWsTab("stats"));
   active.append(activeLabel, code, eff, statsChip);
 
@@ -737,10 +737,10 @@ export function renderWorkspaces() {
     rootsInfo.classList.remove("hidden");
     if (roots.length > 0) {
       rootsInfo.textContent = "Discovery roots (" + roots.length + "): " + roots.join(", ");
-      rootsInfo.title = roots.join("\n") + "\nClick to edit discovery roots";
+      rootsInfo.title = roots.join("\n");
     } else {
-      rootsInfo.textContent = "No discovery roots configured — click to add in Roots";
-      rootsInfo.title = "Open Roots tab to configure workspaceRoots";
+      rootsInfo.textContent = "No discovery roots";
+      rootsInfo.title = "Configure discovery roots";
     }
   }
 
@@ -803,8 +803,7 @@ export function renderWorkspaces() {
 
   const warn = $("wsProcWarn");
   if (d.runningProcesses && d.runningProcesses.length) {
-    warn.textContent = "Running background processes (" + d.runningProcesses.join(", ") +
-      ") belong to the current workspace and keep running in the background.";
+    warn.textContent = "Running in current workspace: " + d.runningProcesses.join(", ") + " (keeps running).";
     warn.classList.remove("hidden");
   } else {
     warn.classList.add("hidden");
@@ -813,7 +812,7 @@ export function renderWorkspaces() {
   renderActiveSessions(d);
 
   $("wsDefaults").textContent = "Defaults: " + wsSensitiveLabel(d.defaults.allowSensitive) +
-    ", max " + formatBytes(d.defaults.maxFileBytes) + " per file. Empty settings inherit global defaults.";
+    ", max " + formatBytes(d.defaults.maxFileBytes) + "/file. Blank inherits.";
 }
 
 export function resetWorkspaceForm() {
@@ -887,7 +886,7 @@ async function createWorkspaceFolder() {
   try {
     const data = await api("/workspaces/mkdir", { method: "POST", body: { path: target } });
     input.value = data.path || target;
-    setStatus("folder ready: " + input.value);
+    setStatus("Folder created: " + input.value);
   } catch (err) {
     setStatus(err.message, true);
     await uiAlert(err.message, { title: "Create folder" });
@@ -911,7 +910,7 @@ export async function saveWorkspace(ev) {
     customAllow,
     customDeny,
   };
-  if (body.allowSensitive === true && !(await uiConfirm("Allow .env files and private keys in this workspace? The AI will be able to read them.", {
+  if (body.allowSensitive === true && !(await uiConfirm("Allow access to .env files and private keys?", {
     danger: true,
     okLabel: "Allow",
   }))) {
@@ -932,7 +931,7 @@ export async function saveWorkspace(ev) {
 }
 
 async function deleteWorkspace(name) {
-  if (!(await uiConfirm("Remove “" + name + "” from the list? The folder itself is not deleted.", {
+  if (!(await uiConfirm("Remove “" + name + "”? Folder stays on disk.", {
     danger: true,
     okLabel: "Remove",
   }))) return;
@@ -941,7 +940,7 @@ async function deleteWorkspace(name) {
     renderWorkspaceButton();
     renderWorkspaces();
     if ($("wsOriginal").value === name) resetWorkspaceForm();
-    setStatus("workspace removed from the list");
+    setStatus("workspace removed");
   } catch (err) {
     setStatus(err.message, true);
   }
@@ -953,8 +952,8 @@ async function switchWorkspace(name) {
   if (state.dirty || dirtyTabs.length > 0) {
     const names = dirtyTabs.map((t) => t.path).filter(Boolean);
     const message = names.length
-      ? "You have unsaved changes in " + names.join(", ") + ". Discard them and switch?"
-      : "You have unsaved changes in " + state.currentPath + ". Discard them and switch?";
+      ? "Discard unsaved changes in " + names.join(", ") + "?"
+      : "Discard unsaved changes in " + state.currentPath + "?";
     if (!(await uiConfirm(message, {
       danger: true,
       okLabel: "Discard",

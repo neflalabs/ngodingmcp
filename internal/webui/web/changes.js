@@ -151,7 +151,7 @@ function updateHeaderContext() {
         bSync.textContent = "";
         const badges = [];
         if (gitState.detached) {
-          badges.push({ text: "detached", cls: "is-detached", title: "HEAD is detached (not on a branch)" });
+          badges.push({ text: "detached", cls: "is-detached", title: "Detached HEAD" });
         } else if (gitState.upstreamGone) {
           badges.push({ text: "gone", cls: "is-gone", title: `Upstream ${gitState.upstream || "branch"} no longer exists on remote` });
           tipParts.push("upstream gone");
@@ -221,27 +221,27 @@ function getOpActionLabel(file) {
 }
 
 function getOpTitle(file) {
-  if (file.binary) return "Binary File Updated";
+  if (file.binary) return "Binary file";
   switch (file.op) {
-    case "rename": return "Item Renamed";
-    case "move": return "Item Moved";
-    case "copy": return "Item Copied";
-    case "mkdir": return "Directory Created";
-    case "create": return "File Created";
-    case "delete": return "Item Deleted";
-    default: return "File Updated";
+    case "rename": return "Renamed";
+    case "move": return "Moved";
+    case "copy": return "Copied";
+    case "mkdir": return "Folder created";
+    case "create": return "File created";
+    case "delete": return "Deleted";
+    default: return "Updated";
   }
 }
 
 function getOpNote(file) {
-  if (file.binary) return "Binary file — text diff is not available.";
+  if (file.binary) return "Binary file; no text diff.";
   switch (file.op) {
-    case "rename": return "Renamed in place without changing its parent directory. No text diff is recorded for rename operations.";
-    case "move": return "Moved to a different directory. No text diff is recorded for move operations.";
-    case "copy": return "Copied from the source path. The original item remains untouched.";
-    case "mkdir": return "Created a new directory (including any missing parent directories).";
-    case "delete": return "Removed from the workspace. No text diff snapshot is available for this deletion.";
-    default: return "No text diff available for this change.";
+    case "rename": return "Renamed in place; no diff.";
+    case "move": return "Moved; no diff.";
+    case "copy": return "Copied from source.";
+    case "mkdir": return "Folder created.";
+    case "delete": return "Deleted; no diff.";
+    default: return "No diff.";
   }
 }
 
@@ -268,7 +268,7 @@ function renderMetaSummaryCard(file) {
   title.textContent = getOpTitle(file);
   const sub = document.createElement("div");
   sub.className = "changes-meta-sub";
-  sub.textContent = file.binary ? "Binary asset · No text diff" : "Metadata operation · No text diff";
+  sub.textContent = file.binary ? "Binary" : "No text diff";
   titleWrap.append(title, sub);
   headLeft.append(flag, titleWrap);
   head.appendChild(headLeft);
@@ -276,7 +276,7 @@ function renderMetaSummaryCard(file) {
   if (file.src) {
     const tag = document.createElement("span");
     tag.className = `changes-src-tag src-${file.src}`;
-    tag.textContent = file.src.toUpperCase();
+    tag.textContent = file.src === "webui" ? "UI" : file.src === "mcp" ? "MCP" : "Git";
     head.appendChild(tag);
   }
 
@@ -306,7 +306,7 @@ function renderMetaSummaryCard(file) {
 
   const infoGrid = document.createElement("div");
   infoGrid.className = "changes-meta-info-grid";
-  const addInfo = (k, v) => {
+  const addInfo = (k, v, title) => {
     const cell = document.createElement("div");
     const ke = document.createElement("div");
     ke.className = "changes-meta-k";
@@ -314,11 +314,12 @@ function renderMetaSummaryCard(file) {
     const ve = document.createElement("div");
     ve.className = "changes-meta-v";
     ve.textContent = v;
+    if (title) ve.title = title;
     cell.append(ke, ve);
     infoGrid.appendChild(cell);
   };
-  addInfo("Origin", file.src === "webui" ? "Web UI" : file.src === "mcp" ? "MCP Tool" : "Git");
-  addInfo("Recorded", file.rawTime ? `${file.rawTime}${file.time ? ` (${file.time})` : ""}` : (file.time || "—"));
+  addInfo("Origin", file.src === "webui" ? "UI" : file.src === "mcp" ? "MCP" : "Git");
+  addInfo("Recorded", file.time || "—", file.rawTime || "");
   body.appendChild(infoGrid);
 
   const note = document.createElement("div");
@@ -436,8 +437,8 @@ function renderRail() {
     const banner = document.createElement("div");
     banner.className = "rail-non-git";
     banner.textContent = gitState.reason === "no_git"
-      ? "Git is not installed on this server. Use the Changes or System Logs tabs."
-      : "This workspace is not a Git repository. Use the Changes or System Logs tabs.";
+      ? "Git unavailable."
+      : "Not a Git repository.";
     container.appendChild(banner);
     return;
   }
@@ -450,7 +451,7 @@ function renderRail() {
   if (!commits.length) {
     const empty = document.createElement("div");
     empty.className = "rail-non-git";
-    empty.textContent = gitState.commits.length ? "No commits match your search." : "No commits yet.";
+    empty.textContent = gitState.commits.length ? "No matching commits." : "No commits yet.";
     container.appendChild(empty);
     return;
   }
@@ -535,7 +536,7 @@ function renderDiffContent(file, rawDiff, emptyMsg) {
   if (pathEl) {
     pathEl.textContent = "";
     if (!file) {
-      pathEl.textContent = "Select a file to inspect diff";
+      pathEl.textContent = "Select a file";
     } else if (file.oldPath) {
       const oldSpan = document.createElement("span");
       oldSpan.className = "changes-file-old";
@@ -576,7 +577,7 @@ function renderDiffContent(file, rawDiff, emptyMsg) {
     }
     const empty = document.createElement("div");
     empty.className = "logs-empty";
-    empty.textContent = emptyMsg || "No text diff available.";
+    empty.textContent = emptyMsg || "No diff.";
     diffEl.appendChild(empty);
     return;
   }
@@ -585,7 +586,7 @@ function renderDiffContent(file, rawDiff, emptyMsg) {
   if (!parsed.length) {
     const empty = document.createElement("div");
     empty.className = "logs-empty";
-    empty.textContent = emptyMsg || "No text diff lines.";
+    empty.textContent = emptyMsg || "Empty diff.";
     diffEl.appendChild(empty);
     return;
   }
@@ -705,29 +706,21 @@ function renderInspectorHeader(group) {
     return;
   }
   if (group.kind === "working") {
-    eyebrow.textContent = "UNSTAGED · WORKING TREE";
-    title.textContent = "Working Changes";
+    eyebrow.textContent = "Unstaged";
+    title.textContent = "Working changes";
     meta.textContent = `${gitState.working.length} files changed`;
-    const badge = document.createElement("span");
-    badge.className = "rail-badge";
-    badge.textContent = "Read-only";
-    actions.appendChild(badge);
   } else if (group.kind === "staged") {
-    eyebrow.textContent = "STAGED · INDEX";
-    title.textContent = "Staged Changes";
+    eyebrow.textContent = "Staged";
+    title.textContent = "Staged changes";
     meta.textContent = `${gitState.staged.length} files staged`;
-    const badge = document.createElement("span");
-    badge.className = "rail-badge";
-    badge.textContent = "Read-only";
-    actions.appendChild(badge);
   } else if (group.kind === "mcp") {
-    eyebrow.textContent = "LIVE RING BUFFER · JSONL";
-    title.textContent = "MCP Session Log";
+    eyebrow.textContent = "Session log";
+    title.textContent = "MCP session log";
     meta.textContent = `${mcpChanges.length} recorded changes`;
     const clearBtn = document.createElement("button");
     clearBtn.type = "button";
     clearBtn.className = "ghost danger";
-    clearBtn.textContent = "Clear log";
+    clearBtn.textContent = "Clear";
     clearBtn.addEventListener("click", clearMcpHistory);
     actions.appendChild(clearBtn);
   } else if (group.kind === "commit" && group.commit) {
@@ -742,9 +735,9 @@ function renderInspectorHeader(group) {
     copyBtn.addEventListener("click", async () => {
       try {
         await copyToClipboard(c.hash);
-        setStatus("commit hash copied");
+        setStatus("Hash copied");
       } catch (_) {
-        setStatus("failed to copy hash", true);
+        setStatus("Copy failed", true);
       }
     });
     actions.appendChild(copyBtn);
@@ -786,8 +779,8 @@ function renderFilesAndLoadDiff(group) {
     if (group && group.kind === "commit") {
       const cached = group.commit ? commitFilesCache.get(group.commit.hash) : null;
       if (cached && cached.error) {
-        filesMsg = "Failed to load commit files: " + cached.error;
-        diffMsg = "Commit files could not be loaded.";
+        filesMsg = "Failed to load files: " + cached.error;
+        diffMsg = "Failed to load files.";
       } else if (cached) {
         filesMsg = "No files in commit.";
         diffMsg = "No files in commit.";
@@ -875,7 +868,7 @@ function renderFilesAndLoadDiff(group) {
     } else if (group && group.kind === "mcp" && f.src) {
       const mini = document.createElement("span");
       mini.className = `changes-file-src-mini src-${f.src}`;
-      mini.textContent = f.src === "webui" ? "UI" : "AI";
+      mini.textContent = f.src === "webui" ? "UI" : "MCP";
       btn.appendChild(mini);
     }
 
@@ -909,7 +902,7 @@ async function loadSelectedFileDiff(group, file) {
       const staged = group.kind === "staged" ? "true" : "false";
       const res = await api(`/git/diff?staged=${staged}&path=${encodeURIComponent(file.path)}`);
       if (seq !== diffLoadSeq) return;
-      renderDiffContent(file, res.diff || "", res.diff ? "" : "Untracked or empty diff.");
+      renderDiffContent(file, res.diff || "", res.diff ? "" : "Empty diff.");
     } else if (group.kind === "commit" && group.commit) {
       const res = await api(`/git/show/${encodeURIComponent(group.commit.hash)}?path=${encodeURIComponent(file.path)}`);
       if (seq !== diffLoadSeq) return;
@@ -1006,7 +999,7 @@ function renderAllChanges() {
 }
 
 async function clearMcpHistory() {
-  const ok = await uiConfirm("Clear all recorded code change history?", { title: "Clear Changes", okLabel: "Clear", danger: true });
+  const ok = await uiConfirm("Clear change history?", { title: "Clear changes", okLabel: "Clear", danger: true });
   if (!ok) return;
   try {
     await api("/changes", { method: "DELETE" });
@@ -1015,7 +1008,7 @@ async function clearMcpHistory() {
     recentFileBadges.clear();
     setUnreadCount(0);
     renderAllChanges();
-    setStatus("change history cleared");
+    setStatus("Changes cleared");
   } catch (err) {
     setStatus("changes: " + err.message, true);
   }
@@ -1260,9 +1253,9 @@ export function bindChanges() {
       if (!currentDiffText) return;
       try {
         await copyToClipboard(currentDiffText);
-        setStatus("diff copied to clipboard");
+        setStatus("Diff copied");
       } catch (_) {
-        setStatus("failed to copy diff", true);
+        setStatus("Copy failed", true);
       }
     });
   }
