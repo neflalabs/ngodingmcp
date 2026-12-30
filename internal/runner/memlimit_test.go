@@ -122,6 +122,12 @@ func TestProveMemoryLimitIsolatesRunawayChild(t *testing.T) {
 }
 
 func TestRunnerPassesGoMemLimit(t *testing.T) {
+	if prev, ok := os.LookupEnv("GOMEMLIMIT"); ok {
+		if err := os.Unsetenv("GOMEMLIMIT"); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Setenv("GOMEMLIMIT", prev) })
+	}
 	t.Setenv(ChildMemoryMaxEnv, "512M")
 	r, err := New(Options{
 		Root:      t.TempDir(),
