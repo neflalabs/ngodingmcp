@@ -34,8 +34,9 @@ type Authenticator struct {
 	authMode       string // "mixed" (default), "token", "apikey", "oauth"
 	trustedProxies []*net.IPNet
 
-	failMu   sync.Mutex
-	failures map[string]*authAttempts
+	failMu    sync.Mutex
+	failures  map[string]*authAttempts
+	lastPrune time.Time
 }
 
 type authAttempts struct {
@@ -483,6 +484,11 @@ func (a *Authenticator) clearHeaderFailures(key string) {
 }
 
 func (a *Authenticator) pruneFailuresLocked(now time.Time) {
+	const pruneInterval = 10 * time.Second
+	if len(a.failures) < 4096 && !a.lastPrune.IsZero() && now.Sub(a.lastPrune) < pruneInterval {
+		return
+	}
+	a.lastPrune = now
 	for k, v := range a.failures {
 		if now.After(v.window) {
 			delete(a.failures, k)

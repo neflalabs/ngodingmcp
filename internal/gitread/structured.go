@@ -58,7 +58,7 @@ type CommitShow struct {
 	Truncated bool         `json:"truncated,omitempty"`
 }
 
-const structuredLogFormat = "%H%x1f%h%x1f%ad%x1f%aI%x1f%an%x1f%s%x1f%b%x00"
+const structuredLogFormat = "%H%x00%h%x00%ad%x00%aI%x00%an%x00%s%x00%b%x00"
 
 // StatusSummary returns branch state and working/staged file entries while
 // keeping sensitive-file exclusions and all gitread runner guards active.
@@ -263,27 +263,23 @@ func (g *Git) LogEntries(ctx context.Context, o LogOptions) ([]CommitEntry, bool
 }
 
 func parseCommitEntries(raw string, includeBody bool) []CommitEntry {
-	records := strings.Split(raw, "\x00")
-	entries := make([]CommitEntry, 0, len(records))
-	for _, rec := range records {
-		rec = strings.TrimLeft(rec, "\r\n")
-		if rec == "" {
-			continue
-		}
-		parts := strings.Split(rec, "\x1f")
-		if len(parts) < 6 {
+	tokens := strings.Split(raw, "\x00")
+	entries := make([]CommitEntry, 0, len(tokens)/7)
+	for i := 0; i+6 < len(tokens); i += 7 {
+		hash := strings.TrimSpace(strings.TrimLeft(tokens[i], "\r\n"))
+		if hash == "" {
 			continue
 		}
 		e := CommitEntry{
-			Hash:      strings.TrimSpace(parts[0]),
-			ShortHash: strings.TrimSpace(parts[1]),
-			Date:      strings.TrimSpace(parts[2]),
-			ISO:       strings.TrimSpace(parts[3]),
-			Author:    parts[4],
-			Subject:   parts[5],
+			Hash:      hash,
+			ShortHash: strings.TrimSpace(tokens[i+1]),
+			Date:      strings.TrimSpace(tokens[i+2]),
+			ISO:       strings.TrimSpace(tokens[i+3]),
+			Author:    tokens[i+4],
+			Subject:   tokens[i+5],
 		}
-		if includeBody && len(parts) >= 7 {
-			e.Body = strings.TrimSpace(parts[6])
+		if includeBody {
+			e.Body = strings.TrimSpace(tokens[i+6])
 		}
 		entries = append(entries, e)
 	}

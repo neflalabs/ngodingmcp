@@ -313,6 +313,30 @@ func ExtractSkillsFromZip(root string, archive []byte, repoName, subpath, nameOv
 
 	// Check for duplicate skill names before extracting anything, and stage
 	// directly to disk under root so large archives don't double-buffer in RAM.
+	// Index files by every ancestor directory once so matching selected skills
+	// is O(files * depth) instead of O(selected * files).
+	byDir := make(map[string][]zipSkillFile)
+	for rel, zf := range files {
+		if !hasHiddenSegment(rel) {
+			byDir[""] = append(byDir[""], zipSkillFile{relPath: rel, file: zf})
+		}
+		dir := path.Dir(rel)
+		for dir != "." && dir != "" {
+			prefix := dir + "/"
+			if strings.HasPrefix(rel, prefix) {
+				inner := strings.TrimPrefix(rel, prefix)
+				if inner != "" && isSafeRelPath(inner) {
+					byDir[dir] = append(byDir[dir], zipSkillFile{relPath: inner, file: zf})
+				}
+			}
+			next := path.Dir(dir)
+			if next == dir {
+				break
+			}
+			dir = next
+		}
+	}
+
 	type plannedSkill struct {
 		name  string
 		group []zipSkillFile
@@ -336,25 +360,7 @@ func ExtractSkillsFromZip(root string, archive []byte, repoName, subpath, nameOv
 		}
 		seenNames[skillName] = dir
 
-		prefix := ""
-		if dir != "" {
-			prefix = dir + "/"
-		}
-		var group []zipSkillFile
-		for rel, zf := range files {
-			if prefix == "" {
-				if hasHiddenSegment(rel) {
-					continue
-				}
-				group = append(group, zipSkillFile{relPath: rel, file: zf})
-			} else if strings.HasPrefix(rel, prefix) {
-				inner := strings.TrimPrefix(rel, prefix)
-				if inner == "" || !isSafeRelPath(inner) {
-					continue
-				}
-				group = append(group, zipSkillFile{relPath: inner, file: zf})
-			}
-		}
+		group := byDir[dir]
 		sort.Slice(group, func(i, j int) bool {
 			return group[i].relPath < group[j].relPath
 		})
