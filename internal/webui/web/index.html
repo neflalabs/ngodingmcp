@@ -21,11 +21,6 @@
 <header class="topbar">
   <button id="btnSidebar" class="ghost sidebar-toggle" type="button" title="Collapse sidebar (Ctrl+B)" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="true"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
   <div class="brand" title="NgodingMCP" aria-label="NgodingMCP"><img class="brand-logo" src="/static/favicon.svg" alt="" width="24" height="24"></div>
-  <button id="btnWorkspaces" class="ghost ws-switch hidden" type="button" title="Switch workspace (Alt+W / g w)" aria-keyshortcuts="Alt+W">
-    <svg class="icon ws-icon" aria-hidden="true"><use href="#i-folder"/></svg>
-    <span id="wsName" class="ws-name">…</span>
-    <svg class="icon ws-caret" aria-hidden="true"><use href="#i-chevron"/></svg>
-  </button>
   <div class="root" id="rootPath" title="workspace root">…</div>
   <div class="top-actions">
     <div id="yoloBadge" class="yolo-badge hidden" role="status" aria-live="polite">
@@ -46,6 +41,30 @@
 <main class="layout" id="layout">
   <div id="sidebarBackdrop" class="sidebar-backdrop" aria-hidden="true"></div>
   <aside class="sidebar" id="sidebar">
+    <div class="sb-ws-wrap" id="sbWsWrap">
+      <button id="btnWorkspaces" class="sb-ws-btn" type="button" title="Switch workspace (Alt+W / g w)" aria-keyshortcuts="Alt+W" aria-expanded="false" aria-haspopup="listbox" data-single="true">
+        <span id="sbWsAvatar" class="sb-ws-avatar" aria-hidden="true">WS</span>
+        <span class="sb-ws-meta">
+          <span id="wsName" class="sb-ws-name">…</span>
+          <span class="sb-ws-sub"><span id="sbWsSubText">workspace</span><span id="sbWsLiveDot" class="sb-ws-live-dot hidden" aria-hidden="true"></span></span>
+        </span>
+        <svg class="icon sb-ws-caret" aria-hidden="true"><use href="#i-chevron"/></svg>
+      </button>
+      <div id="wsDropdown" class="sb-dropdown hidden" role="dialog" aria-label="Switch workspace">
+        <div class="sb-dd-search-wrap">
+          <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+          <input id="wsDropSearch" class="sb-dd-search" type="search" placeholder="Switch workspace…" autocomplete="off" spellcheck="false" aria-label="Filter workspaces">
+          <span class="sb-dd-kbd" aria-hidden="true">Esc</span>
+        </div>
+        <div id="wsDropList" class="sb-dd-list" role="listbox" aria-label="Workspaces"></div>
+        <div class="sb-dd-footer">
+          <button type="button" id="btnWsDropSettings" class="sb-dd-item sb-dd-footer-btn">
+            <svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg>
+            <span>Manage policy &amp; Discovery Roots…</span>
+          </button>
+        </div>
+      </div>
+    </div>
     <div class="toolbar">
       <button id="btnNewFile" title="New file"><svg class="icon" aria-hidden="true"><use href="#i-filePlus"/></svg><span class="btn-label">File</span></button>
       <button id="btnNewFolder" title="New folder"><svg class="icon" aria-hidden="true"><use href="#i-folderPlus"/></svg><span class="btn-label">Dir</span></button>
@@ -385,6 +404,7 @@
       <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="tools">Tools &amp; Security</button>
       <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="network">Network &amp; OAuth</button>
       <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="updates">Updates <span id="settingsUpdateDot" class="update-tab-dot hidden" aria-hidden="true"></span></button>
+      <button type="button" class="settings-tab hidden" role="tab" aria-selected="false" data-settings-tab="workspaces" id="settingsTabWorkspaces">Workspaces <span id="wsCount" class="ws-count"></span></button>
     </div>
     <div class="modal-body settings-modal-body">
       <!-- Tab 1: General & Auth -->
@@ -659,6 +679,143 @@
           <div class="upload-hint">Never downloads, replaces, or restarts without your confirmation.</div>
         </div>
       </section>
+
+      <!-- Tab 6: Workspaces (self-contained panel; saves immediately via /workspaces* APIs) -->
+      <section class="settings-panel ws-settings-panel" role="tabpanel" data-settings-panel="workspaces" id="settingsWorkspacesPanel" hidden>
+        <div class="ws-subtabs-row">
+          <div class="ws-tabs" role="tablist" aria-label="Workspace views">
+            <button type="button" id="wsTabList" class="ws-tab active" role="tab" aria-selected="true">List</button>
+            <button type="button" id="wsTabForm" class="ws-tab" role="tab" aria-selected="false">Add / Edit</button>
+            <button type="button" id="wsTabRoots" class="ws-tab" role="tab" aria-selected="false">Roots</button>
+            <button type="button" id="wsTabStats" class="ws-tab" role="tab" aria-selected="false">Stats</button>
+          </div>
+          <span class="upload-hint ws-instant-note">Saves immediately · no restart</span>
+        </div>
+
+        <div id="wsPaneList" class="ws-pane">
+          <div class="ws-active" id="wsActive"></div>
+          <div class="ws-toolbar" id="wsToolbar">
+            <div id="wsRootsInfo" class="ws-roots hidden"></div>
+            <div class="ws-toolbar-right">
+              <div class="ws-search-wrap" id="wsSearchWrap">
+                <button type="button" id="btnWsSearchToggle" class="ghost ws-search-toggle" title="Search workspaces" aria-label="Search workspaces" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg></button>
+                <input id="wsFilter" class="ws-filter" type="search" placeholder="Filter workspaces…" autocomplete="off" spellcheck="false" aria-label="Filter workspaces">
+              </div>
+              <button type="button" id="btnWsAddNew" class="primary">+ Add</button>
+            </div>
+          </div>
+          <ul id="wsList" class="ws-list"></ul>
+          <div id="wsEmptyFilter" class="ws-empty-filter hidden">
+            <span>No workspaces match your filter.</span>
+            <button type="button" id="btnWsClearFilter" class="ghost">Clear filter</button>
+          </div>
+          <div id="wsProcWarn" class="ws-warn hidden"></div>
+          <div id="wsSessionsWrap" class="ws-sessions hidden">
+            <div class="ws-sessions-head">
+              <h4>Active Sessions</h4>
+              <span id="wsSessionsCount" class="ws-sessions-count"></span>
+            </div>
+            <ul id="wsSessionsList" class="ws-sessions-list"></ul>
+          </div>
+        </div>
+
+        <div id="wsPaneForm" class="ws-pane hidden">
+          <form id="wsForm" class="ws-form" autocomplete="off">
+            <h4 id="wsFormTitle">Add workspace</h4>
+            <input type="hidden" id="wsOriginal">
+            <div class="form-group">
+              <label for="wsFormName">Name</label>
+              <input id="wsFormName" placeholder="e.g. website-sekolah" maxlength="48" required>
+            </div>
+            <div class="form-group">
+              <label for="wsFormPath">Folder (absolute path)</label>
+              <div class="ws-path-row">
+                <input id="wsFormPath" placeholder="/home/you/projects/app or ~/projects/app" required>
+                <button type="button" id="btnWsCreateFolder" class="ghost" title="Create this folder if it does not exist">Create folder</button>
+              </div>
+            </div>
+            <div class="ws-form-row">
+              <div class="form-group">
+                <label for="wsFormSensitive">Sensitive files</label>
+                <select id="wsFormSensitive">
+                  <option value="">inherit default</option>
+                  <option value="block">block</option>
+                  <option value="allow">allow</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="wsFormMaxMB">Max size (MB)</label>
+                <input id="wsFormMaxMB" type="number" min="0" step="0.5" placeholder="inherit default">
+              </div>
+              <div class="form-group">
+                <label for="wsFormRunTier">Command tier</label>
+                <select id="wsFormRunTier">
+                  <option value="">inherit default</option>
+                  <option value="read">read</option>
+                  <option value="build">build</option>
+                  <option value="ops">ops</option>
+                </select>
+              </div>
+            </div>
+            <div class="ws-form-row">
+              <div class="form-group">
+                <label for="wsFormCustomAllow">Always allow (comma or newline)</label>
+                <textarea id="wsFormCustomAllow" rows="2" placeholder="e.g. go test, make build" spellcheck="false"></textarea>
+              </div>
+              <div class="form-group">
+                <label for="wsFormCustomDeny">Always block (comma or newline)</label>
+                <textarea id="wsFormCustomDeny" rows="2" placeholder="e.g. docker push, rm -rf" spellcheck="false"></textarea>
+              </div>
+            </div>
+            <div class="upload-hint" id="wsDefaults"></div>
+            <div class="modal-actions">
+              <button type="button" id="btnWsUseCurrent" class="ghost">Use current folder</button>
+              <button type="button" id="btnWsCancelEdit" class="ghost">Cancel</button>
+              <button type="submit" id="btnWsSave" class="primary">Save</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="wsPaneRoots" class="ws-pane hidden">
+          <form id="wsRootsForm" class="ws-form" autocomplete="off">
+            <div class="ws-roots-header">
+              <h4>Discovery roots</h4>
+            </div>
+            <p class="upload-hint">Select parent folders whose direct subfolders should be auto-discovered as workspaces.</p>
+            <ul id="wsRootsList" class="ws-roots-list"></ul>
+            <div class="ws-picker" aria-label="Folder selector">
+              <div class="ws-picker-bar">
+                <button type="button" id="btnWsPickerUp" class="ghost ws-picker-icon-btn" title="Parent folder" aria-label="Parent folder">↑</button>
+                <button type="button" id="btnWsPickerHome" class="ghost ws-picker-icon-btn" title="Home folder" aria-label="Home folder">~</button>
+                <code id="wsPickerPath" class="ws-picker-path" title="">~</code>
+                <button type="button" id="btnWsPickerAddCurrent" class="primary ws-picker-add-cur">+ Add this</button>
+              </div>
+              <ul id="wsPickerList" class="ws-picker-list"></ul>
+            </div>
+            <div class="ws-roots-add">
+              <input id="wsRootsAddInput" type="text" placeholder="Or type path: ~/projects" autocomplete="off" spellcheck="false" aria-label="Add root directory path">
+              <button type="button" id="btnWsRootsAdd" class="ghost">Add</button>
+            </div>
+            <div id="wsRootsSummary" class="ws-roots-summary"></div>
+            <div class="modal-actions">
+              <button type="button" id="btnWsRootsClear" class="ghost">Clear</button>
+              <button type="submit" id="btnWsRootsSave" class="primary">Save roots</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="wsPaneStats" class="ws-pane hidden">
+          <div class="stats-ctx-bar">
+            <div class="stats-ctx-left">
+              <span class="stats-ctx-label">Active workspace</span>
+              <span id="statsWsName" class="ws-active-label"></span>
+              <code id="statsWsPath"></code>
+            </div>
+            <button type="button" id="btnStatsRefresh" class="ghost" title="Refresh workspace statistics"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Refresh</button>
+          </div>
+          <div id="statsBody">Loading stats…</div>
+        </div>
+      </section>
     </div>
     <div class="settings-footer">
       <div class="settings-footer-note">
@@ -669,147 +826,6 @@
         <button type="button" class="ghost" id="btnRestartServer">Restart server</button>
         <button type="button" class="ghost" id="btnCancelSettings">Cancel</button>
         <button type="button" id="btnSaveSettings" class="primary">Save</button>
-      </div>
-    </div>
-  </div>
-</dialog>
-
-<!-- Workspaces Modal -->
-<dialog id="workspacesModal" class="modal ws-modal" aria-labelledby="workspacesModalTitle">
-  <div class="modal-content">
-    <div class="modal-header ws-modal-header">
-      <div class="ws-header-title">
-        <h3 id="workspacesModalTitle">Workspaces</h3>
-        <span id="wsCount" class="ws-count"></span>
-      </div>
-      <div class="ws-tabs" role="tablist" aria-label="Workspace modal views">
-        <button type="button" id="wsTabList" class="ws-tab active" role="tab" aria-selected="true">List</button>
-        <button type="button" id="wsTabForm" class="ws-tab" role="tab" aria-selected="false">Edit</button>
-        <button type="button" id="wsTabRoots" class="ws-tab" role="tab" aria-selected="false">Roots</button>
-        <button type="button" id="wsTabStats" class="ws-tab" role="tab" aria-selected="false">Stats</button>
-      </div>
-      <button class="ghost close-modal" id="btnCloseWorkspaces" type="button" aria-label="Close workspaces"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
-    </div>
-    <div class="modal-body">
-      <div id="wsPaneList" class="ws-pane">
-        <div class="ws-active" id="wsActive"></div>
-        <div class="ws-toolbar" id="wsToolbar">
-          <div id="wsRootsInfo" class="ws-roots hidden"></div>
-          <div class="ws-toolbar-right">
-            <div class="ws-search-wrap" id="wsSearchWrap">
-              <button type="button" id="btnWsSearchToggle" class="ghost ws-search-toggle" title="Search workspaces" aria-label="Search workspaces" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg></button>
-              <input id="wsFilter" class="ws-filter" type="search" placeholder="Filter workspaces…" autocomplete="off" spellcheck="false" aria-label="Filter workspaces">
-            </div>
-            <button type="button" id="btnWsAddNew" class="primary">+ Add</button>
-          </div>
-        </div>
-        <ul id="wsList" class="ws-list"></ul>
-        <div id="wsEmptyFilter" class="ws-empty-filter hidden">
-          <span>No workspaces match your filter.</span>
-          <button type="button" id="btnWsClearFilter" class="ghost">Clear filter</button>
-        </div>
-        <div id="wsProcWarn" class="ws-warn hidden"></div>
-        <div id="wsSessionsWrap" class="ws-sessions hidden">
-          <h4>Active Sessions</h4>
-          <ul id="wsSessionsList" class="ws-sessions-list"></ul>
-        </div>
-      </div>
-
-      <div id="wsPaneForm" class="ws-pane hidden">
-        <form id="wsForm" class="ws-form" autocomplete="off">
-          <h4 id="wsFormTitle">Add workspace</h4>
-          <input type="hidden" id="wsOriginal">
-          <div class="form-group">
-            <label for="wsFormName">Name</label>
-            <input id="wsFormName" placeholder="e.g. website-sekolah" maxlength="48" required>
-          </div>
-          <div class="form-group">
-            <label for="wsFormPath">Folder (absolute path)</label>
-            <div class="ws-path-row">
-              <input id="wsFormPath" placeholder="/home/you/projects/app or ~/projects/app" required>
-              <button type="button" id="btnWsCreateFolder" class="ghost" title="Create this folder if it does not exist">Create folder</button>
-            </div>
-          </div>
-          <div class="ws-form-row">
-            <div class="form-group">
-              <label for="wsFormSensitive">Sensitive files</label>
-              <select id="wsFormSensitive">
-                <option value="">inherit default</option>
-                <option value="block">block</option>
-                <option value="allow">allow</option>
-              </select>
-            </div>
-            <div class="form-group">
-              <label for="wsFormMaxMB">Max size (MB)</label>
-              <input id="wsFormMaxMB" type="number" min="0" step="0.5" placeholder="inherit default">
-            </div>
-            <div class="form-group">
-              <label for="wsFormRunTier">Command tier</label>
-              <select id="wsFormRunTier">
-                <option value="">inherit default</option>
-                <option value="read">read</option>
-                <option value="build">build</option>
-                <option value="ops">ops</option>
-              </select>
-            </div>
-          </div>
-          <div class="ws-form-row">
-            <div class="form-group">
-              <label for="wsFormCustomAllow">Always allow (comma or newline)</label>
-              <textarea id="wsFormCustomAllow" rows="2" placeholder="e.g. go test, make build" spellcheck="false"></textarea>
-            </div>
-            <div class="form-group">
-              <label for="wsFormCustomDeny">Always block (comma or newline)</label>
-              <textarea id="wsFormCustomDeny" rows="2" placeholder="e.g. docker push, rm -rf" spellcheck="false"></textarea>
-            </div>
-          </div>
-          <div class="upload-hint" id="wsDefaults"></div>
-          <div class="modal-actions">
-            <button type="button" id="btnWsUseCurrent" class="ghost">Use current folder</button>
-            <button type="button" id="btnWsCancelEdit" class="ghost">Cancel</button>
-            <button type="submit" id="btnWsSave" class="primary">Save</button>
-          </div>
-        </form>
-      </div>
-
-      <div id="wsPaneRoots" class="ws-pane hidden">
-        <form id="wsRootsForm" class="ws-form" autocomplete="off">
-          <div class="ws-roots-header">
-            <h4>Discovery roots</h4>
-          </div>
-          <p class="upload-hint">Select parent folders whose direct subfolders should be auto-discovered as workspaces.</p>
-          <ul id="wsRootsList" class="ws-roots-list"></ul>
-          <div class="ws-picker" aria-label="Folder selector">
-            <div class="ws-picker-bar">
-              <button type="button" id="btnWsPickerUp" class="ghost ws-picker-icon-btn" title="Parent folder" aria-label="Parent folder">↑</button>
-              <button type="button" id="btnWsPickerHome" class="ghost ws-picker-icon-btn" title="Home folder" aria-label="Home folder">~</button>
-              <code id="wsPickerPath" class="ws-picker-path" title="">~</code>
-              <button type="button" id="btnWsPickerAddCurrent" class="primary ws-picker-add-cur">+ Add this</button>
-            </div>
-            <ul id="wsPickerList" class="ws-picker-list"></ul>
-          </div>
-          <div class="ws-roots-add">
-            <input id="wsRootsAddInput" type="text" placeholder="Or type path: ~/projects" autocomplete="off" spellcheck="false" aria-label="Add root directory path">
-            <button type="button" id="btnWsRootsAdd" class="ghost">Add</button>
-          </div>
-          <div id="wsRootsSummary" class="ws-roots-summary"></div>
-          <div class="modal-actions">
-            <button type="button" id="btnWsRootsClear" class="ghost">Clear</button>
-            <button type="submit" id="btnWsRootsSave" class="primary">Save roots</button>
-          </div>
-        </form>
-      </div>
-
-      <div id="wsPaneStats" class="ws-pane hidden">
-        <div class="stats-ctx-bar">
-          <div class="stats-ctx-left">
-            <span class="stats-ctx-label">Active workspace</span>
-            <span id="statsWsName" class="ws-active-label"></span>
-            <code id="statsWsPath"></code>
-          </div>
-          <button type="button" id="btnStatsRefresh" class="ghost" title="Refresh workspace statistics"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Refresh</button>
-        </div>
-        <div id="statsBody">Loading stats…</div>
       </div>
     </div>
   </div>

@@ -6,13 +6,136 @@ import { uiConfirm, uiAlert } from "./dialog.js";
 export const wsState = {
   data: null,
   busy: false,
+  enabled: false,
   tab: "list",
   filter: "",
   searchOpen: false,
+  dropOpen: false,
+  dropQuery: "",
+  dropFocusIdx: -1,
   rootsDraft: [],
   picker: { path: "", parent: "", home: "", dirs: [], loading: false, error: "" },
   collapsedGroups: { saved: false, discovered: true },
 };
+
+export function isWorkspaceSettingsOpen() {
+  const modal = $("settingsModal");
+  const panel = $("settingsWorkspacesPanel");
+  return Boolean(modal && modal.open && panel && !panel.hidden);
+}
+
+function wsMonogram(name) {
+  const s = String(name || "WS").trim();
+  const parts = s.split(/[-_\s./]+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return s.slice(0, 2).toUpperCase() || "WS";
+}
+
+function getOrderedDropdownWorkspaces() {
+  const d = wsState.data;
+  const all = d && Array.isArray(d.workspaces) ? d.workspaces : [];
+  const q = wsState.dropQuery.trim().toLowerCase();
+  const filtered = all.filter((w) => matchesFilter(w, q));
+  const activeSessions = d && Array.isArray(d.activeSessions) ? d.activeSessions : [];
+  const liveNames = new Set(activeSessions.map((s) => s.name).filter(Boolean));
+  const isPinnedOrLive = (w) => Boolean(w.active || liveNames.has(w.name));
+  const pinned = filtered.filter(isPinnedOrLive);
+  const others = filtered.filter((w) => !isPinnedOrLive(w));
+  return { pinned, others, ordered: [...pinned, ...others], liveNames };
+}
+
+export function renderWorkspaceDropdown() {
+  const dd = $("wsDropdown");
+  const btn = $("btnWorkspaces");
+  const listEl = $("wsDropList");
+  if (!dd || !btn || !listEl) return;
+  dd.classList.toggle("hidden", !wsState.dropOpen);
+  btn.setAttribute("aria-expanded", String(wsState.dropOpen));
+  if (!wsState.dropOpen) return;
+
+  const { pinned, others, ordered, liveNames } = getOrderedDropdownWorkspaces();
+  listEl.innerHTML = "";
+  if (!ordered.length) {
+    const empty = document.createElement("div");
+    empty.className = "sb-dd-empty";
+    empty.textContent = "No matching workspaces.";
+    listEl.appendChild(empty);
+    return;
+  }
+
+  let idx = 0;
+  const buildRow = (w) => {
+    const rowIdx = idx++;
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "sb-dd-item" + (w.active ? " active" : "") + (rowIdx === wsState.dropFocusIdx ? " focused" : "");
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-selected", String(Boolean(w.active)));
+    row.disabled = Boolean(w.missing || wsState.busy);
+    row.title = w.path || w.name;
+
+    const dot = document.createElement("span");
+    const isLive = liveNames.has(w.name);
+    dot.className = "dot" + (w.active ? " on" : (w.missing ? " warn" : (isLive ? " live" : (w.discovered ? " auto" : ""))));
+    dot.setAttribute("aria-hidden", "true");
+
+    const name = document.createElement("span");
+    name.className = "sb-dd-item-name";
+    name.textContent = w.name;
+    row.append(dot, name);
+
+    if (w.missing) row.append(makeTag("missing", "warn"));
+    else if (w.discovered) row.append(makeTag("auto", "discovered"));
+    if (w.active) row.append(iconEl("check", "sb-dd-check"));
+
+    row.addEventListener("click", () => {
+      closeWorkspaceDropdown();
+      if (!w.active) switchWorkspace(w.name);
+    });
+    return row;
+  };
+
+  if (pinned.length) {
+    const lbl = document.createElement("div");
+    lbl.className = "sb-dd-label";
+    lbl.textContent = "Active & Pinned (" + pinned.length + ")";
+    listEl.appendChild(lbl);
+    for (const w of pinned) listEl.appendChild(buildRow(w));
+  }
+  if (others.length) {
+    const lbl = document.createElement("div");
+    lbl.className = "sb-dd-label";
+    lbl.textContent = "Others (" + others.length + ")";
+    listEl.appendChild(lbl);
+    for (const w of others) listEl.appendChild(buildRow(w));
+  }
+}
+
+export function openWorkspaceDropdown() {
+  if (!wsState.enabled) return;
+  wsState.dropOpen = true;
+  wsState.dropQuery = "";
+  wsState.dropFocusIdx = 0;
+  const search = $("wsDropSearch");
+  if (search) search.value = "";
+  renderWorkspaceDropdown();
+  if (search) {
+    requestAnimationFrame(() => search.focus());
+  }
+}
+
+export function closeWorkspaceDropdown(restoreFocus = false) {
+  if (!wsState.dropOpen) return;
+  wsState.dropOpen = false;
+  wsState.dropFocusIdx = -1;
+  renderWorkspaceDropdown();
+  if (restoreFocus && $("btnWorkspaces")) $("btnWorkspaces").focus();
+}
+
+export function toggleWorkspaceDropdown() {
+  if (wsState.dropOpen) closeWorkspaceDropdown(false);
+  else openWorkspaceDropdown();
+}
 
 function setWsSearchOpen(open, focusInput) {
   wsState.searchOpen = Boolean(open);
@@ -318,13 +441,36 @@ function updateRootsFormState() {
 
 export function renderWorkspaceButton() {
   const d = wsState.data;
+  const btn = $("btnWorkspaces");
+  const nameEl = $("wsName");
+  const avatarEl = $("sbWsAvatar");
+  const subEl = $("sbWsSubText");
+  const liveDot = $("sbWsLiveDot");
   if (!d) return;
-  const name = $("wsName");
-  name.textContent = d.activeName || "unsaved folder";
-  name.classList.toggle("unsaved", !d.activeName);
-  $("btnWorkspaces").title = "Switch workspace\n" + d.activeRoot;
-  $("rootPath").textContent = d.activeRoot;
-  $("rootPath").title = d.activeRoot;
+  const label = d.activeName || "unsaved folder";
+  if (nameEl) {
+    nameEl.textContent = label;
+    nameEl.classList.toggle("unsaved", !d.activeName);
+  }
+  if (avatarEl) avatarEl.textContent = wsMonogram(d.activeName || (d.activeRoot ? d.activeRoot.split("/").filter(Boolean).pop() : "WS"));
+  if (subEl) {
+    const activeItem = Array.isArray(d.workspaces) ? d.workspaces.find((w) => w.active) : null;
+    if (activeItem && activeItem.discovered) subEl.textContent = "auto-discovered";
+    else if (activeItem && activeItem.runTier) subEl.textContent = "tier: " + activeItem.runTier;
+    else subEl.textContent = wsState.enabled ? "workspace" : "single folder";
+  }
+  if (liveDot) {
+    const hasSessions = Array.isArray(d.activeSessions) && d.activeSessions.some((s) => s.name === d.activeName);
+    liveDot.classList.toggle("hidden", !hasSessions);
+  }
+  if (btn) {
+    btn.dataset.single = wsState.enabled ? "false" : "true";
+    btn.title = (wsState.enabled ? "Switch workspace (Alt+W / g w)\n" : "Active workspace\n") + d.activeRoot;
+  }
+  if ($("rootPath")) {
+    $("rootPath").textContent = d.activeRoot;
+    $("rootPath").title = d.activeRoot;
+  }
 }
 
 export async function loadWorkspaces() {
@@ -347,6 +493,7 @@ export async function loadWorkspaces() {
 function renderActiveSessions(d) {
   const sessWrap = $("wsSessionsWrap");
   const sessList = $("wsSessionsList");
+  const sessCount = $("wsSessionsCount");
   if (!sessWrap || !sessList) return;
   const sessions = Array.isArray(d.activeSessions) ? d.activeSessions : [];
   sessList.innerHTML = "";
@@ -354,25 +501,44 @@ function renderActiveSessions(d) {
     sessWrap.classList.add("hidden");
     return;
   }
+  if (sessCount) {
+    sessCount.textContent = sessions.length + " connected";
+  }
   for (const s of sessions) {
     const li = document.createElement("li");
     li.className = "ws-session-item";
-    const idEl = document.createElement("code");
-    idEl.textContent = s.shortId || "—";
+
+    const dot = document.createElement("span");
+    dot.className = "ws-session-dot";
+    dot.setAttribute("aria-hidden", "true");
+
+    const main = document.createElement("div");
+    main.className = "ws-session-main";
+
+    const labelEl = document.createElement("span");
+    labelEl.className = "ws-session-label";
+    labelEl.textContent = s.label || s.shortId || "session";
+    main.appendChild(labelEl);
+
+    if (s.label && s.shortId) {
+      const idEl = document.createElement("code");
+      idEl.className = "ws-session-id";
+      idEl.textContent = s.shortId;
+      main.appendChild(idEl);
+    }
+
     const target = document.createElement("span");
+    target.className = "ws-session-ws";
     target.textContent = s.name || s.root || "(default)";
     target.title = s.root || "";
+    main.appendChild(target);
+
     const timeEl = document.createElement("span");
     timeEl.className = "ws-session-time";
     const dt = s.lastSeen ? new Date(s.lastSeen) : null;
     timeEl.textContent = dt && !isNaN(dt.getTime()) ? dt.toLocaleTimeString() : (s.lastSeen || "");
-    li.append(idEl, " · ", target, " · ", timeEl);
-    if (s.label) {
-      const labelEl = document.createElement("span");
-      labelEl.className = "ws-session-label";
-      labelEl.textContent = " (" + s.label + ")";
-      li.append(labelEl);
-    }
+
+    li.append(dot, main, timeEl);
     sessList.appendChild(li);
   }
   sessWrap.classList.remove("hidden");
@@ -383,7 +549,7 @@ function renderActiveSessions(d) {
 let activeSessionsSeq = 0;
 
 export async function refreshActiveSessions() {
-  if (!$("workspacesModal").open || wsState.busy) return;
+  if (!isWorkspaceSettingsOpen() || wsState.busy) return;
   const seq = ++activeSessionsSeq;
   try {
     const d = await api("/workspaces");
@@ -396,6 +562,7 @@ export async function refreshActiveSessions() {
       wsState.data.runningProcesses = d.runningProcesses;
     }
     renderActiveSessions(d);
+    if (wsState.dropOpen) renderWorkspaceDropdown();
   } catch (_) {
     // Next SSE event or poll tick will retry.
   }
@@ -403,19 +570,19 @@ export async function refreshActiveSessions() {
 
 let sessionPollTimer = null;
 
-function stopSessionPolling() {
+export function stopSessionPolling() {
   if (sessionPollTimer !== null) {
     clearInterval(sessionPollTimer);
     sessionPollTimer = null;
   }
 }
 
-function startSessionPolling() {
+export function startSessionPolling() {
   stopSessionPolling();
   // SSE `sessions` events arrive immediately; this poll keeps last-seen
   // timestamps fresh and covers a dropped stream.
   sessionPollTimer = setInterval(() => {
-    if (!$("workspacesModal").open) {
+    if (!isWorkspaceSettingsOpen()) {
       stopSessionPolling();
       return;
     }
@@ -680,14 +847,17 @@ function saveDiscoveredWorkspace(w) {
   $("wsFormName").focus();
 }
 
-export async function openWorkspacesModal() {
+export async function openWorkspacesModal(subtab = "list") {
+  closeWorkspaceDropdown(false);
   resetWorkspaceForm();
   wsState.filter = "";
   const filterEl = $("wsFilter");
   if (filterEl) filterEl.value = "";
   setWsSearchOpen(false, false);
-  switchWsTab("list");
-  $("workspacesModal").showModal();
+  if (ctx.openSettingsTab) {
+    await ctx.openSettingsTab("workspaces");
+  }
+  switchWsTab(subtab);
   startSessionPolling();
   try {
     await loadWorkspaces();
@@ -804,7 +974,8 @@ async function switchWorkspace(name) {
     if (!$("procPanel").classList.contains("hidden")) await ctx.loadProcesses();
     const actualWorkspace = getActiveWorkspace();
     setStatus(actualWorkspace ? "workspace: " + actualWorkspace : "workspace: default");
-    $("workspacesModal").close();
+    closeWorkspaceDropdown(false);
+    if ($("settingsModal") && $("settingsModal").open) $("settingsModal").close();
   } catch (err) {
     setActiveWorkspace(previousWorkspace);
     setStatus(err.message, true);
@@ -838,9 +1009,53 @@ async function saveWorkspaceRoots(ev) {
 }
 
 export function bindWorkspaceListeners() {
-  $("btnWorkspaces").addEventListener("click", openWorkspacesModal);
-  $("btnCloseWorkspaces").addEventListener("click", () => $("workspacesModal").close());
-  $("workspacesModal").addEventListener("close", stopSessionPolling);
+  if ($("btnWorkspaces")) {
+    $("btnWorkspaces").addEventListener("click", (ev) => {
+      if (!wsState.enabled) return;
+      ev.stopPropagation();
+      toggleWorkspaceDropdown();
+    });
+  }
+  if ($("btnWsDropSettings")) {
+    $("btnWsDropSettings").addEventListener("click", () => {
+      openWorkspacesModal("list");
+    });
+  }
+  if ($("wsDropSearch")) {
+    $("wsDropSearch").addEventListener("input", (ev) => {
+      wsState.dropQuery = ev.target.value;
+      wsState.dropFocusIdx = 0;
+      renderWorkspaceDropdown();
+    });
+    $("wsDropSearch").addEventListener("keydown", (ev) => {
+      const { ordered } = getOrderedDropdownWorkspaces();
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        closeWorkspaceDropdown(true);
+      } else if (ev.key === "ArrowDown") {
+        ev.preventDefault();
+        wsState.dropFocusIdx = Math.min(wsState.dropFocusIdx + 1, ordered.length - 1);
+        renderWorkspaceDropdown();
+      } else if (ev.key === "ArrowUp") {
+        ev.preventDefault();
+        wsState.dropFocusIdx = Math.max(wsState.dropFocusIdx - 1, 0);
+        renderWorkspaceDropdown();
+      } else if (ev.key === "Enter" && ordered[wsState.dropFocusIdx]) {
+        ev.preventDefault();
+        const target = ordered[wsState.dropFocusIdx];
+        closeWorkspaceDropdown(false);
+        if (!target.active) switchWorkspace(target.name);
+      }
+    });
+  }
+  document.addEventListener("click", (ev) => {
+    if (wsState.dropOpen && !ev.target.closest("#sbWsWrap")) {
+      closeWorkspaceDropdown(false);
+    }
+  });
+  if ($("settingsModal")) {
+    $("settingsModal").addEventListener("close", stopSessionPolling);
+  }
   $("wsTabList").addEventListener("click", () => switchWsTab("list"));
   $("wsTabForm").addEventListener("click", () => switchWsTab("form"));
   $("wsTabRoots").addEventListener("click", () => {

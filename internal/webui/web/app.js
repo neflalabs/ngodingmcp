@@ -84,7 +84,14 @@ import {
   wsState,
   loadWorkspaces,
   renderWorkspaces,
+  renderWorkspaceButton,
   refreshActiveSessions,
+  isWorkspaceSettingsOpen,
+  startSessionPolling,
+  stopSessionPolling,
+  openWorkspacesModal,
+  openWorkspaceDropdown,
+  closeWorkspaceDropdown,
   bindWorkspaceListeners,
 } from "./workspaces.js";
 import { bindLogsListeners, closeLogsStream, openLogsLens } from "./logs.js";
@@ -98,7 +105,15 @@ Object.assign(ctx, {
   loadTree,
   scheduleTreeRefresh,
   loadStats,
-  isStatsTabOpen: () => Boolean($("workspacesModal")?.open && wsState.tab === "stats"),
+  isStatsTabOpen: () => Boolean(isWorkspaceSettingsOpen() && wsState.tab === "stats"),
+  openWorkspacesModal,
+  openWorkspaceDropdown,
+  closeWorkspaceDropdown,
+  openSettingsTab: async (tabName) => {
+    if (!$("settingsModal").open) await openSettingsModal();
+    switchSettingsTab(tabName);
+  },
+  isWorkspaceSettingsOpen,
   scheduleStatsRefresh,
   loadProcesses,
   closeProcLogs,
@@ -129,7 +144,7 @@ Object.assign(ctx, {
   loadWorkspaces,
   refreshWorkspaces: async () => {
     await loadWorkspaces();
-    if ($("workspacesModal").open) renderWorkspaces();
+    if (isWorkspaceSettingsOpen()) renderWorkspaces();
   },
   connectWorkspaceEvents,
   resetChanges,
@@ -209,7 +224,7 @@ function handleWorkspaceEvent(ev) {
     if (procLogs.name) closeProcLogs();
     loadWorkspaces()
       .then(() => {
-        if ($("workspacesModal").open) renderWorkspaces();
+        if (isWorkspaceSettingsOpen()) renderWorkspaces();
       })
       .catch(() => {});
     scheduleTreeRefresh();
@@ -514,14 +529,25 @@ function switchSettingsTab(tabName) {
     const active = btn.dataset.settingsTab === tabName;
     btn.classList.toggle("is-active", active);
     btn.setAttribute("aria-selected", String(active));
+    if (active && typeof btn.scrollIntoView === "function") {
+      btn.scrollIntoView({ inline: "nearest", block: "nearest" });
+    }
   });
   document.querySelectorAll(".settings-panel").forEach((panel) => {
     const active = panel.dataset.settingsPanel === tabName;
     panel.classList.toggle("is-active", active);
     panel.hidden = !active;
   });
+  const footer = document.querySelector("#settingsModal .settings-footer");
+  if (footer) footer.classList.toggle("hidden", tabName === "workspaces");
   if (tabName === "updates") {
     refreshUpdateBackups();
+  }
+  if (tabName === "workspaces") {
+    startSessionPolling();
+    loadWorkspaces().then(() => renderWorkspaces()).catch((err) => setStatus(err.message, true));
+  } else {
+    stopSessionPolling();
   }
 }
 
@@ -1260,8 +1286,13 @@ function syncSettingsComponents() {
     showVersion(info);
     if (info.uploadMaxBytes > 0) upload.maxBytes = info.uploadMaxBytes;
     if (info.workspacesEnabled) {
-      $("btnWorkspaces").classList.remove("hidden");
+      wsState.enabled = true;
+      if ($("settingsTabWorkspaces")) $("settingsTabWorkspaces").classList.remove("hidden");
       await loadWorkspaces().catch((err) => setStatus(err.message, true));
+    } else {
+      wsState.enabled = false;
+      wsState.data = wsState.data || { activeName: info.root ? info.root.split("/").filter(Boolean).pop() : "workspace", activeRoot: info.root || "", workspaces: [] };
+      renderWorkspaceButton();
     }
     if (info.processesEnabled) {
       $("procPanel").classList.remove("hidden");

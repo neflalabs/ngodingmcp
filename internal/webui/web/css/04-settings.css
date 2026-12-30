@@ -1,10 +1,10 @@
 /* Settings Modal (Tabbed Redesign + Command Tier Preview) */
 .settings-modal-content {
-  width: min(680px, calc(100vw - 24px));
+  width: min(820px, calc(100vw - 24px));
 }
 .settings-tabs {
   display: flex;
-  gap: 4px;
+  gap: 2px;
   padding: 0 18px;
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
@@ -18,7 +18,7 @@
   border: none;
   border-bottom: 2px solid transparent;
   border-radius: 0;
-  padding: 10px 12px;
+  padding: 10px 10px;
   font-size: 12px;
   font-weight: 500;
   color: var(--muted);

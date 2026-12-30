@@ -81,9 +81,9 @@ let statsLastWorkspace = null;
 
 export function openStatsModal() {
   statsShowAllExt = false;
-  const tabBtn = $("wsTabStats");
-  if (!$("workspacesModal").open) $("workspacesModal").showModal();
-  if (tabBtn) tabBtn.click();
+  if (ctx.openWorkspacesModal) {
+    ctx.openWorkspacesModal("stats");
+  }
 }
 
 function renderStats(st) {
@@ -203,7 +203,7 @@ function renderStats(st) {
     btn.addEventListener("click", () => {
       const path = btn.dataset.path;
       if (!path) return;
-      $("workspacesModal").close();
+      if ($("settingsModal") && $("settingsModal").open) $("settingsModal").close();
       ctx.openFile(path);
     });
   }

@@ -88,7 +88,7 @@ function getShortcutSections() {
         { keys: ["g c"], desc: "History → Changes", keywords: "working staged diff" },
         { keys: ["g g"], desc: "History → Git History", keywords: "commits log" },
         { keys: ["g l"], desc: "History → System Logs", keywords: "sse stream" },
-        { keys: pwa ? ["Ctrl+Shift+O", "g w"] : ["g w", "Alt+W"], desc: "Workspaces modal", keywords: "switch project" },
+        { keys: pwa ? ["Ctrl+Shift+O", "g w"] : ["g w", "Alt+W"], desc: "Switch workspace", keywords: "switch project" },
         { keys: pwa ? ["Ctrl+,", "g s"] : ["g s", "Alt+,"], desc: "Settings modal", keywords: "config preferences" },
         { keys: ["g e"], desc: "Focus Editor", keywords: "code text" },
         { keys: ["g f"], desc: "Focus File Tree", keywords: "explorer sidebar" },
@@ -398,8 +398,21 @@ function handleSearchResultsKey(ev) {
   return false;
 }
 
+function openWorkspaceSwitcher() {
+  const layout = $("layout");
+  if (layout && layout.classList.contains("sidebar-collapsed")) {
+    const toggle = $("btnSidebar");
+    if (toggle) toggle.click();
+  }
+  if (ctx.openWorkspaceDropdown) {
+    requestAnimationFrame(() => ctx.openWorkspaceDropdown());
+    return true;
+  }
+  return openModalButton("btnWorkspaces");
+}
+
 function handleWorkspacesModalKey(ev) {
-  if (!isDialogOpen("workspacesModal")) return false;
+  if (!(ctx.isWorkspaceSettingsOpen && ctx.isWorkspaceSettingsOpen())) return false;
   const inInput = isEditableTarget(ev.target);
   const hasMod = ev.ctrlKey || ev.metaKey || ev.altKey;
 
@@ -648,7 +661,7 @@ export function bindShortcuts({ openTabs = [], openFile, closeTab } = {}) {
         }
         if (ev.shiftKey && k === "o") {
           ev.preventDefault();
-          openModalButton("btnWorkspaces");
+          openWorkspaceSwitcher();
           return;
         }
         if (!ev.shiftKey && ev.key === "PageUp") {
@@ -677,7 +690,7 @@ export function bindShortcuts({ openTabs = [], openFile, closeTab } = {}) {
           case "ArrowRight": if (isCommonKeymapActive()) { ev.preventDefault(); cycleTab(1); return; } break;
           case "KeyT": ev.preventDefault(); openModalButton("btnTheme"); return;
           case "KeyH": ev.preventDefault(); openModalButton("btnActivityHistory"); return;
-          case "KeyW": ev.preventDefault(); openModalButton("btnWorkspaces"); return;
+          case "KeyW": ev.preventDefault(); openWorkspaceSwitcher(); return;
           case "Comma": ev.preventDefault(); openModalButton("btnSettings"); return;
           case "KeyU": ev.preventDefault(); openModalButton("btnUpload"); return;
           case "KeyN": ev.preventDefault(); openModalButton("btnNewFile"); return;
@@ -730,7 +743,7 @@ export function bindShortcuts({ openTabs = [], openFile, closeTab } = {}) {
         case "c": ev.preventDefault(); openHubLens("changes"); return;
         case "g": ev.preventDefault(); openHubLens("git"); return;
         case "l": ev.preventDefault(); openHubLens("logs"); return;
-        case "w": ev.preventDefault(); openModalButton("btnWorkspaces"); return;
+        case "w": ev.preventDefault(); openWorkspaceSwitcher(); return;
         case "s": ev.preventDefault(); openModalButton("btnSettings"); return;
         case "e": ev.preventDefault(); if (editor) editor.focus(); return;
         case "f": {
