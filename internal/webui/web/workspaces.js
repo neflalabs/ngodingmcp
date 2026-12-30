@@ -179,12 +179,16 @@ function switchWsTab(tab) {
   const isStats = wsState.tab === "stats";
   $("wsTabList").classList.toggle("active", isList);
   $("wsTabList").setAttribute("aria-selected", String(isList));
+  $("wsTabList").setAttribute("tabindex", isList ? "0" : "-1");
   $("wsTabForm").classList.toggle("active", isForm);
   $("wsTabForm").setAttribute("aria-selected", String(isForm));
+  $("wsTabForm").setAttribute("tabindex", isForm ? "0" : "-1");
   $("wsTabRoots").classList.toggle("active", isRoots);
   $("wsTabRoots").setAttribute("aria-selected", String(isRoots));
+  $("wsTabRoots").setAttribute("tabindex", isRoots ? "0" : "-1");
   $("wsTabStats").classList.toggle("active", isStats);
   $("wsTabStats").setAttribute("aria-selected", String(isStats));
+  $("wsTabStats").setAttribute("tabindex", isStats ? "0" : "-1");
   $("wsPaneList").classList.toggle("hidden", !isList);
   $("wsPaneForm").classList.toggle("hidden", !isForm);
   $("wsPaneRoots").classList.toggle("hidden", !isRoots);
@@ -487,6 +491,11 @@ export async function loadWorkspaces() {
     }
   }
   renderWorkspaceButton();
+  const countEl = $("wsCount");
+  if (countEl) {
+    const total = Array.isArray(wsState.data?.workspaces) ? wsState.data.workspaces.length : 0;
+    countEl.textContent = total ? String(total) : "";
+  }
   return wsState.data;
 }
 

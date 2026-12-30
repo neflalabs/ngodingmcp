@@ -111,7 +111,7 @@ Object.assign(ctx, {
   closeWorkspaceDropdown,
   openSettingsTab: async (tabName) => {
     if (!$("settingsModal").open) await openSettingsModal();
-    switchSettingsTab(tabName);
+    switchSettingsTab(tabName, true);
   },
   isWorkspaceSettingsOpen,
   scheduleStatsRefresh,
@@ -534,8 +534,10 @@ function setSettingsPhoneDetail(open) {
   const titleEl = $("settingsModalTitle");
   if (titleEl) {
     if (open && isPhone) {
-      const activeLbl = document.querySelector(".settings-tab.is-active .settings-tab-label");
-      titleEl.textContent = activeLbl ? activeLbl.textContent.trim() : "Settings";
+      const activeBtn = document.querySelector(".settings-tab.is-active");
+      const activeTitle = activeBtn?.dataset?.settingsTitle?.trim();
+      const activeLbl = activeBtn?.querySelector(".settings-tab-label");
+      titleEl.textContent = activeTitle || (activeLbl ? activeLbl.textContent.trim() : "Settings");
     } else {
       titleEl.textContent = "Settings";
     }
@@ -547,6 +549,7 @@ function switchSettingsTab(tabName, fromUserClick) {
     const active = btn.dataset.settingsTab === tabName;
     btn.classList.toggle("is-active", active);
     btn.setAttribute("aria-selected", String(active));
+    btn.setAttribute("tabindex", active ? "0" : "-1");
     if (active && typeof btn.scrollIntoView === "function") {
       btn.scrollIntoView({ inline: "nearest", block: "nearest" });
     }
@@ -643,6 +646,25 @@ function addPreviewRule(inputId, listId, items, isDeny) {
   input.value = "";
 }
 
+function filterSettingsTabs() {
+  const searchInput = $("settingsSearch");
+  const q = searchInput ? searchInput.value.trim().toLowerCase() : "";
+  let shown = 0;
+  document.querySelectorAll(".settings-tab").forEach((btn) => {
+    if (btn.id === "settingsTabWorkspaces" && btn.dataset.wsHidden === "1") {
+      btn.classList.add("hidden");
+      return;
+    }
+    const labelText = btn.dataset.settingsTitle || btn.querySelector(".settings-tab-label")?.textContent || "";
+    const hay = (labelText + " " + (btn.dataset.settingsKeywords || "")).toLowerCase();
+    const match = !q || hay.includes(q);
+    btn.classList.toggle("hidden", !match);
+    if (match) shown++;
+  });
+  const emptyEl = $("settingsSearchEmpty");
+  if (emptyEl) emptyEl.classList.toggle("hidden", shown > 0);
+}
+
 function bindSettingsUI() {
   document.querySelectorAll(".settings-tab").forEach((btn) => {
     btn.addEventListener("click", () => switchSettingsTab(btn.dataset.settingsTab, true));
@@ -653,18 +675,16 @@ function bindSettingsUI() {
   }
   const searchInput = $("settingsSearch");
   if (searchInput) {
-    searchInput.addEventListener("input", () => {
-      const q = searchInput.value.trim().toLowerCase();
-      let shown = 0;
-      document.querySelectorAll(".settings-tab").forEach((btn) => {
-        if (btn.id === "settingsTabWorkspaces" && btn.dataset.wsHidden === "1") return;
-        const hay = (btn.textContent + " " + (btn.dataset.settingsKeywords || "")).toLowerCase();
-        const match = !q || hay.includes(q);
-        btn.classList.toggle("hidden", !match && !(btn.id === "settingsTabWorkspaces" && btn.classList.contains("hidden") && !q));
-        if (match && !btn.classList.contains("hidden")) shown++;
-      });
-      const emptyEl = $("settingsSearchEmpty");
-      if (emptyEl) emptyEl.classList.toggle("hidden", shown > 0);
+    searchInput.addEventListener("input", filterSettingsTabs);
+  }
+  const flashbangToggle = $("settingsLoginFlashbang");
+  if (flashbangToggle) {
+    flashbangToggle.addEventListener("change", () => {
+      try {
+        localStorage.setItem("ngodingmcp-login-flashbang", flashbangToggle.checked ? "1" : "0");
+      } catch (_) {
+        // Ignore storage errors (e.g. private browsing restrictions).
+      }
     });
   }
   if (typeof window !== "undefined") {
@@ -709,7 +729,12 @@ function bindSettingsUI() {
   const settingsModal = $("settingsModal");
   if (settingsModal) {
     const onDirtyInput = (ev) => {
-      if (ev.target && ev.target.id === "settingsAutoUpdateCheck") return;
+      if (
+        ev.target &&
+        (ev.target.id === "settingsAutoUpdateCheck" || ev.target.id === "settingsLoginFlashbang")
+      ) {
+        return;
+      }
       updateSettingsDirtyUI();
     };
     settingsModal.addEventListener("input", onDirtyInput);
@@ -749,7 +774,6 @@ function getSettingsSnapshot() {
     })),
     newClientLabel: $("settingsNewClientLabel")?.value.trim() || "",
     newClientToken: $("settingsNewClientToken")?.value.trim() || "",
-    loginFlashbang: $("settingsLoginFlashbang") ? !!$("settingsLoginFlashbang").checked : true,
     runEnabled: $("settingsRun") ? !!$("settingsRun").checked : false,
     runTier: settingsPreviewTier,
     runCustomAllow: [...settingsPreviewAllow],
@@ -795,8 +819,7 @@ function updateSettingsDirtyUI() {
         cur.token !== init.token ||
         JSON.stringify(cur.clientTokens) !== JSON.stringify(init.clientTokens) ||
         cur.newClientLabel !== init.newClientLabel ||
-        cur.newClientToken !== init.newClientToken ||
-        cur.loginFlashbang !== init.loginFlashbang;
+        cur.newClientToken !== init.newClientToken;
       tabDirty.commands =
         cur.runEnabled !== init.runEnabled ||
         cur.runTier !== init.runTier ||
@@ -928,6 +951,7 @@ async function openSettingsModal() {
     switchSettingsTab("general");
     setSettingsPhoneDetail(false);
     if ($("settingsSearch")) $("settingsSearch").value = "";
+    filterSettingsTabs();
     settingsInitialSnapshot = getSettingsSnapshot();
     $("settingsModal").showModal();
     updateSettingsDirtyUI();
@@ -942,6 +966,16 @@ async function saveSettings() {
   const pendingTok = $("settingsNewClientToken") ? $("settingsNewClientToken").value.trim() : "";
   if (pendingTok) {
     setStatus('new client token is filled — click "Add token" before saving (or clear the field)', true);
+    return;
+  }
+  const pendingAllow = $("customAllowInput") ? $("customAllowInput").value.trim() : "";
+  if (pendingAllow) {
+    setStatus('Always allow rule is filled — click "Add" before saving (or clear the field)', true);
+    return;
+  }
+  const pendingDeny = $("customDenyInput") ? $("customDenyInput").value.trim() : "";
+  if (pendingDeny) {
+    setStatus('Always block rule is filled — click "Add" before saving (or clear the field)', true);
     return;
   }
   const publicUrl = $("settingsPublicURL").value.trim();
@@ -1387,7 +1421,7 @@ function syncSettingsComponents() {
       if (typeof openSettingsModal === "function") {
         await openSettingsModal();
       }
-      switchSettingsTab(tabName);
+      switchSettingsTab(tabName, true);
       refreshUpdateStatus();
     },
   });
@@ -1399,10 +1433,19 @@ function syncSettingsComponents() {
     if (info.uploadMaxBytes > 0) upload.maxBytes = info.uploadMaxBytes;
     if (info.workspacesEnabled) {
       wsState.enabled = true;
-      if ($("settingsTabWorkspaces")) $("settingsTabWorkspaces").classList.remove("hidden");
+      const wsTab = $("settingsTabWorkspaces");
+      if (wsTab) {
+        wsTab.dataset.wsHidden = "0";
+        wsTab.classList.remove("hidden");
+      }
       await loadWorkspaces().catch((err) => setStatus(err.message, true));
     } else {
       wsState.enabled = false;
+      const wsTab = $("settingsTabWorkspaces");
+      if (wsTab) {
+        wsTab.dataset.wsHidden = "1";
+        wsTab.classList.add("hidden");
+      }
       wsState.data = wsState.data || { activeName: info.root ? info.root.split("/").filter(Boolean).pop() : "workspace", activeRoot: info.root || "", workspaces: [] };
       renderWorkspaceButton();
     }

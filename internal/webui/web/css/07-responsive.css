@@ -18,8 +18,12 @@
   .rule-input-row button,
   .update-backup-btns button,
   .settings-bundle-actions button,
-  .client-token-actions button {
+  #settingsModal .close-modal {
     min-height: 44px;
+  }
+  .settings-back-btn,
+  #settingsModal .close-modal {
+    min-width: 44px;
   }
   .rule-chip button {
     min-width: 32px;
@@ -27,6 +31,10 @@
     font-size: 16px;
   }
   .top-actions .icon-only,
+  .top-actions #btnSettings,
+  .top-actions #btnActivityHistory,
+  .top-actions #btnTheme,
+  .top-actions #logoutForm button,
   .sidebar-toggle {
     min-width: 44px;
   }
@@ -266,6 +274,9 @@ height: calc(100dvh - 46px);
     display: block;
     padding: 10px 14px 6px;
   }
+  #settingsModal .settings-search-icon {
+    left: 24px;
+  }
   #settingsModal .settings-tabs {
     flex-direction: column;
     padding: 6px 14px 14px;
@@ -288,7 +299,8 @@ height: calc(100dvh - 46px);
   #settingsModal .settings-tab-chev {
     display: inline-block;
   }
-  #settingsModal:not(.settings-phone-detail) .settings-modal-body {
+  #settingsModal:not(.settings-phone-detail) .settings-modal-body,
+  #settingsModal:not(.settings-phone-detail) .settings-footer {
     display: none;
   }
   #settingsModal.settings-phone-detail .settings-nav {
@@ -323,10 +335,28 @@ height: calc(100dvh - 46px);
     -webkit-mask-image: none;
     mask-image: none;
   }
-  .top-actions { gap: 2px; }
+  .top-actions { gap: 4px; }
   .top-actions form { padding-left: 4px; }
   .badge { display: none; }
-  .top-actions button { min-height: 32px; padding: 5px 5px; }
+  .top-actions button { min-height: 40px; padding: 6px 8px; }
+  .top-actions #btnSettings,
+  .top-actions #btnActivityHistory,
+  .top-actions #btnTheme,
+  .top-actions #logoutForm button,
+  .sidebar-toggle {
+    min-width: 40px;
+    min-height: 40px;
+    padding: 6px;
+  }
+  .top-actions button .icon,
+  .sidebar-toggle .icon {
+    width: 18px;
+    height: 18px;
+  }
+  .sidebar-toggle .brand-logo {
+    width: 24px;
+    height: 24px;
+  }
   .ws-switch { max-width: 26vw; }
   .stats-grid { grid-template-columns: 1fr 1fr; }
   .consent-actions { flex-direction: column; }
@@ -386,4 +416,5 @@ height: calc(100dvh - 46px);
   }
   .sidebar-resizer { display: none; }
   .modal-content { max-height: 92dvh; }
+  .settings-modal-body { min-height: 0; }
 }

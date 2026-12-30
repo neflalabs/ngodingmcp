@@ -19,8 +19,7 @@
 </head>
 <body>
 <header class="topbar">
-  <button id="btnSidebar" class="ghost sidebar-toggle" type="button" title="Collapse sidebar (Ctrl+B)" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="true"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
-  <div class="brand" title="NgodingMCP" aria-label="NgodingMCP"><img class="brand-logo" src="/static/favicon.svg" alt="" width="24" height="24"></div>
+  <button id="btnSidebar" class="ghost sidebar-toggle" type="button" title="Toggle sidebar (Ctrl+B)" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="true"><img class="brand-logo" src="/static/favicon.svg" alt="" width="24" height="24"></button>
   <div class="root" id="rootPath" title="workspace root">…</div>
   <div class="top-actions">
     <div id="yoloBadge" class="yolo-badge hidden" role="status" aria-live="polite">
@@ -408,18 +407,18 @@
           <input id="settingsSearch" class="settings-search" type="search" placeholder="Search settings…" autocomplete="off" spellcheck="false" aria-label="Search settings">
         </div>
         <div class="settings-tabs" role="tablist" aria-label="Settings sections">
-          <button type="button" class="settings-tab is-active" role="tab" aria-selected="true" data-settings-tab="general" data-settings-keywords="auth token client gopher flashbang login"><span class="settings-tab-label">General &amp; Auth</span><span class="settings-tab-end"><span class="settings-dirty-dot hidden" data-settings-dot="general" aria-hidden="true"></span><svg class="icon settings-tab-chev" aria-hidden="true"><use href="#i-chevron"/></svg></span></button>
-          <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="commands" data-settings-keywords="run command tier read build ops allow block deny yolo"><span class="settings-tab-label">Commands &amp; Tier</span><span class="settings-tab-end"><span class="settings-dirty-dot hidden" data-settings-dot="commands" aria-hidden="true"></span><svg class="icon settings-tab-chev" aria-hidden="true"><use href="#i-chevron"/></svg></span></button>
-          <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="tools" data-settings-keywords="sensitive env git lock script download hide inspect rtk compaction"><span class="settings-tab-label">Tools &amp; Security</span><span class="settings-tab-end"><span class="settings-dirty-dot hidden" data-settings-dot="tools" aria-hidden="true"></span><svg class="icon settings-tab-chev" aria-hidden="true"><use href="#i-chevron"/></svg></span></button>
-          <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="network" data-settings-keywords="listen address addr port public url trusted proxies loopback oauth mcp"><span class="settings-tab-label">Network &amp; OAuth</span><span class="settings-tab-end"><span class="settings-dirty-dot hidden" data-settings-dot="network" aria-hidden="true"></span><svg class="icon settings-tab-chev" aria-hidden="true"><use href="#i-chevron"/></svg></span></button>
-          <button type="button" class="settings-tab" role="tab" aria-selected="false" data-settings-tab="updates" data-settings-keywords="update version calver github release backup snapshot bundle export"><span class="settings-tab-label">Updates</span><span class="settings-tab-end"><span id="settingsUpdateDot" class="update-tab-dot hidden" aria-hidden="true"></span><svg class="icon settings-tab-chev" aria-hidden="true"><use href="#i-chevron"/></svg></span></button>
-          <button type="button" class="settings-tab hidden" role="tab" aria-selected="false" data-settings-tab="workspaces" id="settingsTabWorkspaces" data-settings-keywords="workspace folder list add edit roots stats"><span class="settings-tab-label">Workspaces <span id="wsCount" class="ws-count"></span></span><span class="settings-tab-end"><svg class="icon settings-tab-chev" aria-hidden="true"><use href="#i-chevron"/></svg></span></button>
+          <button type="button" class="settings-tab is-active" id="settingsTabGeneral" role="tab" aria-selected="true" aria-controls="settingsPanelGeneral" tabindex="0" data-settings-tab="general" data-settings-title="General &amp; Auth" data-settings-keywords="auth token client gopher flashbang login"><span class="settings-tab-label">General &amp; Auth</span><span class="settings-tab-end"><span class="settings-dirty-dot hidden" data-settings-dot="general" aria-hidden="true"></span><svg class="icon settings-tab-chev" aria-hidden="true"><use href="#i-chevron"/></svg></span></button>
+          <button type="button" class="settings-tab" id="settingsTabCommands" role="tab" aria-selected="false" aria-controls="settingsPanelCommands" tabindex="-1" data-settings-tab="commands" data-settings-title="Commands &amp; Tier" data-settings-keywords="run command tier read build ops allow block deny yolo"><span class="settings-tab-label">Commands &amp; Tier</span><span class="settings-tab-end"><span class="settings-dirty-dot hidden" data-settings-dot="commands" aria-hidden="true"></span><svg class="icon settings-tab-chev" aria-hidden="true"><use href="#i-chevron"/></svg></span></button>
+          <button type="button" class="settings-tab" id="settingsTabTools" role="tab" aria-selected="false" aria-controls="settingsPanelTools" tabindex="-1" data-settings-tab="tools" data-settings-title="Tools &amp; Security" data-settings-keywords="sensitive env git lock script download hide inspect rtk compaction"><span class="settings-tab-label">Tools &amp; Security</span><span class="settings-tab-end"><span class="settings-dirty-dot hidden" data-settings-dot="tools" aria-hidden="true"></span><svg class="icon settings-tab-chev" aria-hidden="true"><use href="#i-chevron"/></svg></span></button>
+          <button type="button" class="settings-tab" id="settingsTabNetwork" role="tab" aria-selected="false" aria-controls="settingsPanelNetwork" tabindex="-1" data-settings-tab="network" data-settings-title="Network &amp; OAuth" data-settings-keywords="listen address addr port public url trusted proxies loopback oauth mcp"><span class="settings-tab-label">Network &amp; OAuth</span><span class="settings-tab-end"><span class="settings-dirty-dot hidden" data-settings-dot="network" aria-hidden="true"></span><svg class="icon settings-tab-chev" aria-hidden="true"><use href="#i-chevron"/></svg></span></button>
+          <button type="button" class="settings-tab" id="settingsTabUpdates" role="tab" aria-selected="false" aria-controls="settingsPanelUpdates" tabindex="-1" data-settings-tab="updates" data-settings-title="Updates" data-settings-keywords="update version calver github release backup snapshot bundle export"><span class="settings-tab-label">Updates</span><span class="settings-tab-end"><span id="settingsUpdateDot" class="update-tab-dot hidden" aria-hidden="true"></span><svg class="icon settings-tab-chev" aria-hidden="true"><use href="#i-chevron"/></svg></span></button>
+          <button type="button" class="settings-tab hidden" id="settingsTabWorkspaces" role="tab" aria-selected="false" aria-controls="settingsWorkspacesPanel" tabindex="-1" data-settings-tab="workspaces" data-settings-title="Workspaces" data-settings-keywords="workspace folder list add edit roots stats"><span class="settings-tab-label">Workspaces <span id="wsCount" class="ws-count"></span></span><span class="settings-tab-end"><svg class="icon settings-tab-chev" aria-hidden="true"><use href="#i-chevron"/></svg></span></button>
         </div>
-        <div id="settingsSearchEmpty" class="settings-search-empty hidden">No matching categories.</div>
+        <div id="settingsSearchEmpty" class="settings-search-empty hidden" role="status" aria-live="polite">No matching categories.</div>
       </nav>
       <div class="modal-body settings-modal-body">
       <!-- Tab 1: General & Auth -->
-      <section class="settings-panel is-active" role="tabpanel" data-settings-panel="general">
+      <section class="settings-panel is-active" id="settingsPanelGeneral" role="tabpanel" aria-labelledby="settingsTabGeneral" data-settings-panel="general">
         <div class="form-group">
           <div class="settings-field-head">
             <label for="settingsToken">Auth token</label>
@@ -434,7 +433,7 @@
         </div>
         <div class="form-group">
           <div class="settings-field-head">
-            <label>Client tokens (<code>/mcp</code> only)</label>
+            <label for="settingsNewClientLabel">Client tokens (<code>/mcp</code> only)</label>
             <span class="settings-effect-badge is-restart">Restart</span>
           </div>
           <ul id="settingsClientTokensList" class="client-tokens-list"></ul>
@@ -460,7 +459,7 @@
       </section>
 
       <!-- Tab 2: Commands & Tier -->
-      <section class="settings-panel" role="tabpanel" data-settings-panel="commands" hidden>
+      <section class="settings-panel" id="settingsPanelCommands" role="tabpanel" aria-labelledby="settingsTabCommands" data-settings-panel="commands" hidden>
         <div class="form-group">
           <label class="checkbox-row" for="settingsRun"><input type="checkbox" id="settingsRun"> Allow AI to run commands</label>
         </div>
@@ -528,23 +527,31 @@
       </section>
 
       <!-- Tab 3: Tools & Security -->
-      <section class="settings-panel" role="tabpanel" data-settings-panel="tools" hidden>
+      <section class="settings-panel" id="settingsPanelTools" role="tabpanel" aria-labelledby="settingsTabTools" data-settings-panel="tools" hidden>
         <div class="tier-card settings-card">
           <div class="tier-card-head">
             <span class="tier-card-title">File &amp; Tool Security</span>
-            <span class="settings-effect-badge is-live">Live</span>
           </div>
           <div class="settings-option-list">
             <div class="settings-option">
-              <label class="checkbox-row" for="settingsSensitive"><input type="checkbox" id="settingsSensitive"> Allow sensitive files (<code>.env</code>, keys, <code>.git</code>)</label>
-              <div class="upload-hint settings-option-hint">Applies immediately.</div>
+              <div class="settings-field-head">
+                <label class="checkbox-row" for="settingsSensitive"><input type="checkbox" id="settingsSensitive"><span>Allow sensitive files</span></label>
+                <span class="settings-effect-badge is-live">Live</span>
+              </div>
+              <div class="upload-hint settings-option-hint">Applies immediately. Includes <code>.env</code>, keys, and <code>.git</code>.</div>
             </div>
             <div class="settings-option">
-              <label class="checkbox-row" for="settingsLockScripts"><input type="checkbox" id="settingsLockScripts"> Lock build manifests &amp; hooks (<code>package.json</code>, <code>Makefile</code>, <code>.husky</code>, <code>.githooks</code>)</label>
-              <div class="upload-hint settings-option-hint">Applies immediately. Blocks AI edits to executable scripts.</div>
+              <div class="settings-field-head">
+                <label class="checkbox-row" for="settingsLockScripts"><input type="checkbox" id="settingsLockScripts"><span>Lock build manifests &amp; hooks</span></label>
+                <span class="settings-effect-badge is-live">Live</span>
+              </div>
+              <div class="upload-hint settings-option-hint">Applies immediately. Blocks AI edits to <code>package.json</code>, <code>Makefile</code>, <code>.husky</code>, <code>.githooks</code>.</div>
             </div>
             <div class="settings-option">
-              <label class="checkbox-row" for="settingsDownload"><input type="checkbox" id="settingsDownload"> Allow <code>download_file</code></label>
+              <div class="settings-field-head">
+                <label class="checkbox-row" for="settingsDownload"><input type="checkbox" id="settingsDownload"><span>Allow <code>download_file</code></span></label>
+                <span class="settings-effect-badge is-restart">Restart</span>
+              </div>
             </div>
           </div>
         </div>
@@ -595,7 +602,7 @@
       </section>
 
       <!-- Tab 4: Network & OAuth -->
-      <section class="settings-panel" role="tabpanel" data-settings-panel="network" hidden>
+      <section class="settings-panel" id="settingsPanelNetwork" role="tabpanel" aria-labelledby="settingsTabNetwork" data-settings-panel="network" hidden>
         <div class="form-group">
           <div class="settings-field-head">
             <label for="settingsAddr">Listen address</label>
@@ -613,7 +620,7 @@
         <div class="form-group">
           <div class="settings-field-head">
             <label for="settingsTrustedProxies">Trusted proxies</label>
-            <span class="settings-effect-badge is-restart">Restart</span>
+            <span class="settings-effect-badge is-live">Live</span>
           </div>
           <input id="settingsTrustedProxies" placeholder="loopback" autocomplete="off" spellcheck="false">
           <div class="upload-hint"><code>loopback</code>, <code>private</code>, <code>none</code>, or IPs/CIDRs.</div>
@@ -627,7 +634,7 @@
       </section>
 
       <!-- Tab 5: Updates -->
-      <section class="settings-panel" role="tabpanel" data-settings-panel="updates" hidden>
+      <section class="settings-panel" id="settingsPanelUpdates" role="tabpanel" aria-labelledby="settingsTabUpdates" data-settings-panel="updates" hidden>
         <div class="update-hero" id="updateHero">
           <div class="update-hero-top">
             <div>
@@ -721,18 +728,18 @@
       </section>
 
       <!-- Tab 6: Workspaces (self-contained panel; saves immediately via /workspaces* APIs) -->
-      <section class="settings-panel ws-settings-panel" role="tabpanel" data-settings-panel="workspaces" id="settingsWorkspacesPanel" hidden>
+      <section class="settings-panel ws-settings-panel" role="tabpanel" aria-labelledby="settingsTabWorkspaces" data-settings-panel="workspaces" id="settingsWorkspacesPanel" hidden>
         <div class="ws-subtabs-row">
           <div class="ws-tabs" role="tablist" aria-label="Workspace views">
-            <button type="button" id="wsTabList" class="ws-tab active" role="tab" aria-selected="true">List</button>
-            <button type="button" id="wsTabForm" class="ws-tab" role="tab" aria-selected="false">Add / Edit</button>
-            <button type="button" id="wsTabRoots" class="ws-tab" role="tab" aria-selected="false">Roots</button>
-            <button type="button" id="wsTabStats" class="ws-tab" role="tab" aria-selected="false">Stats</button>
+            <button type="button" id="wsTabList" class="ws-tab active" role="tab" aria-selected="true" aria-controls="wsPaneList" tabindex="0">List</button>
+            <button type="button" id="wsTabForm" class="ws-tab" role="tab" aria-selected="false" aria-controls="wsPaneForm" tabindex="-1">Add / Edit</button>
+            <button type="button" id="wsTabRoots" class="ws-tab" role="tab" aria-selected="false" aria-controls="wsPaneRoots" tabindex="-1">Roots</button>
+            <button type="button" id="wsTabStats" class="ws-tab" role="tab" aria-selected="false" aria-controls="wsPaneStats" tabindex="-1">Stats</button>
           </div>
           <span class="upload-hint ws-instant-note">Saves immediately · no restart</span>
         </div>
 
-        <div id="wsPaneList" class="ws-pane">
+        <div id="wsPaneList" class="ws-pane" role="tabpanel" aria-labelledby="wsTabList">
           <div class="ws-active" id="wsActive"></div>
           <div class="ws-toolbar" id="wsToolbar">
             <div id="wsRootsInfo" class="ws-roots hidden"></div>
@@ -759,7 +766,7 @@
           </div>
         </div>
 
-        <div id="wsPaneForm" class="ws-pane hidden">
+        <div id="wsPaneForm" class="ws-pane hidden" role="tabpanel" aria-labelledby="wsTabForm">
           <form id="wsForm" class="ws-form" autocomplete="off">
             <h4 id="wsFormTitle">Add workspace</h4>
             <input type="hidden" id="wsOriginal">
@@ -816,7 +823,7 @@
           </form>
         </div>
 
-        <div id="wsPaneRoots" class="ws-pane hidden">
+        <div id="wsPaneRoots" class="ws-pane hidden" role="tabpanel" aria-labelledby="wsTabRoots">
           <form id="wsRootsForm" class="ws-form" autocomplete="off">
             <div class="ws-roots-header">
               <h4>Discovery roots</h4>
@@ -844,7 +851,7 @@
           </form>
         </div>
 
-        <div id="wsPaneStats" class="ws-pane hidden">
+        <div id="wsPaneStats" class="ws-pane hidden" role="tabpanel" aria-labelledby="wsTabStats">
           <div class="stats-ctx-bar">
             <div class="stats-ctx-left">
               <span class="stats-ctx-label">Active workspace</span>

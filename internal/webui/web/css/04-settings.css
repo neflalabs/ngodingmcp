@@ -127,6 +127,22 @@
 .settings-field-head label {
   margin-bottom: 0;
 }
+.settings-option .settings-field-head {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 10px;
+}
+.settings-option .settings-field-head label.checkbox-row {
+  flex: 1;
+  min-width: 0;
+}
+.settings-option .settings-field-head label.checkbox-row > span {
+  min-width: 0;
+  line-height: 1.35;
+}
+.settings-option .settings-effect-badge {
+  flex-shrink: 0;
+}
 .settings-effect-badge {
   display: inline-flex;
   align-items: center;
@@ -154,7 +170,7 @@
   border-color: color-mix(in srgb, var(--warning) 40%, var(--border));
   background: color-mix(in srgb, var(--warning) 10%, transparent);
 }
-@media (min-width: 1024px) {
+@media (min-width: 1025px) {
   .settings-modal-content {
     width: min(920px, calc(100vw - 32px));
   }
@@ -323,6 +339,8 @@
   padding: 10px;
   background: var(--bg);
   margin-bottom: 0;
+  min-width: 0;
+  overflow: hidden;
 }
 .rule-input-row {
   display: flex;
@@ -347,6 +365,7 @@
   flex-wrap: wrap;
   gap: 6px;
   min-height: 22px;
+  min-width: 0;
 }
 .rule-chip {
   display: inline-flex;
@@ -395,13 +414,13 @@
 }
 @media (max-width: 720px) {
   .rules-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .settings-tabs {
     padding: 0 12px;
   }
   .settings-footer {
-    padding: 10px 14px 12px;
+    padding: 10px 14px max(12px, env(safe-area-inset-bottom));
   }
 }
 
@@ -962,10 +981,10 @@ progress.stats-bar::-moz-progress-bar {
 .settings-option-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 .settings-option-hint {
-  margin: 3px 0 0 24px;
+  margin: 4px 0 0 46px;
 }
 .settings-check-grid {
   display: grid;
@@ -1027,7 +1046,7 @@ progress.stats-bar::-moz-progress-bar {
   }
 }
 .settings-bundle-box {
-  margin-top: 12px;
+  margin: 12px 0 14px;
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 10px;

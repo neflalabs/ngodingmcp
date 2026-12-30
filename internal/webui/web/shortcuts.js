@@ -475,15 +475,34 @@ function handleSettingsModalKey(ev) {
     }
   }
   if (!inInput && !hasMod) {
-    const idx = parseInt(ev.key, 10) - 1;
-    if (idx >= 0 && idx < 9) {
-      const tabs = document.querySelectorAll("#settingsModal .settings-tab");
-      if (tabs[idx]) {
+    const visibleTabs = Array.from(document.querySelectorAll("#settingsModal .settings-tab")).filter(
+      (el) => !el.classList.contains("hidden"),
+    );
+    const activeTabIdx = visibleTabs.indexOf(document.activeElement);
+    if (visibleTabs.length && activeTabIdx !== -1) {
+      let nextIdx = -1;
+      if (ev.key === "ArrowDown" || ev.key === "ArrowRight") {
+        nextIdx = (activeTabIdx + 1) % visibleTabs.length;
+      } else if (ev.key === "ArrowUp" || ev.key === "ArrowLeft") {
+        nextIdx = (activeTabIdx - 1 + visibleTabs.length) % visibleTabs.length;
+      } else if (ev.key === "Home") {
+        nextIdx = 0;
+      } else if (ev.key === "End") {
+        nextIdx = visibleTabs.length - 1;
+      }
+      if (nextIdx !== -1) {
         ev.preventDefault();
-        tabs[idx].click();
-        tabs[idx].focus({ preventScroll: true });
+        visibleTabs[nextIdx].click();
+        visibleTabs[nextIdx].focus({ preventScroll: true });
         return true;
       }
+    }
+    const idx = parseInt(ev.key, 10) - 1;
+    if (idx >= 0 && idx < 9 && visibleTabs[idx]) {
+      ev.preventDefault();
+      visibleTabs[idx].click();
+      visibleTabs[idx].focus({ preventScroll: true });
+      return true;
     }
   }
   return false;
