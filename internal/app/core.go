@@ -390,7 +390,7 @@ func NewCore(cfg Config) (*Core, error) {
 		InUnit:    func() bool { return selfrestart.InUnit("/proc/self/cgroup", selfrestart.Unit) },
 		Restart:   restarter.Schedule,
 		AutoCheck: func() bool {
-			c := config.Load()
+			c := config.LoadForRead()
 			if c.AutoUpdateCheck != nil {
 				return *c.AutoUpdateCheck
 			}

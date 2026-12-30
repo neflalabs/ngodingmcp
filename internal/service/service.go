@@ -148,7 +148,7 @@ func (m *Manager) Addr() string {
 	if v := strings.TrimSpace(env["NGODINGMCP_ADDR"]); v != "" {
 		return v
 	}
-	if v := strings.TrimSpace(config.Load().Addr); v != "" {
+	if v := strings.TrimSpace(config.LoadForRead().Addr); v != "" {
 		return v
 	}
 	return DefaultAddr
@@ -248,7 +248,7 @@ func (m *Manager) InstallWithOptions(ctx context.Context, opts InstallOptions) (
 		if res.EnvUpdated, err = upsertEnvKey(m.EnvPath, "NGODINGMCP_ADDR", addr); err != nil {
 			return res, err
 		}
-		if config.Load().NeedsOnboarding() {
+		if config.LoadForRead().NeedsOnboarding() {
 			pin, pinErr := config.GenerateOnboardingPIN(filepath.Dir(m.EnvPath))
 			if pinErr != nil {
 				return res, fmt.Errorf("generate onboarding pairing PIN: %w", pinErr)
@@ -519,7 +519,7 @@ func (m *Manager) ensureEnvFile() (bool, error) {
 		return false, err
 	}
 
-	token := strings.TrimSpace(config.Load().Token)
+	token := strings.TrimSpace(config.LoadForRead().Token)
 	if token == "" {
 		var err error
 		if token, err = m.NewToken(); err != nil {
@@ -716,7 +716,7 @@ func (m *Manager) EnableLinger(ctx context.Context) error {
 // Status collects the service state without changing anything.
 func (m *Manager) Status(ctx context.Context) *Status {
 	st := &Status{Installed: m.Installed(), Addr: m.Addr(), Exe: m.Exe, State: "inactive", Enabled: "disabled"}
-	cfg := config.Load()
+	cfg := config.LoadForRead()
 	st.Workspace = cfg.Root
 	if m.LingerPath != "" {
 		if _, err := os.Stat(m.LingerPath); err == nil {

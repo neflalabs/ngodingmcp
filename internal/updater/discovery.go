@@ -153,6 +153,9 @@ func (m *Manager) discover(ctx context.Context) (*githubRelease, string, error) 
 		}
 	}
 
+	// Accepted risk (Task 25): Atom fallback runs only when the signed
+	// manifest is missing (e.g. older releases). Invalid manifest
+	// signatures already fail closed above via !canFallbackFromManifest.
 	rel, err := m.metaClient.fetchAtom(ctx, m.repo)
 	if err == nil {
 		return rel, "", nil

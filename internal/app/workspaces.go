@@ -45,7 +45,7 @@ func (packageConfigStore) Load() config.Config {
 	if c, err := config.LoadReadOnly(); err == nil {
 		return c
 	}
-	return config.Load()
+	return config.LoadForRead()
 }
 func (packageConfigStore) Update(fn func(*config.Config)) error {
 	return config.Update(fn)

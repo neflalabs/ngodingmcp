@@ -163,7 +163,7 @@ func parseServerFlags(args []string) (*serverOptions, error) {
 	// malformed variable aborts startup with its name instead of silently
 	// falling back (e.g. NGODINGMCP_OAUTH=yes used to silently disable
 	// OAuth).
-	s, err := config.Resolve(config.Load())
+	s, err := config.Resolve(config.LoadForRead())
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +233,7 @@ func parseTUIFlags(args []string) (root, addr, token string, err error) {
 	}
 	if lan && strings.TrimSpace(addr) == "" {
 		addr = "0.0.0.0:8080"
-		if s, serr := config.Resolve(config.Load()); serr == nil && strings.TrimSpace(s.Addr) != "" {
+		if s, serr := config.Resolve(config.LoadForRead()); serr == nil && strings.TrimSpace(s.Addr) != "" {
 			if _, port, perr := net.SplitHostPort(strings.TrimSpace(s.Addr)); perr == nil && port != "" {
 				addr = "0.0.0.0:" + port
 			}

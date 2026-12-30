@@ -92,7 +92,7 @@ func New(version string) *Model {
 // A malformed NGODINGMCP_* variable is kept in ConfigError and shown, and
 // the server refuses to start until it is fixed.
 func NewWithPreset(version, root, addr, token string) *Model {
-	saved := config.Load()
+	saved := config.LoadForRead()
 	s, err := config.Resolve(saved)
 
 	m := &Model{version: version, built: buildinfo.Get().Built(), logs: NewLogBuffer(500)}
@@ -325,7 +325,7 @@ func (m *Model) start() {
 	m.logs.Add("server listening on " + srv.BaseURL())
 	// Update keeps the saved workspaces of the Web UI selector.
 	addr := strings.TrimSpace(m.inputs[fieldAddr].Value())
-	if config.Load().NeedsOnboarding() && isWildcardListenAddr(addr) {
+	if config.LoadForRead().NeedsOnboarding() && isWildcardListenAddr(addr) {
 		if cfgPath, err := config.Path(); err == nil {
 			if pin, perr := config.GenerateOnboardingPIN(filepath.Dir(cfgPath)); perr == nil {
 				m.statusMsg = "started; pairing PIN " + pin

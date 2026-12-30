@@ -264,7 +264,7 @@ func cmdInstall(ctx context.Context, m serviceManager, opts service.InstallOptio
 	defer statusCancel()
 	st := m.Status(statusCtx)
 	printAddresses(out, res.Addr, st)
-	if config.Load().NeedsOnboarding() || res.PairingPIN != "" {
+	if config.LoadForRead().NeedsOnboarding() || res.PairingPIN != "" {
 		if res.PairingPIN != "" {
 			if lanURLs := service.LANURLs(res.Addr); len(lanURLs) > 0 {
 				fmt.Fprintf(out, "  setup:     %s/onboarding\n", lanURLs[0])

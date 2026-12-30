@@ -35,7 +35,7 @@ func (u *UI) SetEnvFile(path string) {
 // NeedsOnboarding reports whether the first-run Web UI onboarding wizard
 // should be shown for the current persisted configuration.
 func (u *UI) NeedsOnboarding() bool {
-	return config.Load().NeedsOnboarding()
+	return config.LoadForRead().NeedsOnboarding()
 }
 
 // EnsureBootstrapToken returns an active one-time bootstrap token for
@@ -202,7 +202,7 @@ type onboardingStatusResponse struct {
 }
 
 func (u *UI) handleOnboardingStatus(w http.ResponseWriter, r *http.Request) {
-	cfg := config.Load()
+	cfg := config.LoadForRead()
 	needs := cfg.NeedsOnboarding()
 	resp := onboardingStatusResponse{
 		NeedsOnboarding: needs,
@@ -369,7 +369,7 @@ func (u *UI) handleOnboardingComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	prev := config.Load()
+	prev := config.LoadForRead()
 
 	var finalToken string
 	switch strings.ToLower(strings.TrimSpace(req.TokenMode)) {

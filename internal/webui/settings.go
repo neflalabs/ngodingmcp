@@ -155,7 +155,7 @@ func (u *UI) settingsResponse(c config.Config) settingsResponse {
 }
 
 func (u *UI) handleGetSettings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, u.settingsResponse(config.Load()))
+	writeJSON(w, http.StatusOK, u.settingsResponse(config.LoadForRead()))
 }
 
 func (u *UI) recordSettingsAudit(r *http.Request, tool, result string) {
@@ -185,7 +185,7 @@ func (u *UI) recordSettingsAudit(r *http.Request, tool, result string) {
 func (u *UI) handleRevealSettingsToken(w http.ResponseWriter, r *http.Request) {
 	u.recordSettingsAudit(r, "settings_reveal_token", "ok")
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]string{"token": config.Load().Token})
+	writeJSON(w, http.StatusOK, map[string]string{"token": config.LoadForRead().Token})
 }
 
 type revealClientTokenRequest struct {
@@ -206,7 +206,7 @@ func (u *UI) handleRevealClientToken(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "client token label must not be empty"})
 		return
 	}
-	for _, ct := range config.Load().ClientTokens {
+	for _, ct := range config.LoadForRead().ClientTokens {
 		if strings.EqualFold(strings.TrimSpace(ct.Label), label) {
 			u.recordSettingsAudit(r, "settings_reveal_client_token", "ok")
 			w.Header().Set("Cache-Control", "no-store")
@@ -271,7 +271,7 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if in.ClientTokens != nil {
-		current := config.Load().ClientTokens
+		current := config.LoadForRead().ClientTokens
 		existingByLabel := make(map[string]string, len(current))
 		for _, ct := range current {
 			existingByLabel[strings.ToLower(strings.TrimSpace(ct.Label))] = ct.Token

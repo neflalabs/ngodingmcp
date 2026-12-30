@@ -332,7 +332,7 @@ func (m *Manager) StartWithOptions(opts StartOptions) (Info, error) {
 	m.saveState()
 
 	if readyRE != nil || opts.ReadyPort > 0 {
-		if err := m.waitReady(p, readyRE, opts.ReadyPort, timeout); err != nil {
+		if err := m.waitReady(context.Background(), p, readyRE, opts.ReadyPort, timeout); err != nil {
 			return p.info(), err
 		}
 		p.setReady()
