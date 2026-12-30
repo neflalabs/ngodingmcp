@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // GitHubRunsOptions filters `gh run list`.
@@ -335,6 +336,10 @@ func (g *Git) ViewGitHubRun(ctx context.Context, o GitHubRunViewOptions) (GitHub
 }
 
 func (g *Git) fetchFailedJobLogs(ctx context.Context, jobs []GitHubRunJob) (string, bool, error) {
+	const (
+		maxFailedJobs     = 5
+		failedLogsTimeout = 2 * time.Minute
+	)
 	var failed []GitHubRunJob
 	for _, j := range jobs {
 		if j.DatabaseID > 0 && j.Conclusion == "failure" {
@@ -344,19 +349,33 @@ func (g *Git) fetchFailedJobLogs(ctx context.Context, jobs []GitHubRunJob) (stri
 	if len(failed) == 0 {
 		return "", false, nil
 	}
+	truncated := false
+	if len(failed) > maxFailedJobs {
+		failed = failed[:maxFailedJobs]
+		truncated = true
+	}
+	logCtx, cancel := context.WithTimeout(ctx, failedLogsTimeout)
+	defer cancel()
 	var sections []string
 	var lastErr error
-	truncated := false
+	totalBytes := 0
 	for _, j := range failed {
+		if logCtx.Err() != nil {
+			truncated = true
+			if lastErr == nil {
+				lastErr = logCtx.Err()
+			}
+			break
+		}
 		jobID := strconv.FormatInt(j.DatabaseID, 10)
-		out, trunc, err := g.ghTail(ctx, maxFailedLogBytes, "run", "view", "--job", jobID, "--log-failed")
+		out, trunc, err := g.ghTail(logCtx, maxFailedLogBytes, "run", "view", "--job", jobID, "--log-failed")
 		if err != nil {
 			lastErr = err
 			out = ""
 		}
 		out = strings.TrimSpace(out)
 		if out == "" {
-			out, trunc, err = g.ghTail(ctx, maxFailedLogBytes, "run", "view", "--job", jobID, "--log")
+			out, trunc, err = g.ghTail(logCtx, maxFailedLogBytes, "run", "view", "--job", jobID, "--log")
 			if err != nil {
 				lastErr = err
 				out = ""
@@ -367,7 +386,7 @@ func (g *Git) fetchFailedJobLogs(ctx context.Context, jobs []GitHubRunJob) (stri
 		if out == "" {
 			// Reusable workflows (workflow_call) can return empty output from both
 			// `gh run view --log-failed` and `--log`; fall back to the REST job logs endpoint.
-			out, trunc, err = g.ghTail(ctx, maxFailedLogBytes, "api", "repos/{owner}/{repo}/actions/jobs/"+jobID+"/logs")
+			out, trunc, err = g.ghTail(logCtx, maxFailedLogBytes, "api", "repos/{owner}/{repo}/actions/jobs/"+jobID+"/logs")
 			if err != nil {
 				lastErr = err
 				continue
@@ -380,11 +399,16 @@ func (g *Git) fetchFailedJobLogs(ctx context.Context, jobs []GitHubRunJob) (stri
 		if trunc {
 			truncated = true
 		}
+		sec := out
 		if len(failed) > 1 {
-			sections = append(sections, "=== Job: "+j.Name+" ===\n"+out)
-		} else {
-			sections = append(sections, out)
+			sec = "=== Job: " + j.Name + " ===\n" + out
 		}
+		if len(sections) > 0 && totalBytes+2+len(sec) > maxFailedLogBytes {
+			truncated = true
+			break
+		}
+		sections = append(sections, sec)
+		totalBytes += len(sec) + 2
 	}
 	if len(sections) == 0 {
 		return "", false, lastErr

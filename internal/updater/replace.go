@@ -151,18 +151,32 @@ func AtomicReplaceWithVersion(targetExe, tmpPath, version string) (string, error
 	}
 
 	backup := ""
+	createdBackup := false
 	if fi, err := os.Lstat(targetExe); err == nil && fi.Mode().IsRegular() {
 		if existing, ok := findMatchingBackup(targetExe, targetExe); ok {
 			backup = existing
 		} else {
 			cand := uniqueBackupPath(targetExe, version, time.Now())
 			if err := os.Link(targetExe, cand); err != nil {
-				return "", fmt.Errorf("create backup snapshot: %w", err)
+				// Fallback to copy when filesystem does not support hardlinks.
+				staged, copyErr := copyFileToTemp(targetExe, dir)
+				if copyErr != nil {
+					return "", fmt.Errorf("create backup snapshot: %w (copy fallback: %v)", err, copyErr)
+				}
+				if renErr := os.Rename(staged, cand); renErr != nil {
+					_ = os.Remove(staged)
+					return "", fmt.Errorf("create backup snapshot: %w (copy rename: %v)", err, renErr)
+				}
 			}
 			backup = cand
+			createdBackup = true
 		}
 	}
 	if err := os.Rename(tmpPath, targetExe); err != nil {
+		if createdBackup {
+			_ = os.Remove(backup)
+			backup = ""
+		}
 		return backup, fmt.Errorf("replace binary: %w", err)
 	}
 	syncDir(dir)

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -138,7 +139,7 @@ func candidateToolDirs(home, goRoot, goPath, goos string) []string {
 
 		// Versioned Go SDKs (e.g. ~/sdk/go1.26.10/bin)
 		if matches, err := filepath.Glob(filepath.Join(home, "sdk", "go*", "bin")); err == nil {
-			sort.Slice(matches, func(i, j int) bool { return matches[i] > matches[j] })
+			sort.Slice(matches, func(i, j int) bool { return compareVersionPathsDesc(matches[i], matches[j]) })
 			for _, m := range matches {
 				appendUnique(m)
 			}
@@ -146,7 +147,7 @@ func candidateToolDirs(home, goRoot, goPath, goos string) []string {
 
 		// nvm node versions (newest first)
 		if matches, err := filepath.Glob(filepath.Join(home, ".nvm", "versions", "node", "*", "bin")); err == nil {
-			sort.Slice(matches, func(i, j int) bool { return matches[i] > matches[j] })
+			sort.Slice(matches, func(i, j int) bool { return compareVersionPathsDesc(matches[i], matches[j]) })
 			for _, m := range matches {
 				appendUnique(m)
 			}
@@ -154,6 +155,37 @@ func candidateToolDirs(home, goRoot, goPath, goos string) []string {
 	}
 
 	return dirs
+}
+
+func compareVersionPathsDesc(a, b string) bool {
+	va := parseVersionNums(filepath.Base(filepath.Dir(a)))
+	vb := parseVersionNums(filepath.Base(filepath.Dir(b)))
+	for i := 0; i < len(va) && i < len(vb); i++ {
+		if va[i] != vb[i] {
+			return va[i] > vb[i]
+		}
+	}
+	if len(va) != len(vb) {
+		return len(va) > len(vb)
+	}
+	return a > b
+}
+
+func parseVersionNums(s string) []int {
+	var nums []int
+	start := -1
+	for i := 0; i <= len(s); i++ {
+		isDigit := i < len(s) && s[i] >= '0' && s[i] <= '9'
+		if isDigit && start < 0 {
+			start = i
+		} else if !isDigit && start >= 0 {
+			if n, err := strconv.Atoi(s[start:i]); err == nil {
+				nums = append(nums, n)
+			}
+			start = -1
+		}
+	}
+	return nums
 }
 
 func dirHasRunnerToolForGOOS(dir, goos string) bool {

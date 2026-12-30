@@ -60,9 +60,6 @@ func New(capacity int) *Buffer {
 // Append records an entry with a monotonically increasing Seq and broadcasts it
 // to subscribers without blocking.
 func (b *Buffer) Append(e Entry) Entry {
-	b.mu.Lock()
-	b.nextSeq++
-	e.Seq = b.nextSeq
 	if e.Time.IsZero() {
 		e.Time = time.Now()
 	}
@@ -72,14 +69,13 @@ func (b *Buffer) Append(e Entry) Entry {
 	if e.Category == "" {
 		e.Category = "system"
 	}
-	// Deep-copy attrs map so callers cannot mutate buffered records.
-	if len(e.Attrs) > 0 {
-		cp := make(map[string]any, len(e.Attrs))
-		for k, v := range e.Attrs {
-			cp[k] = v
-		}
-		e.Attrs = cp
-	}
+	// Deep-copy attrs before locking so callers cannot mutate buffered records
+	// and lock hold time stays minimal.
+	e = cloneEntry(e)
+
+	b.mu.Lock()
+	b.nextSeq++
+	e.Seq = b.nextSeq
 
 	b.entries[b.head] = e
 	b.head = (b.head + 1) % b.capacity
@@ -87,6 +83,8 @@ func (b *Buffer) Append(e Entry) Entry {
 		b.count++
 	}
 
+	// Keep the lock during non-blocking sends so Unsubscribe cannot close a
+	// subscriber channel concurrently with a send.
 	for ch := range b.subs {
 		subEntry := cloneEntry(e)
 		select {
@@ -127,10 +125,35 @@ func cloneEntry(e Entry) Entry {
 	}
 	cp := make(map[string]any, len(e.Attrs))
 	for k, v := range e.Attrs {
-		cp[k] = v
+		cp[k] = cloneValue(v)
 	}
 	e.Attrs = cp
 	return e
+}
+
+func cloneValue(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		if x == nil {
+			return nil
+		}
+		cp := make(map[string]any, len(x))
+		for k, val := range x {
+			cp[k] = cloneValue(val)
+		}
+		return cp
+	case []any:
+		if x == nil {
+			return nil
+		}
+		cp := make([]any, len(x))
+		for i, val := range x {
+			cp[i] = cloneValue(val)
+		}
+		return cp
+	default:
+		return v
+	}
 }
 
 // Len returns the current number of buffered entries.
