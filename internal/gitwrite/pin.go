@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"ngodingmcp/internal/fetch"
 )
@@ -35,11 +36,15 @@ type remoteTarget struct {
 
 var errMultipleSSHHosts = errors.New("remote uses multiple ssh hosts; one ssh host per command is supported for address pinning")
 
+const dnsResolveTimeout = 10 * time.Second
+
 func (g *Git) resolveHost(ctx context.Context, host string) ([]net.IPAddr, error) {
 	if g.lookupIP != nil {
 		return g.lookupIP(ctx, host)
 	}
-	return net.DefaultResolver.LookupIPAddr(ctx, host)
+	rctx, cancel := context.WithTimeout(ctx, dnsResolveTimeout)
+	defer cancel()
+	return net.DefaultResolver.LookupIPAddr(rctx, host)
 }
 
 // resolvePublicHost resolves host and refuses if any returned address is not

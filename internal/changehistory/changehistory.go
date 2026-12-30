@@ -184,10 +184,21 @@ func (b *Buffer) RecordWithSnapshot(c Change, preImage []byte) Change {
 
 	b.mu.Lock()
 	delete(b.pendingSnapshots, c.ID)
-	b.entries[b.head] = c
+	cur := b.head
+	b.entries[cur] = c
 	b.head = (b.head + 1) % b.capacity
 	if b.count < b.capacity {
 		b.count++
+	}
+	// Keep ring entries ordered by Seq when concurrent disk snapshot writes
+	// finish out of order.
+	for i := 1; i < b.count; i++ {
+		prev := (cur - 1 + b.capacity) % b.capacity
+		if b.entries[prev].Seq <= b.entries[cur].Seq {
+			break
+		}
+		b.entries[prev], b.entries[cur] = b.entries[cur], b.entries[prev]
+		cur = prev
 	}
 	b.mu.Unlock()
 
