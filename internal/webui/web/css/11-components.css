@@ -1,0 +1,335 @@
+/* 11-components.css — Composable custom UI components (select, toggle, checklist, inline confirm).
+   Uses tokens from 01-base.css for seamless dark/light mode & cross-screen responsiveness. */
+
+.ui-native-sr {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+  pointer-events: none !important;
+}
+
+/* --- Custom Select (listbox) --- */
+.ui-select {
+  position: relative;
+  display: inline-block;
+  width: 100%;
+  min-width: 0;
+}
+.ui-select.is-compact {
+  width: auto;
+  min-width: 120px;
+}
+.ui-select-trigger {
+  width: 100%;
+  min-width: 0;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 6px 10px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.3;
+  text-align: left;
+  transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+.ui-select-trigger:hover:not(:disabled) {
+  background: var(--bg-3);
+  border-color: var(--btn-hover-border);
+}
+.ui-select.is-open .ui-select-trigger {
+  border-color: var(--focus-border);
+}
+.ui-select-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ui-select-caret {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.ui-select.is-open .ui-select-caret {
+  transform: rotate(180deg);
+  color: var(--accent);
+}
+.ui-select-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 80;
+  min-width: 100%;
+  max-width: min(360px, calc(100vw - 24px));
+  max-height: min(260px, 50dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: 0 10px 28px var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ui-select-menu[hidden] {
+  display: none;
+}
+.ui-select.is-up .ui-select-menu {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+.ui-select.is-compact .ui-select-menu {
+  left: auto;
+  right: 0;
+}
+.ui-select-option {
+  width: 100%;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.3;
+  text-align: left;
+  font-weight: 400;
+}
+.ui-select-option:hover:not(:disabled),
+.ui-select-option.is-active:not(:disabled) {
+  background: var(--bg-3);
+  border-color: var(--border);
+}
+.ui-select-option.is-selected {
+  background: var(--active-bg);
+  color: var(--active-text);
+  font-weight: 600;
+}
+.ui-select-option-label {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.ui-select-check {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+}
+
+/* --- Custom Toggle Switch --- */
+.ui-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+  min-width: 0;
+  line-height: 1.4;
+}
+.ui-toggle.is-disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ui-toggle-input {
+  position: absolute;
+  opacity: 0;
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  pointer-events: none;
+}
+.ui-toggle-track {
+  position: relative;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 20px;
+  border-radius: var(--r-pill);
+  background: var(--bg-3);
+  border: 1px solid var(--border);
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.ui-toggle-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+.ui-toggle.is-checked .ui-toggle-track {
+  background: var(--primary-bg);
+  border-color: var(--accent);
+}
+.ui-toggle.is-checked .ui-toggle-thumb {
+  transform: translateX(16px);
+  background: var(--accent);
+}
+.ui-toggle-input:focus-visible + .ui-toggle-track {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+.ui-toggle.is-compact {
+  gap: 7px;
+  font-size: 12px;
+}
+.ui-toggle.is-compact .ui-toggle-track {
+  width: 32px;
+  height: 18px;
+}
+.ui-toggle.is-compact .ui-toggle-thumb {
+  width: 12px;
+  height: 12px;
+}
+.ui-toggle.is-compact.is-checked .ui-toggle-thumb {
+  transform: translateX(14px);
+}
+
+/* --- Custom Checklist Chip Group --- */
+.ui-checklist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.ui-check-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--bg-2);
+  color: var(--text);
+  font-size: 12.5px;
+  cursor: pointer;
+  user-select: none;
+  min-width: 0;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.ui-check-chip:hover {
+  background: var(--bg-3);
+  border-color: var(--btn-hover-border);
+}
+.ui-check-chip.is-checked {
+  background: var(--primary-bg);
+  border-color: var(--accent);
+  color: var(--text);
+}
+.ui-check-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  pointer-events: none;
+}
+.ui-check-box {
+  width: 15px;
+  height: 15px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+.ui-check-icon {
+  width: 11px;
+  height: 11px;
+  opacity: 0;
+  color: var(--on-accent);
+  stroke-width: 2.5;
+  transform: scale(0.75);
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+.ui-check-chip.is-checked .ui-check-box {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.ui-check-chip.is-checked .ui-check-icon {
+  opacity: 1;
+  transform: scale(1);
+}
+.ui-check-input:focus-visible + .ui-check-box {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+
+/* --- Inline Confirm Button --- */
+.ui-confirm-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.ui-confirm-btn.is-armed {
+  font-weight: 600;
+}
+
+/* --- Responsive Cross-Screen Safety --- */
+@media (hover: none), (pointer: coarse) {
+  .ui-select-trigger,
+  .ui-select-option {
+    min-height: 40px;
+  }
+  .ui-toggle {
+    min-height: 36px;
+  }
+  .ui-check-chip {
+    min-height: 36px;
+    padding: 7px 12px;
+  }
+}
+
+@media (max-width: 720px) {
+  .ui-select-trigger {
+    font-size: 16px;
+    min-height: 40px;
+  }
+  .ui-select-option {
+    font-size: 15px;
+    min-height: 40px;
+  }
+  .ui-toggle {
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .ui-toggle-track {
+    margin-top: 2px;
+  }
+}
+
+@media (max-width: 480px) {
+  .ui-select.is-compact {
+    min-width: 104px;
+  }
+  .ui-select-menu {
+    max-width: calc(100vw - 20px);
+  }
+  .ui-check-chip {
+    flex: 0 1 auto;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .ui-select-menu {
+    max-height: min(180px, 46dvh);
+  }
+}

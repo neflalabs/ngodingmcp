@@ -21,6 +21,7 @@ import {
 import { initYoloUI } from "./yolo.js";
 import { initUpdateUI, refreshUpdateStatus, refreshUpdateBackups } from "./updater.js";
 import { bindShortcuts } from "./shortcuts.js";
+import { enhanceSelect, enhanceToggle, enhanceChecklistGroup } from "./components/index.js";
 import {
   openTabs,
   getTab,
@@ -711,6 +712,7 @@ async function openSettingsModal() {
     renderTierPreview();
     renderRuleList("customAllowList", settingsPreviewAllow, false);
     renderRuleList("customDenyList", settingsPreviewDeny, true);
+    syncSettingsComponents();
     switchSettingsTab("general");
     $("settingsModal").showModal();
   } catch (err) {
@@ -1062,7 +1064,63 @@ function registerServiceWorker() {
   }
 }
 
+let settingsComponentSyncers = [];
+
+function initComposableUI() {
+  const syncers = [];
+  const selectSpecs = [
+    { id: "settingsRTKMode" },
+    { id: "wsFormSensitive" },
+    { id: "wsFormRunTier" },
+    { id: "yoloDurationSelect" },
+    { id: "shortcutsModeSelect", compact: true },
+  ];
+  for (const spec of selectSpecs) {
+    const el = $(spec.id);
+    if (!el) continue;
+    const ctrl = enhanceSelect(el, { compact: !!spec.compact });
+    if (ctrl) syncers.push(ctrl.sync);
+  }
+
+  const toggleSpecs = [
+    { id: "settingsLoginFlashbang" },
+    { id: "settingsRun" },
+    { id: "settingsSensitive" },
+    { id: "settingsLockScripts" },
+    { id: "settingsDownload" },
+    { id: "settingsRTKEnabled", compact: true },
+    { id: "settingsRTKProcess" },
+    { id: "settingsOAuth" },
+    { id: "settingsAutoUpdateCheck" },
+  ];
+  for (const spec of toggleSpecs) {
+    const el = $(spec.id);
+    if (!el) continue;
+    const ctrl = enhanceToggle(el, { compact: !!spec.compact });
+    if (ctrl) syncers.push(ctrl.sync);
+  }
+
+  const checkGrid = document.querySelector("#settingsModal .settings-check-grid");
+  if (checkGrid) {
+    const cardHead = checkGrid.closest(".settings-card")?.querySelector(".tier-card-head .tier-badge");
+    const ctrl = enhanceChecklistGroup(checkGrid, {
+      countTarget: cardHead || null,
+      formatCount: (count) => (count > 0 ? `${count} hidden` : "Save tokens"),
+    });
+    if (ctrl) syncers.push(ctrl.sync);
+  }
+
+  settingsComponentSyncers = syncers;
+}
+
+function syncSettingsComponents() {
+  for (const sync of settingsComponentSyncers) {
+    sync();
+  }
+}
+
 (async function init() {
+  initComposableUI();
   updateUI();
   bindLogoutAnimation();
   connectWorkspaceEvents();

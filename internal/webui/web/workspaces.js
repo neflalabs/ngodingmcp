@@ -648,6 +648,8 @@ export function resetWorkspaceForm() {
   $("wsFormSensitive").value = "";
   $("wsFormMaxMB").value = "";
   $("wsFormRunTier").value = "";
+  $("wsFormSensitive").dispatchEvent(new Event("ui:sync"));
+  $("wsFormRunTier").dispatchEvent(new Event("ui:sync"));
   $("wsFormCustomAllow").value = "";
   $("wsFormCustomDeny").value = "";
 }
@@ -661,6 +663,8 @@ function editWorkspace(w) {
     ? "" : (w.allowSensitive ? "allow" : "block");
   $("wsFormMaxMB").value = w.maxFileBytes > 0 ? String(+(w.maxFileBytes / 1048576).toFixed(2)) : "";
   $("wsFormRunTier").value = w.runTier || "";
+  $("wsFormSensitive").dispatchEvent(new Event("ui:sync"));
+  $("wsFormRunTier").dispatchEvent(new Event("ui:sync"));
   $("wsFormCustomAllow").value = formatRulesInput(w.customAllow);
   $("wsFormCustomDeny").value = formatRulesInput(w.customDeny);
   switchWsTab("form");
