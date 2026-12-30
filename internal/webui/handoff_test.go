@@ -63,9 +63,9 @@ func TestHandoffEndpoints(t *testing.T) {
 		t.Fatalf("GET populated status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	var getResp struct {
-		Exists    bool                 `json:"exists"`
-		Workspace string               `json:"workspace"`
-		Active    *handoff.HandoffNote `json:"active"`
+		Exists    bool                  `json:"exists"`
+		Workspace string                `json:"workspace"`
+		Active    *handoff.HandoffNote  `json:"active"`
 		Notes     []handoff.HandoffNote `json:"notes"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &getResp); err != nil {

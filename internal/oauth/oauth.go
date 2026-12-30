@@ -67,8 +67,8 @@ type Server struct {
 	key           *applianceoauth.SigningKey
 	signingKeyPEM string // cached lazily under mu
 	kid           string
-	clients map[string]registeredClient
-	trusted []*net.IPNet
+	clients       map[string]registeredClient
+	trusted       []*net.IPNet
 	// trustedMu guards trusted so SetTrustedProxies can update it live.
 	trustedMu sync.RWMutex
 
