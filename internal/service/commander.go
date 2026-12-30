@@ -7,7 +7,10 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 )
+
+const defaultCommandTimeout = 15 * time.Second
 
 // Commander runs the systemctl and journalctl commands. The service code only
 // talks to systemd through it, so tests swap in a fake and never touch the
@@ -26,6 +29,11 @@ type ExecCommander struct{}
 
 // Output implements Commander.
 func (ExecCommander) Output(ctx context.Context, name string, args ...string) (string, error) {
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, defaultCommandTimeout)
+		defer cancel()
+	}
 	cmd := exec.CommandContext(ctx, name, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

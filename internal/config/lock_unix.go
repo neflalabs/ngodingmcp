@@ -3,9 +3,16 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
+)
+
+const (
+	fileLockTimeout = 5 * time.Second
+	fileLockRetry   = 10 * time.Millisecond
 )
 
 // WithFileLock acquires an exclusive advisory flock on path+".lock" so
@@ -27,8 +34,19 @@ func withFileLock(path string, fn func() error) error {
 		return err
 	}
 	defer func() { _ = f.Close() }()
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
-		return err
+	deadline := time.Now().Add(fileLockTimeout)
+	for {
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
+			return err
+		}
+		if time.Now().After(deadline) {
+			return errors.New("timed out waiting for file lock on " + filepath.Base(path))
+		}
+		time.Sleep(fileLockRetry)
 	}
 	defer func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }()
 	return fn()

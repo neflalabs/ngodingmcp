@@ -94,7 +94,13 @@ func (r *Restarter) Schedule() (string, error) {
 		if err := r.run("systemctl", args...); err != nil {
 			r.logger.Error("self restart failed", "unit", r.unit, "err", err)
 			r.pending.Store(false)
+			return
 		}
+		// Reset pending after a grace window so a dropped restart job never
+		// blocks future Schedule calls permanently.
+		time.AfterFunc(15*time.Second, func() {
+			r.pending.Store(false)
+		})
 	})
 	return "Restart of " + r.unit + " scheduled in " + r.delay.String() +
 		". This server stops right after this reply and systemd starts it again with the binary on disk; " +
