@@ -213,7 +213,7 @@ func (u *UI) API() http.Handler {
 func apiScope(r *http.Request) auth.Scope {
 	p := r.URL.Path
 	switch {
-	case strings.HasPrefix(p, "/settings"), strings.HasPrefix(p, "/update"), p == "/restart", p == "/workspaces/browse":
+	case strings.HasPrefix(p, "/settings"), strings.HasPrefix(p, "/config"), strings.HasPrefix(p, "/update"), p == "/restart", p == "/workspaces/browse":
 		return auth.ScopeAdmin
 	case r.Method == http.MethodGet || r.Method == http.MethodHead:
 		return auth.ScopeRead
@@ -263,6 +263,7 @@ func (u *UI) addSettingsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /yolo/enable", u.handleEnableYolo)
 	mux.HandleFunc("POST /yolo/disable", u.handleDisableYolo)
 	mux.HandleFunc("POST /restart", u.handleRestart)
+	u.addConfigBundleRoutes(mux)
 	u.addUpdateRoutes(mux)
 }
 

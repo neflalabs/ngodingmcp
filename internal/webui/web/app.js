@@ -929,6 +929,67 @@ $("btnRestartServer").addEventListener("click", restartServer);
 $("btnCancelSettings").addEventListener("click", () => $("settingsModal").close());
 $("btnSaveSettings").addEventListener("click", saveSettings);
 
+const btnExportBundle = $("btnExportConfigBundle");
+if (btnExportBundle) {
+  btnExportBundle.addEventListener("click", async () => {
+    const ok = await uiConfirm(
+      "This bundle contains sensitive credentials (token, client tokens, OAuth signing keys, and env secrets). Store the downloaded file safely. Export now?",
+      { title: "Export portable config", confirmText: "Export" }
+    );
+    if (!ok) return;
+    const statusEl = $("configBundleStatus");
+    const setStatus = (msg) => {
+      if (!statusEl) return;
+      statusEl.textContent = msg;
+      statusEl.classList.remove("hidden");
+    };
+    btnExportBundle.disabled = true;
+    setStatus("Generating portable bundle…");
+    try {
+      const res = await fetch("api/config/export", {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      if (!res.ok) {
+        let detail = res.statusText || ("HTTP " + res.status);
+        try {
+          const data = await res.json();
+          if (data && data.error) detail = data.error;
+        } catch {}
+        throw new Error(detail);
+      }
+      const disp = res.headers.get("Content-Disposition") || "";
+      const match = disp.match(/filename="([^"]+)"/);
+      const filename = match ? match[1] : "ngodingmcp-portable.tar.gz";
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setStatus("Downloaded " + filename + ".");
+    } catch (err) {
+      setStatus("Export failed: " + err.message);
+      await uiAlert("Export failed: " + err.message, { title: "Portable config" });
+    } finally {
+      btnExportBundle.disabled = false;
+    }
+  });
+}
+
+const btnImportBundle = $("btnImportConfigBundle");
+if (btnImportBundle) {
+  btnImportBundle.addEventListener("click", async () => {
+    await uiAlert(
+      "Importing while the server is running is blocked to protect OAuth state. Stop the server first, preview with `ngodingmcp import --dry-run <file>`, then run `ngodingmcp import <file>`.",
+      { title: "Import portable config" }
+    );
+  });
+}
+
 $("btnSave").addEventListener("click", saveFile);
 $("btnNewFile").addEventListener("click", newFile);
 $("btnNewFolder").addEventListener("click", newFolder);

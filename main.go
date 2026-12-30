@@ -34,6 +34,8 @@ App commands:
   serve [flags]      Start the HTTP server in the foreground
   tui [flags]        Open the terminal control panel (--root, --addr, --token, --lan)
   key [subcommand]   Manage API keys
+  export [--out f]   Export portable config bundle (no workspaces)
+  import [flags] f   Import portable config bundle (dry-run supported)
   version            Print the version, commit and build time
   help               Show this help
 
@@ -67,6 +69,10 @@ func main() {
 		runTUIOrDie(args[1:])
 	case "key":
 		os.Exit(runKeyCommand(args[1:], os.Stdout, os.Stderr))
+	case "export":
+		os.Exit(runExportCommand(args[1:], os.Stdout, os.Stderr))
+	case "import":
+		os.Exit(runImportCommand(args[1:], os.Stdin, os.Stdout, os.Stderr))
 	case "install", "-d", "--daemon", "uninstall", "stop", "restart", "status", "logs":
 		os.Exit(runServiceCommand(args[0], args[1:], os.Stdout, os.Stderr))
 	case "version", "-version", "--version", "-v":

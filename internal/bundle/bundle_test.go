@@ -1,0 +1,178 @@
+package bundle
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"ngodingmcp/internal/config"
+)
+
+func TestExportAndImportRoundTrip(t *testing.T) {
+	srcDir := t.TempDir()
+	dstDir := t.TempDir()
+	archive := filepath.Join(t.TempDir(), "portable.tar.gz")
+
+	// Seed source config with workspace paths, auth, and forbidden runtime files.
+	srcCfg := config.Config{
+		Root:           "/old/root",
+		Addr:           "127.0.0.1:8080",
+		Token:          "src-token",
+		AllowSensitive: true,
+		Workspaces:     []config.SavedWorkspace{{Name: "old", Path: "/old/ws"}},
+		WorkspaceRoots: []string{"/old/dev"},
+	}
+	rawCfg, _ := json.MarshalIndent(srcCfg, "", "  ")
+	if err := os.WriteFile(filepath.Join(srcDir, "config.json"), rawCfg, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(srcDir, "keys.json"), []byte(`{"keys":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(srcDir, "oauth.json"), []byte(`{"clients":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(srcDir, "env"), []byte("GH_TOKEN=abc\nSSH_AUTH_SOCK=/tmp/sock\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Forbidden files must NOT be exported.
+	for _, f := range []string{"processes.json", "ui-sessions.json", "audit.jsonl", "onboarding_pin", "updater.json"} {
+		_ = os.WriteFile(filepath.Join(srcDir, f), []byte("secret"), 0o600)
+	}
+	skillDir := filepath.Join(srcDir, "skills", "demo")
+	if err := os.MkdirAll(skillDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(skillDir, "run.sh"), []byte("#!/bin/sh\necho ok\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Symlink inside skills must be skipped on export.
+	_ = os.Symlink("/etc/passwd", filepath.Join(skillDir, "evil-link"))
+
+	exp, err := Export(ExportOptions{ConfigDir: srcDir, OutPath: archive})
+	if err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	if fi, err := os.Stat(archive); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("expected archive mode 0600, err=%v mode=%o", err, fi.Mode().Perm())
+	}
+	for _, f := range exp.Files {
+		if strings.Contains(f, "processes.json") || strings.Contains(f, "audit.jsonl") || strings.Contains(f, "evil-link") {
+			t.Fatalf("forbidden file leaked into bundle: %s", f)
+		}
+	}
+
+	// Seed destination with local workspace and local-only skill.
+	dstCfg := config.Config{
+		Root:           "/new/root",
+		Token:          "dst-token",
+		Addr:           "0.0.0.0:9090",
+		Workspaces:     []config.SavedWorkspace{{Name: "new", Path: "/new/ws"}},
+		WorkspaceRoots: []string{"/new/dev"},
+	}
+	rawDst, _ := json.MarshalIndent(dstCfg, "", "  ")
+	if err := os.WriteFile(filepath.Join(dstDir, "config.json"), rawDst, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	localSkill := filepath.Join(dstDir, "skills", "local-only")
+	_ = os.MkdirAll(localSkill, 0o700)
+	_ = os.WriteFile(filepath.Join(localSkill, "SKILL.md"), []byte("keep me"), 0o600)
+
+	// DryRun must not write oauth.json or keys.json.
+	dry, err := Import(ImportOptions{
+		ConfigDir:   dstDir,
+		ArchivePath: archive,
+		DryRun:      true,
+	})
+	if err != nil || !dry.DryRun {
+		t.Fatalf("DryRun failed: %v %+v", err, dry)
+	}
+	if _, err := os.Stat(filepath.Join(dstDir, "keys.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("DryRun unexpectedly created keys.json")
+	}
+
+	// Full import with --new-identity and --keep-local-auth.
+	imp, err := Import(ImportOptions{
+		ConfigDir:     dstDir,
+		ArchivePath:   archive,
+		NewIdentity:   true,
+		KeepLocalAuth: true,
+	})
+	if err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	if imp.RootEmpty {
+		t.Fatalf("expected RootEmpty=false when destination has /new/root")
+	}
+	if _, err := os.Stat(filepath.Join(dstDir, "oauth.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("--new-identity must skip oauth.json")
+	}
+	gotRaw, err := os.ReadFile(filepath.Join(dstDir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotCfg config.Config
+	if err := json.Unmarshal(gotRaw, &gotCfg); err != nil {
+		t.Fatal(err)
+	}
+	if gotCfg.Root != "/new/root" || len(gotCfg.Workspaces) != 1 || gotCfg.Workspaces[0].Name != "new" {
+		t.Fatalf("local workspaces were not preserved: %+v", gotCfg)
+	}
+	if gotCfg.Token != "dst-token" {
+		t.Fatalf("--keep-local-auth did not preserve local token: %+v", gotCfg)
+	}
+	if !gotCfg.AllowSensitive {
+		t.Fatalf("portable AllowSensitive was not applied")
+	}
+	// Check executable bit preserved on skill script.
+	runInfo, err := os.Stat(filepath.Join(dstDir, "skills", "demo", "run.sh"))
+	if err != nil || runInfo.Mode().Perm() != 0o700 {
+		t.Fatalf("expected skill run.sh mode 0700, err=%v mode=%o", err, runInfo.Mode().Perm())
+	}
+	// Local-only skill must remain untouched.
+	if _, err := os.Stat(filepath.Join(localSkill, "SKILL.md")); err != nil {
+		t.Fatalf("local-only skill was removed")
+	}
+}
+
+func TestImportRefusesWhenServerRunning(t *testing.T) {
+	_, err := Import(ImportOptions{
+		ConfigDir:     t.TempDir(),
+		ArchivePath:   "nonexistent.tar.gz",
+		ServerRunning: func() bool { return true },
+	})
+	if !errors.Is(err, ErrServerRunning) {
+		t.Fatalf("expected ErrServerRunning, got %v", err)
+	}
+}
+
+func TestRejectsTraversalAndSymlink(t *testing.T) {
+	makeArchive := func(name string, typeflag byte) string {
+		var buf bytes.Buffer
+		gw := gzip.NewWriter(&buf)
+		tw := tar.NewWriter(gw)
+		_ = tw.WriteHeader(&tar.Header{Name: name, Typeflag: typeflag, Mode: 0o600, Size: 2})
+		_, _ = tw.Write([]byte("hi"))
+		_ = tw.Close()
+		_ = gw.Close()
+		p := filepath.Join(t.TempDir(), "bad.tar.gz")
+		_ = os.WriteFile(p, buf.Bytes(), 0o600)
+		return p
+	}
+
+	if _, err := Inspect(makeArchive("../escape", tar.TypeReg)); !errors.Is(err, ErrInvalidBundle) {
+		t.Fatalf("expected ErrInvalidBundle for traversal, got %v", err)
+	}
+	if _, err := Inspect(makeArchive("skills/link", tar.TypeSymlink)); !errors.Is(err, ErrInvalidBundle) {
+		t.Fatalf("expected ErrInvalidBundle for symlink, got %v", err)
+	}
+	if _, err := Inspect(makeArchive("processes.json", tar.TypeReg)); !errors.Is(err, ErrInvalidBundle) {
+		t.Fatalf("expected ErrInvalidBundle for disallowed file, got %v", err)
+	}
+}
