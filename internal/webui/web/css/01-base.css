@@ -148,6 +148,8 @@ button.primary:hover:not(:disabled) { background: var(--primary-hover-bg); }
 button.ghost { background: transparent; }
 button.danger { color: var(--danger); }
 button.danger:hover:not(:disabled) { background: var(--danger-hover-bg); border-color: var(--danger-hover-border); }
+button.danger.solid { background: var(--danger); border-color: var(--danger); color: var(--on-accent); }
+button.danger.solid:hover:not(:disabled) { background: var(--danger); border-color: var(--danger); filter: brightness(0.92); color: var(--on-accent); }
 
 input, textarea {
   font: inherit;

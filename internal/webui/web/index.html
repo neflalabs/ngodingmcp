@@ -19,7 +19,7 @@
 </head>
 <body>
 <header class="topbar">
-  <button id="btnSidebar" class="ghost sidebar-toggle" type="button" title="Collapse sidebar (Ctrl+B)" aria-controls="sidebar" aria-expanded="true"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
+  <button id="btnSidebar" class="ghost sidebar-toggle" type="button" title="Collapse sidebar (Ctrl+B)" aria-label="Toggle sidebar" aria-controls="sidebar" aria-expanded="true"><svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg></button>
   <div class="brand" title="NgodingMCP" aria-label="NgodingMCP"><img class="brand-logo" src="/static/favicon.svg" alt="" width="24" height="24"></div>
   <button id="btnWorkspaces" class="ghost ws-switch hidden" type="button" title="Switch workspace (Alt+W / g w)" aria-keyshortcuts="Alt+W">
     <svg class="icon ws-icon" aria-hidden="true"><use href="#i-folder"/></svg>
@@ -62,7 +62,7 @@
       <div class="proc-head">
         <span>Processes</span>
         <span class="proc-actions">
-          <button id="btnRefreshProc" class="ghost icon-only" title="Refresh processes"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+          <button id="btnRefreshProc" class="ghost icon-only" title="Refresh processes" aria-label="Refresh processes"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
           <button id="btnClearExitedProc" class="ghost icon-only" title="Clear exited processes" aria-label="Clear exited processes"><svg class="icon" aria-hidden="true"><use href="#i-broom"/></svg></button>
           <button id="btnStopAllProc" class="ghost danger" title="Stop all processes"><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg><span class="btn-label">All</span></button>
         </span>
@@ -306,7 +306,7 @@
               <input id="logsSearch" class="logs-search" type="search" placeholder="Filter tool, path, IP…" autocomplete="off" spellcheck="false" aria-label="Filter logs">
               <label class="proc-follow"><input type="checkbox" id="logsFollow" checked> Follow</label>
               <button type="button" id="btnLogsPause" class="ghost" title="Pause live updates">Pause</button>
-              <button type="button" id="btnLogsClear" class="ghost danger" title="Clear current view">Clear</button>
+              <button type="button" id="btnLogsClear" class="ghost" title="Clear current view">Clear</button>
             </div>
           </div>
           <div id="logsList" class="logs-list" role="log" aria-live="polite">
@@ -773,8 +773,8 @@
           <ul id="wsRootsList" class="ws-roots-list"></ul>
           <div class="ws-picker" aria-label="Folder selector">
             <div class="ws-picker-bar">
-              <button type="button" id="btnWsPickerUp" class="ghost ws-picker-icon-btn" title="Parent folder">↑</button>
-              <button type="button" id="btnWsPickerHome" class="ghost ws-picker-icon-btn" title="Home folder">~</button>
+              <button type="button" id="btnWsPickerUp" class="ghost ws-picker-icon-btn" title="Parent folder" aria-label="Parent folder">↑</button>
+              <button type="button" id="btnWsPickerHome" class="ghost ws-picker-icon-btn" title="Home folder" aria-label="Home folder">~</button>
               <code id="wsPickerPath" class="ws-picker-path" title="">~</code>
               <button type="button" id="btnWsPickerAddCurrent" class="primary ws-picker-add-cur">+ Add this</button>
             </div>

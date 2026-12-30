@@ -934,7 +934,7 @@ if (btnExportBundle) {
   btnExportBundle.addEventListener("click", async () => {
     const ok = await uiConfirm(
       "This bundle contains sensitive credentials (token, client tokens, OAuth signing keys, and env secrets). Store the downloaded file safely. Export now?",
-      { title: "Export portable config", confirmText: "Export" }
+      { title: "Export portable config", okLabel: "Export" }
     );
     if (!ok) return;
     const statusEl = $("configBundleStatus");

@@ -1006,7 +1006,7 @@ function renderAllChanges() {
 }
 
 async function clearMcpHistory() {
-  const ok = await uiConfirm("Clear all recorded code change history?", { title: "Clear Changes" });
+  const ok = await uiConfirm("Clear all recorded code change history?", { title: "Clear Changes", okLabel: "Clear", danger: true });
   if (!ok) return;
   try {
     await api("/changes", { method: "DELETE" });

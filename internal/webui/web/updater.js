@@ -614,7 +614,7 @@ async function deleteBackup(item) {
   if (!item || !item.name || updating) return;
   const ok = await uiConfirm(
     `Delete snapshot ${item.name} (${formatBytes(item.sizeBytes || 0)})? This cannot be undone.`,
-    { title: "Delete backup", okLabel: "Delete" },
+    { title: "Delete backup", okLabel: "Delete", danger: true },
   );
   if (!ok) return;
   try {
@@ -631,7 +631,7 @@ async function pruneBackups() {
   if (updating) return;
   const ok = await uiConfirm(
     "Remove older .nfla.prev snapshots and keep only the 3 newest?",
-    { title: "Prune old backups", okLabel: "Prune" },
+    { title: "Prune old backups", okLabel: "Prune", danger: true },
   );
   if (!ok) return;
   try {

@@ -39,14 +39,18 @@ function show(kind, message, options = {}) {
     input.placeholder = options.placeholder || "";
     input.setAttribute("aria-label", options.title || (kind === "prompt" ? "Input" : "Value"));
     const ok = $("uiDialogOk");
+    const cancel = $("uiDialogCancel");
     ok.textContent = options.okLabel || "OK";
     ok.classList.toggle("danger", !!options.danger);
+    ok.classList.toggle("solid", !!options.danger);
     ok.classList.toggle("primary", !options.danger);
-    $("uiDialogCancel").classList.toggle("hidden", kind === "alert");
+    cancel.classList.toggle("hidden", kind === "alert");
     dlg.showModal();
     if (wantsInput) {
       input.focus();
       input.select();
+    } else if (options.danger && kind !== "alert") {
+      cancel.focus();
     } else {
       ok.focus();
     }
