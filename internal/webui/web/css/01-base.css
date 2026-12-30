@@ -50,6 +50,21 @@
   --backdrop: rgba(0, 0, 0, 0.7);
   --shadow: rgba(0, 0, 0, 0.6);
   --log-bg: #0b0d11;
+
+  --r-xs: 4px;
+  --r-sm: 7px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-pill: 999px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 320ms;
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
 }
 
 :root[data-theme="light"] {
@@ -126,7 +141,7 @@ button {
   justify-content: center;
   gap: 6px;
   cursor: pointer;
-  transition: background .15s, border-color .15s, opacity .15s;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out), transform 100ms var(--ease-out);
 }
 #iconSprite { display: none; }
 .icon {
@@ -142,7 +157,22 @@ button {
   vertical-align: -2px;
 }
 button:hover:not(:disabled) { background: var(--btn-hover-bg); border-color: var(--btn-hover-border); }
+button:active:not(:disabled):not(.ob-seg) { transform: translateY(1px); }
 button:disabled { opacity: .4; cursor: default; }
+button[aria-busy="true"] { cursor: progress; }
+button[aria-busy="true"]:not(.busy)::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: btnSpin 0.6s linear infinite;
+}
+@keyframes btnSpin {
+  to { transform: rotate(360deg); }
+}
 button.primary { background: var(--primary-bg); border-color: var(--primary-border); color: var(--accent); }
 button.primary:hover:not(:disabled) { background: var(--primary-hover-bg); }
 button.ghost { background: transparent; }

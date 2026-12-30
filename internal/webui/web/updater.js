@@ -311,6 +311,7 @@ async function checkForUpdates() {
   const btn = $("btnCheckUpdates");
   if (btn) {
     btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
     btn.textContent = "Checking…";
   }
   setUpdateProgress(true, "Checking GitHub Releases…", "Please wait", null, "checking");
@@ -327,6 +328,7 @@ async function checkForUpdates() {
     setStatus("update check failed: " + err.message, true);
     await refreshUpdateStatus();
   } finally {
+    if (btn) btn.removeAttribute("aria-busy");
     if (!updating) setUpdateProgress(false);
     const minCooldown = Date.now() + CHECK_COOLDOWN_MS;
     if (checkCooldownUntil < minCooldown) checkCooldownUntil = minCooldown;

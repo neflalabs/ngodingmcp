@@ -28,7 +28,7 @@
 }
 .settings-tab:hover { color: var(--text); }
 .settings-tab:focus-visible {
-  outline: 1px solid var(--accent);
+  outline: 2px solid var(--accent-2);
   outline-offset: -2px;
   border-radius: 4px;
 }

@@ -169,14 +169,14 @@
   justify-content: center;
   gap: 8px;
   background: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
   border-color: var(--accent);
   font-weight: 600;
   border-radius: 6px;
   transition: filter 150ms ease, transform 100ms ease;
 }
 :root:not([data-theme="light"]) .login-card button[type="submit"] {
-  color: #0b0d10;
+  color: var(--on-accent);
 }
 .login-card button[type="submit"]:hover:not(:disabled) { filter: brightness(1.06); }
 .login-card button[type="submit"]:active:not(:disabled) { transform: scale(0.98); }

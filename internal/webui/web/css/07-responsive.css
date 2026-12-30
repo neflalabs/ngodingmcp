@@ -2,9 +2,21 @@
 .mobile-only { display: none; }
 .sidebar-backdrop { display: none; }
 
-/* Touch devices have no hover state: keep tree action buttons visible. */
+/* Touch devices have no hover state: keep tree action buttons visible and enlarge primary targets. */
 @media (hover: none), (pointer: coarse) {
   .node-actions { display: flex; flex-shrink: 0; }
+  .top-actions button,
+  .sidebar-toggle,
+  .ws-switch,
+  .modal-actions button,
+  .consent-actions button,
+  .editor-actions button {
+    min-height: 44px;
+  }
+  .top-actions .icon-only,
+  .sidebar-toggle {
+    min-width: 44px;
+  }
 }
 
 /* Tablet / split-screen: keep the topbar compact before full mobile mode kicks in. */
@@ -18,6 +30,7 @@
     mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent 100%);
   }
   .topbar::-webkit-scrollbar { display: none; }
+  .topbar :focus-visible { outline-offset: -2px; }
   .topbar > * { flex-shrink: 0; }
   .top-actions { gap: 6px; margin-left: auto; }
   .top-actions button { padding: 5px 8px; }
@@ -231,4 +244,59 @@ height: calc(100dvh - 46px);
   .stats-grid { grid-template-columns: 1fr 1fr; }
   .consent-actions { flex-direction: column; }
   .consent-actions button { padding: 12px; }
+}
+
+/* Short landscape phones/tablets: reclaim vertical space and switch sidebar to a drawer. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .topbar {
+    height: 40px;
+    padding: 0 max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left));
+  }
+  .topbar :focus-visible { outline-offset: -2px; }
+  .top-actions button,
+  .sidebar-toggle,
+  .ws-switch { min-height: 36px; }
+  .top-actions .icon-only,
+  .sidebar-toggle { min-width: 36px; }
+  .layout {
+    position: relative;
+    display: block;
+    height: calc(100vh - 40px);
+    height: calc(100dvh - 40px);
+  }
+  .layout.sidebar-collapsed {
+    display: block;
+  }
+  .sidebar {
+    position: fixed;
+    top: 40px;
+    left: 0;
+    bottom: 0;
+    width: min(70vw, 300px);
+    z-index: 40;
+    box-shadow: 8px 0 28px var(--shadow);
+    transform: translateX(0);
+    transition: transform .2s ease, visibility .2s ease;
+    visibility: visible;
+  }
+  .layout.sidebar-collapsed .sidebar {
+    transform: translateX(-105%);
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 40px 0 0 0;
+    background: var(--backdrop);
+    z-index: 30;
+    opacity: 1;
+    transition: opacity .2s ease;
+  }
+  .layout.sidebar-collapsed .sidebar-backdrop {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .sidebar-resizer { display: none; }
+  .modal-content { max-height: 92dvh; }
 }
