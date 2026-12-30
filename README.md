@@ -12,7 +12,7 @@
 
 [![Go](https://img.shields.io/badge/Go-1.27.4+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![Release](https://img.shields.io/github/v/release/neflalabs/ngodingmcp)](https://github.com/neflalabs/ngodingmcp/releases)
-[![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
 [![Trakteer](https://img.shields.io/badge/Trakteer-Support%20Me-be1e2d)](https://trakteer.id/neflalabs)
 
 </div>
@@ -149,7 +149,7 @@ Compatible with **Sesame AI**, **Google**, **Claude (Anthropic)**, and **ChatGPT
 
 ## License
 
-NgodingMCP is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+NgodingMCP is licensed under the **GNU Affero General Public License v3.0 only (AGPL-3.0-only)** — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
 
 For commercial / dual licensing, trademarks, contributor terms, and governing law, see [`TERMS.md`](TERMS.md) (English) or [`LICENSE.id.md`](LICENSE.id.md) (Bahasa Indonesia).
 
