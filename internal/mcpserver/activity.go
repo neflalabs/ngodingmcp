@@ -38,6 +38,10 @@ func ActivityMiddleware(logger *slog.Logger, namespace string) mcp.Middleware {
 
 // AuditMiddleware writes one JSONL audit entry per tools/call when l is non-nil.
 func AuditMiddleware(l *audit.Logger, namespace string) mcp.Middleware {
+	return auditMiddleware(l, namespace, "")
+}
+
+func auditMiddleware(l *audit.Logger, namespace, defaultRoot string) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			if l == nil || method != "tools/call" {
@@ -85,6 +89,11 @@ func AuditMiddleware(l *audit.Logger, namespace string) mcp.Middleware {
 					if canon := canonicalizeRoot(sc.Workspace.Root()); canon != "" {
 						entry.RootKey = handoff.KeyForRoot(canon)
 					}
+				}
+			}
+			if entry.RootKey == "" && defaultRoot != "" {
+				if canon := canonicalizeRoot(defaultRoot); canon != "" {
+					entry.RootKey = handoff.KeyForRoot(canon)
 				}
 			}
 			if err := l.Record(entry); err != nil {

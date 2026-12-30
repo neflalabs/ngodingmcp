@@ -189,7 +189,7 @@ func NewWithOptions(ws Workspace, version string, opts Options) *mcp.Server {
 		s.AddReceivingMiddleware(activityMiddleware(opts.Logger, namespace))
 	}
 	if opts.Audit != nil {
-		s.AddReceivingMiddleware(AuditMiddleware(opts.Audit, namespace))
+		s.AddReceivingMiddleware(auditMiddleware(opts.Audit, namespace, ws.Root()))
 	}
 
 	return s

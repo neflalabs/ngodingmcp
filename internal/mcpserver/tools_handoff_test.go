@@ -12,6 +12,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"ngodingmcp/internal/audit"
 	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/handoff"
 	"ngodingmcp/internal/workspace"
@@ -253,5 +254,76 @@ func TestHandoffToolRoundTripAndSchemaBudget(t *testing.T) {
 	}
 	if len(corruptSnap.Unavailable) != 1 || corruptSnap.Unavailable[0] != "note" {
 		t.Fatalf("expected unavailable=[note], got %v", corruptSnap.Unavailable)
+	}
+}
+
+func TestHandoffLastActivityEndToEnd(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	ws, err := workspace.New(root, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := handoff.NewStore(t.TempDir())
+	auditLogger := audit.New(filepath.Join(t.TempDir(), "audit.jsonl"))
+
+	srv := NewWithOptions(ws, "test", Options{
+		Handoff: store,
+		Audit:   auditLogger,
+	})
+	st, ct := mcp.NewInMemoryTransports()
+	if _, err := srv.Connect(ctx, st, nil); err != nil {
+		t.Fatal(err)
+	}
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	session, err := client.Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = session.Close() }()
+
+	// 1. Mutating call that must be recorded as last_activity
+	wRes, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "write_file",
+		Arguments: map[string]any{"path": "note.txt", "content": "hello world\n"},
+	})
+	if err != nil || wRes.IsError {
+		t.Fatalf("write_file failed: err=%v res=%+v", err, wRes)
+	}
+	// 2. Dry-run edit must be ignored by last_activity
+	if _, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name: "edit_file",
+		Arguments: map[string]any{
+			"path":    "note.txt",
+			"dry_run": true,
+			"edits":   []map[string]any{{"old": "hello", "new": "hi"}},
+		},
+	}); err != nil {
+		t.Fatalf("edit_file dry_run failed: %v", err)
+	}
+	// 3. Read-only call must be ignored by last_activity
+	if _, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "read_file",
+		Arguments: map[string]any{"path": "note.txt"},
+	}); err != nil {
+		t.Fatalf("read_file failed: %v", err)
+	}
+
+	getRes, err := session.CallTool(ctx, &mcp.CallToolParams{
+		Name:      "handoff",
+		Arguments: map[string]any{"action": "get"},
+	})
+	if err != nil || getRes.IsError {
+		t.Fatalf("handoff get failed: err=%v res=%+v", err, getRes)
+	}
+	var snap handoff.PickupSnapshot
+	if err := json.Unmarshal([]byte(getRes.Content[0].(*mcp.TextContent).Text), &snap); err != nil {
+		t.Fatalf("unmarshal snapshot: %v", err)
+	}
+	if snap.LastActivity == nil {
+		t.Fatal("expected LastActivity from audit.jsonl, got nil")
+	}
+	if snap.LastActivity.Tool != "write_file" || snap.LastActivity.Target != "note.txt" || snap.LastActivity.Result != "ok" {
+		t.Fatalf("unexpected LastActivity: %+v", snap.LastActivity)
 	}
 }
