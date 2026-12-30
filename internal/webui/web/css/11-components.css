@@ -313,6 +313,13 @@
   .ui-toggle-track {
     margin-top: 2px;
   }
+  .ui-toggle.is-compact {
+    align-items: center;
+    gap: 7px;
+  }
+  .ui-toggle.is-compact .ui-toggle-track {
+    margin-top: 0;
+  }
 }
 
 @media (max-width: 480px) {

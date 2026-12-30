@@ -165,7 +165,7 @@
 }
 .sidebar-resizer:hover,
 .layout.sidebar-resizing .sidebar-resizer {
-  background: var(--accent, #ffd55e);
+  background: var(--accent);
   opacity: 0.65;
 }
 .layout.sidebar-collapsed .sidebar-resizer { display: none; }

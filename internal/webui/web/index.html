@@ -38,7 +38,7 @@
     </button>
     <button id="btnSettings" class="ghost" type="button" title="Server settings (Alt+, / g s)" aria-keyshortcuts="Alt+,"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-settings"/></svg><span class="btn-label">Settings</span></button>
     <button id="btnActivityHistory" class="ghost changes-btn logs-btn" type="button" title="History &amp; Logs (Alt+H / g h)" aria-keyshortcuts="Alt+H"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-activity"/></svg><span class="btn-label">History</span><span class="changes-badge hidden" id="changesBadge" aria-label="unread changes">0</span><span class="logs-status-dot" id="logsStatusDot" aria-hidden="true"></span></button>
-    <button id="btnTheme" class="ghost theme-toggle" type="button" data-theme-toggle title="Toggle theme (Alt+T)" aria-keyshortcuts="Alt+T"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg></button>
+    <button id="btnTheme" class="ghost theme-toggle" type="button" data-theme-toggle title="Toggle theme (Alt+T)" aria-label="Toggle theme" aria-keyshortcuts="Alt+T"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg></button>
     <form id="logoutForm" method="post" action="/logout"><button class="ghost" type="submit" title="Logout"><svg class="icon btn-icon" aria-hidden="true"><use href="#i-logout"/></svg><span class="btn-label">Logout</span></button></form>
   </div>
 </header>
@@ -570,11 +570,11 @@
         <div class="form-group settings-bundle-box">
           <label>Portable config backup</label>
           <div class="upload-hint">Exports <code>config.json</code> (without workspace paths), <code>keys.json</code>, <code>oauth.json</code>, filtered <code>env</code>, and <code>skills/</code> as a <code>.tar.gz</code> bundle. Contains sensitive credentials—store safely.</div>
-          <div class="row-actions" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
+          <div class="row-actions settings-bundle-actions">
             <button type="button" class="ghost" id="btnExportConfigBundle">Export bundle</button>
             <button type="button" class="ghost" id="btnImportConfigBundle">Import via CLI</button>
           </div>
-          <div class="upload-hint hidden" id="configBundleStatus" role="status" aria-live="polite" style="margin-top:6px;"></div>
+          <div class="upload-hint settings-bundle-status hidden" id="configBundleStatus" role="status" aria-live="polite"></div>
         </div>
       </section>
 
@@ -656,7 +656,10 @@
       </section>
     </div>
     <div class="settings-footer">
-      <p class="upload-hint restart-note">Saved to <code>config.json</code>. Most changes need a restart.</p>
+      <div class="settings-footer-note">
+        <p class="upload-hint restart-note">Saved to <code>config.json</code>. Most changes need a restart.</p>
+        <span id="settingsDirtyBadge" class="settings-dirty-badge hidden" role="status" aria-live="polite">Unsaved changes</span>
+      </div>
       <div class="modal-actions">
         <button type="button" class="ghost" id="btnRestartServer">Restart server</button>
         <button type="button" class="ghost" id="btnCancelSettings">Cancel</button>

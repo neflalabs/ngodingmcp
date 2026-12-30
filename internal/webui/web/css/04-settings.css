@@ -219,7 +219,7 @@
   color: var(--muted);
   font-style: italic;
 }
-@media (max-width: 600px) {
+@media (max-width: 720px) {
   .rules-grid {
     grid-template-columns: 1fr;
   }
@@ -841,7 +841,7 @@ progress.stats-bar::-moz-progress-bar {
   border-top: 1px solid var(--border);
   margin: 0;
 }
-@media (max-width: 600px) {
+@media (max-width: 720px) {
   .settings-check-grid {
     grid-template-columns: 1fr;
   }
@@ -851,4 +851,29 @@ progress.stats-bar::-moz-progress-bar {
   .settings-rtk-grid .form-group:first-child {
     grid-column: 1 / -1;
   }
+}
+.settings-bundle-actions {
+  margin-top: var(--space-2);
+  display: flex;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.settings-bundle-status {
+  margin-top: 6px;
+}
+.settings-footer-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.settings-dirty-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--warning);
+  border: 1px solid var(--dirty-border);
+  border-radius: var(--r-pill);
+  padding: 1px 8px;
+  white-space: nowrap;
 }

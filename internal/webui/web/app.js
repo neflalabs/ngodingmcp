@@ -480,6 +480,7 @@ function renderClientTokens() {
     li.appendChild(actions);
     list.appendChild(li);
   });
+  updateSettingsDirtyUI();
 }
 
 function setTokenInputVisible(inputId, btnId, visible) {
@@ -547,6 +548,7 @@ function renderTierPreview() {
       !arraysEqual(settingsPreviewDeny, settingsInitialDeny);
     $("tierRestartBadge").classList.toggle("hidden", !dirty);
   }
+  updateSettingsDirtyUI();
 }
 
 function renderRuleList(listId, items, isDeny) {
@@ -630,10 +632,107 @@ function bindSettingsUI() {
       }
     });
   }
+  const settingsModal = $("settingsModal");
+  if (settingsModal) {
+    const onDirtyInput = (ev) => {
+      if (ev.target && ev.target.id === "settingsAutoUpdateCheck") return;
+      updateSettingsDirtyUI();
+    };
+    settingsModal.addEventListener("input", onDirtyInput);
+    settingsModal.addEventListener("change", onDirtyInput);
+    settingsModal.addEventListener("cancel", (ev) => {
+      ev.preventDefault();
+      requestCloseSettings();
+    });
+  }
 }
 
 const MASKED_TOKEN = "••••••••";
 let settingsRevealedToken = null;
+let settingsInitialSnapshot = "";
+let settingsDirtyModalPending = false;
+
+function getSettingsSnapshot() {
+  const rawToken = $("settingsToken") ? $("settingsToken").value.trim() : "";
+  const token =
+    settingsRevealedToken !== null && rawToken === settingsRevealedToken
+      ? MASKED_TOKEN
+      : rawToken;
+  const disableTools = Array.from(
+    document.querySelectorAll('input[name="settingsDisableTools"]:checked'),
+    (el) => el.value,
+  ).sort();
+  const trustedProxies = ($("settingsTrustedProxies")?.value || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return JSON.stringify({
+    addr: $("settingsAddr")?.value.trim() || "",
+    token,
+    clientTokens: settingsClientTokens.map((ct) => ({
+      label: ct.label || "",
+      token: ct.token || "",
+    })),
+    newClientLabel: $("settingsNewClientLabel")?.value.trim() || "",
+    newClientToken: $("settingsNewClientToken")?.value.trim() || "",
+    loginFlashbang: $("settingsLoginFlashbang") ? !!$("settingsLoginFlashbang").checked : true,
+    runEnabled: $("settingsRun") ? !!$("settingsRun").checked : false,
+    runTier: settingsPreviewTier,
+    runCustomAllow: [...settingsPreviewAllow],
+    customAllowDraft: $("customAllowInput")?.value.trim() || "",
+    runCustomDeny: [...settingsPreviewDeny],
+    customDenyDraft: $("customDenyInput")?.value.trim() || "",
+    allowSensitive: $("settingsSensitive") ? !!$("settingsSensitive").checked : false,
+    lockScripts: $("settingsLockScripts") ? !!$("settingsLockScripts").checked : false,
+    allowDownload: $("settingsDownload") ? !!$("settingsDownload").checked : false,
+    disableTools,
+    rtk: {
+      enabled: $("settingsRTKEnabled") ? !!$("settingsRTKEnabled").checked : true,
+      mode: $("settingsRTKMode") ? $("settingsRTKMode").value : "balanced",
+      headLines: $("settingsRTKHeadLines") ? Number($("settingsRTKHeadLines").value) || 40 : 40,
+      tailLines: $("settingsRTKTailLines") ? Number($("settingsRTKTailLines").value) || 40 : 40,
+      applyToProcess: $("settingsRTKProcess") ? !!$("settingsRTKProcess").checked : false,
+    },
+    publicUrl: $("settingsPublicURL")?.value.trim() || "",
+    trustedProxies,
+    oauth: $("settingsOAuth") ? !!$("settingsOAuth").checked : false,
+  });
+}
+
+function isSettingsDirty() {
+  return Boolean(
+    $("settingsModal")?.open &&
+      settingsInitialSnapshot &&
+      getSettingsSnapshot() !== settingsInitialSnapshot,
+  );
+}
+
+function updateSettingsDirtyUI() {
+  const badge = $("settingsDirtyBadge");
+  if (!badge) return;
+  badge.classList.toggle("hidden", !isSettingsDirty());
+}
+
+async function requestCloseSettings() {
+  const modal = $("settingsModal");
+  if (!modal || !modal.open || settingsDirtyModalPending) return;
+  if (isSettingsDirty()) {
+    settingsDirtyModalPending = true;
+    try {
+      const ok = await uiConfirm("Discard unsaved settings changes?", {
+        title: "Unsaved changes",
+        okLabel: "Discard",
+        danger: true,
+      });
+      if (!ok) return;
+    } finally {
+      settingsDirtyModalPending = false;
+    }
+  }
+  settingsInitialSnapshot = "";
+  updateSettingsDirtyUI();
+  modal.close();
+}
 
 function setSettingsTokenVisible(visible) {
   setTokenInputVisible("settingsToken", "btnToggleSettingsToken", visible);
@@ -714,7 +813,9 @@ async function openSettingsModal() {
     renderRuleList("customDenyList", settingsPreviewDeny, true);
     syncSettingsComponents();
     switchSettingsTab("general");
+    settingsInitialSnapshot = getSettingsSnapshot();
     $("settingsModal").showModal();
+    updateSettingsDirtyUI();
   } catch (err) {
     setStatus("settings: " + err.message, true);
   } finally {
@@ -779,6 +880,8 @@ async function saveSettings() {
         rtk,
       },
     });
+    settingsInitialSnapshot = getSettingsSnapshot();
+    updateSettingsDirtyUI();
     $("settingsModal").close();
     setStatus("settings saved — most changes apply after restart", false);
   } catch (err) {
@@ -926,9 +1029,9 @@ if ($("btnAddClientToken")) {
     setTokenInputVisible("settingsNewClientToken", "btnToggleNewClientToken", false);
   });
 }
-$("btnCloseSettings").addEventListener("click", () => $("settingsModal").close());
+$("btnCloseSettings").addEventListener("click", requestCloseSettings);
 $("btnRestartServer").addEventListener("click", restartServer);
-$("btnCancelSettings").addEventListener("click", () => $("settingsModal").close());
+$("btnCancelSettings").addEventListener("click", requestCloseSettings);
 $("btnSaveSettings").addEventListener("click", saveSettings);
 
 const btnExportBundle = $("btnExportConfigBundle");
@@ -1003,7 +1106,12 @@ $("btnDelete").addEventListener("click", deleteCurrent);
 // "close" event in processes.js.
 document.querySelectorAll("dialog.modal").forEach((dialog) => {
   dialog.addEventListener("click", (ev) => {
-    if (ev.target === dialog) dialog.close();
+    if (ev.target !== dialog) return;
+    if (dialog.id === "settingsModal") {
+      requestCloseSettings();
+    } else {
+      dialog.close();
+    }
   });
 });
 
@@ -1098,6 +1206,12 @@ function initComposableUI() {
     if (!el) continue;
     const ctrl = enhanceToggle(el, { compact: !!spec.compact });
     if (ctrl) syncers.push(ctrl.sync);
+  }
+
+  for (const id of ["procLogsFollow", "logsFollow", "uploadOverwrite"]) {
+    const el = $(id);
+    if (!el) continue;
+    enhanceToggle(el, { compact: true });
   }
 
   const checkGrid = document.querySelector("#settingsModal .settings-check-grid");

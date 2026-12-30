@@ -18,6 +18,8 @@ export function createInlineConfirmButton({
 
   let armed = false;
   let timer = null;
+  const hasBaseDanger = btn.classList.contains("danger");
+  const hasBaseSolid = btn.classList.contains("solid");
 
   function reset() {
     armed = false;
@@ -26,7 +28,9 @@ export function createInlineConfirmButton({
       timer = null;
     }
     btn.textContent = label;
-    btn.classList.remove("is-armed", "danger", "solid");
+    btn.classList.remove("is-armed");
+    if (!hasBaseDanger) btn.classList.remove("danger");
+    if (!hasBaseSolid) btn.classList.remove("solid");
     btn.setAttribute("aria-pressed", "false");
   }
 

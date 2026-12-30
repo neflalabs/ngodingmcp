@@ -1121,7 +1121,7 @@
 .tree-badge-N { color: var(--diff-add); }
 
 /* Responsive Tablet */
-@media (max-width: 980px) {
+@media (max-width: 1024px) {
   .changes-insp-body {
     grid-template-columns: 1fr;
     grid-template-rows: 185px minmax(0, 1fr);
