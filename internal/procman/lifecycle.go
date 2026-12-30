@@ -110,10 +110,14 @@ func (m *Manager) Restart(name string, grace time.Duration) (Info, error) {
 
 // Shutdown stops every running process and marks the manager closed.
 func (m *Manager) Shutdown(ctx context.Context) error {
+	// Acquire stateMu before closing so any in-flight saveState finishes
+	// writing before Shutdown returns. Matches saveState lock order (stateMu -> mu).
+	m.stateMu.Lock()
 	m.mu.Lock()
 	m.closed = true
 	names := append([]string(nil), m.order...)
 	m.mu.Unlock()
+	m.stateMu.Unlock()
 
 	running := make([]string, 0, len(names))
 	for _, name := range names {
