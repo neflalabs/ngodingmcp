@@ -616,10 +616,11 @@ func (m *Manager) Uninstall(ctx context.Context, opts UninstallOptions) (*Uninst
 		return res, nil
 	}
 
+	var stopErr error
 	if res.UnitExisted {
 		// Best-effort stop & disable so uninstall stays idempotent even if the
 		// unit is already stopped or disabled.
-		_, _ = m.systemctl(ctx, "stop", Unit)
+		_, stopErr = m.systemctl(ctx, "stop", Unit)
 		_, _ = m.systemctl(ctx, "disable", Unit)
 		if err := os.Remove(m.UnitPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return res, fmt.Errorf("remove %s: %w", m.UnitPath, err)
@@ -629,6 +630,11 @@ func (m *Manager) Uninstall(ctx context.Context, opts UninstallOptions) (*Uninst
 	}
 
 	if opts.Purge && res.ConfigExisted {
+		if stopErr != nil {
+			if state, _ := m.systemctl(ctx, "is-active", Unit); strings.TrimSpace(state) == "active" {
+				return res, fmt.Errorf("stop %s before purge: %w", Unit, stopErr)
+			}
+		}
 		if err := os.RemoveAll(res.ConfigDir); err != nil {
 			return res, fmt.Errorf("remove %s: %w", res.ConfigDir, err)
 		}

@@ -163,6 +163,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.errMsg = err.Error()
 					m.statusMsg = "stopped"
 					m.logs.Add("server error: " + err.Error())
+					m.stop()
 				}
 			default:
 			}
@@ -310,6 +311,9 @@ func (m *Model) start() {
 		return
 	}
 	if err := srv.Start(); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = srv.Shutdown(ctx)
+		cancel()
 		m.errMsg = m.startError(strings.TrimSpace(m.inputs[fieldAddr].Value()), err)
 		return
 	}
