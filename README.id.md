@@ -12,7 +12,7 @@
 
 [![Go](https://img.shields.io/badge/Go-1.27.4+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![Release](https://img.shields.io/github/v/release/neflalabs/ngodingmcp)](https://github.com/neflalabs/ngodingmcp/releases)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 [![Trakteer](https://img.shields.io/badge/Trakteer-Dukung%20Proyek-be1e2d)](https://trakteer.id/neflalabs)
 
 </div>
@@ -146,6 +146,14 @@ Kompatibel dengan **Sesame AI**, **Google**, **Claude (Anthropic)**, dan **ChatG
 | Sandbox & keamanan | [docs/security.id.md](docs/security.id.md) |
 | Build & versioning | [docs/versioning.id.md](docs/versioning.id.md) |
 | Arsitektur & development | [docs/development.id.md](docs/development.id.md) |
+
+## Lisensi
+
+NgodingMCP dilisensikan di bawah **GNU Affero General Public License v3.0 (AGPL-3.0)** — lihat [`LICENSE`](LICENSE) dan [`NOTICE`](NOTICE).
+
+Untuk lisensi komersial (*dual licensing*), merek dagang, ketentuan kontribusi, dan hukum yang berlaku, lihat [`LICENSE.id.md`](LICENSE.id.md) (Bahasa Indonesia) atau [`TERMS.md`](TERMS.md) (English).
+
+*Catatan: Rilis yang diterbitkan sebelum peralihan ke AGPL-3.0 tetap tunduk pada Lisensi MIT.*
 
 ## Credits
 
