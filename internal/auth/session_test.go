@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -63,5 +64,40 @@ func TestSessionStoreBound(t *testing.T) {
 	}
 	if got := s.Len(); got > maxSessions {
 		t.Fatalf("store grew past the cap: %d", got)
+	}
+}
+
+func TestSessionStoreSkipsOutOfOrderStaleSnapshot(t *testing.T) {
+	storePath := filepath.Join(t.TempDir(), "sessions.json")
+	s := NewSessionStore()
+	if err := s.EnablePersistence(storePath); err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.CreateWithRemember(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Capture an older snapshot containing the remembered session.
+	s.mu.Lock()
+	stalePath, staleData, staleSeq, ok := s.snapshotLocked()
+	s.mu.Unlock()
+	if !ok {
+		t.Fatal("expected stale snapshot to be captured")
+	}
+
+	// Revoke writes a newer snapshot without id.
+	s.Revoke(id)
+
+	// Late write of the older snapshot must be skipped.
+	s.writeSnapshot(stalePath, staleData, staleSeq)
+
+	// Reload from disk: revoked session must remain invalid.
+	reloaded := NewSessionStore()
+	if err := reloaded.EnablePersistence(storePath); err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Valid(id) {
+		t.Fatal("revoked remembered session came back after out-of-order stale snapshot write")
 	}
 }

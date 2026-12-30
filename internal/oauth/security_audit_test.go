@@ -169,3 +169,45 @@ func TestSnapshotStateCachesSigningKeyPEM(t *testing.T) {
 		t.Fatal("expected Server.signingKeyPEM to be populated after snapshot")
 	}
 }
+
+func TestRefreshRotationAllowedWhenSingleFamilyFillsConsumedCache(t *testing.T) {
+	s := newAuditTestServer(t)
+	now := time.Now()
+	clientID := "other-client"
+	rawRefresh := "other-live-refresh"
+	refreshKey := string(hashSecret(rawRefresh))
+
+	s.mu.Lock()
+	s.clients[clientID] = registeredClient{ClientID: clientID, RedirectURIs: []string{"http://127.0.0.1/cb"}}
+	s.refresh[refreshKey] = &refreshToken{
+		clientID:  clientID,
+		scope:     "workspace:read",
+		grant:     "g-other",
+		expiresAt: now.Add(time.Hour),
+	}
+	// One noisy family fills all 8192 global slots.
+	for i := 0; i < 8192; i++ {
+		s.consumed[fmt.Sprintf("noisy-%d", i)] = consumedGrant{grant: "g-noisy", exp: now.Add(time.Hour)}
+	}
+	s.mu.Unlock()
+
+	form := url.Values{
+		"grant_type":    {"refresh_token"},
+		"client_id":     {clientID},
+		"refresh_token": {rawRefresh},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/oauth/token", strings.NewReader(form.Encode()))
+	req.Host = "127.0.0.1"
+	rec := httptest.NewRecorder()
+	s.handleRefreshTokenGrant(rec, req, form)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for unrelated client when single family fills cache, got %d: %s", rec.Code, rec.Body.String())
+	}
+	s.mu.Lock()
+	consumedLen := len(s.consumed)
+	s.mu.Unlock()
+	if consumedLen != 8193 {
+		t.Fatalf("consumed map size = %d, want 8193 (must not evict unexpired markers)", consumedLen)
+	}
+}

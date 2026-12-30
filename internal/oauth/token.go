@@ -337,19 +337,36 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	const (
+		maxConsumedGlobal    = 8192
+		maxConsumedPerFamily = 1024
+	)
+
 	// Check replay-marker capacity before consuming the caller's refresh token
-	// so unexpired RFC 6819 replay markers are never evicted.
-	if len(s.consumed) >= 8192 {
+	// so unexpired RFC 6819 replay markers are never evicted. Enforce a
+	// per-family quota and a distinct-family cap so one noisy client cannot
+	// exhaust the cache and block unrelated clients.
+	if len(s.consumed) >= maxConsumedGlobal {
 		for k, v := range s.consumed {
 			if !now.Before(v.exp) {
 				delete(s.consumed, k)
 			}
 		}
-		if len(s.consumed) >= 8192 {
-			s.mu.Unlock()
-			writeTokenError(w, http.StatusServiceUnavailable, "temporarily_unavailable",
-				"refresh replay cache is full; try again shortly")
-			return
+		if len(s.consumed) >= maxConsumedGlobal {
+			families := make(map[string]struct{}, maxConsumedGlobal)
+			thisFamilyCount := 0
+			for _, v := range s.consumed {
+				families[v.grant] = struct{}{}
+				if v.grant == rt.grant {
+					thisFamilyCount++
+				}
+			}
+			if thisFamilyCount >= maxConsumedPerFamily || len(families) >= maxConsumedGlobal {
+				s.mu.Unlock()
+				writeTokenError(w, http.StatusServiceUnavailable, "temporarily_unavailable",
+					"refresh replay cache is full; try again shortly")
+				return
+			}
 		}
 	}
 

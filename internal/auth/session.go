@@ -29,12 +29,14 @@ type sessionRecord struct {
 // By default it is in-memory; calling EnablePersistence persists "remember me"
 // sessions to disk (capped at DefaultSessionTTL = 7 days).
 type SessionStore struct {
-	mu       sync.Mutex
-	saveMu   sync.Mutex
-	m        map[string]sessionRecord
-	ttl      time.Duration
-	path     string
-	lastSave time.Time
+	mu             sync.Mutex
+	saveMu         sync.Mutex
+	m              map[string]sessionRecord
+	ttl            time.Duration
+	path           string
+	lastSave       time.Time
+	snapSeq        uint64 // guarded by mu; bumped on each snapshotLocked call
+	lastWrittenSeq uint64 // guarded by saveMu; skips out-of-order stale snapshots
 }
 
 // NewSessionStore returns an empty session store.
@@ -76,9 +78,9 @@ func (s *SessionStore) EnablePersistence(path string) error {
 	return nil
 }
 
-func (s *SessionStore) snapshotLocked() (string, []byte, bool) {
+func (s *SessionStore) snapshotLocked() (string, []byte, uint64, bool) {
 	if s.path == "" {
-		return "", nil, false
+		return "", nil, 0, false
 	}
 	persist := make(map[string]sessionRecord)
 	now := time.Now()
@@ -91,14 +93,18 @@ func (s *SessionStore) snapshotLocked() (string, []byte, bool) {
 	data, err := json.Marshal(persist)
 	if err != nil {
 		slog.Default().Warn("marshal web sessions failed", "err", err)
-		return "", nil, false
+		return "", nil, 0, false
 	}
-	return s.path, data, true
+	s.snapSeq++
+	return s.path, data, s.snapSeq, true
 }
 
-func (s *SessionStore) writeSnapshot(path string, data []byte) {
+func (s *SessionStore) writeSnapshot(path string, data []byte, seq uint64) {
 	s.saveMu.Lock()
 	defer s.saveMu.Unlock()
+	if seq <= s.lastWrittenSeq {
+		return
+	}
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		slog.Default().Warn("create web sessions dir failed", "path", dir, "err", err)
@@ -135,7 +141,9 @@ func (s *SessionStore) writeSnapshot(path string, data []byte) {
 	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		slog.Default().Warn("persist web sessions failed", "path", path, "err", err)
+		return
 	}
+	s.lastWrittenSeq = seq
 }
 
 // Create mints a new session ID and records it (not persisted across restarts).
@@ -166,13 +174,14 @@ func (s *SessionStore) CreateWithRemember(remember bool) (string, error) {
 	s.m[id] = sessionRecord{Exp: time.Now().Add(s.ttl), Remember: remember}
 	var savePath string
 	var saveData []byte
+	var saveSeq uint64
 	var shouldSave bool
 	if remember {
-		savePath, saveData, shouldSave = s.snapshotLocked()
+		savePath, saveData, saveSeq, shouldSave = s.snapshotLocked()
 	}
 	s.mu.Unlock()
 	if shouldSave {
-		s.writeSnapshot(savePath, saveData)
+		s.writeSnapshot(savePath, saveData, saveSeq)
 	}
 	return id, nil
 }
@@ -189,13 +198,14 @@ func (s *SessionStore) Valid(id string) bool {
 		delete(s.m, id)
 		var savePath string
 		var saveData []byte
+		var saveSeq uint64
 		var shouldSave bool
 		if ok && rec.Remember {
-			savePath, saveData, shouldSave = s.snapshotLocked()
+			savePath, saveData, saveSeq, shouldSave = s.snapshotLocked()
 		}
 		s.mu.Unlock()
 		if shouldSave {
-			s.writeSnapshot(savePath, saveData)
+			s.writeSnapshot(savePath, saveData, saveSeq)
 		}
 		return false
 	}
@@ -203,13 +213,14 @@ func (s *SessionStore) Valid(id string) bool {
 	s.m[id] = rec
 	var savePath string
 	var saveData []byte
+	var saveSeq uint64
 	var shouldSave bool
 	if rec.Remember && (s.lastSave.IsZero() || now.Sub(s.lastSave) >= sessionSaveInterval) {
-		savePath, saveData, shouldSave = s.snapshotLocked()
+		savePath, saveData, saveSeq, shouldSave = s.snapshotLocked()
 	}
 	s.mu.Unlock()
 	if shouldSave {
-		s.writeSnapshot(savePath, saveData)
+		s.writeSnapshot(savePath, saveData, saveSeq)
 	}
 	return true
 }
@@ -221,13 +232,14 @@ func (s *SessionStore) Revoke(id string) {
 	delete(s.m, id)
 	var savePath string
 	var saveData []byte
+	var saveSeq uint64
 	var shouldSave bool
 	if existed && rec.Remember {
-		savePath, saveData, shouldSave = s.snapshotLocked()
+		savePath, saveData, saveSeq, shouldSave = s.snapshotLocked()
 	}
 	s.mu.Unlock()
 	if shouldSave {
-		s.writeSnapshot(savePath, saveData)
+		s.writeSnapshot(savePath, saveData, saveSeq)
 	}
 }
 
