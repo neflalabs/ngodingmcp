@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -48,6 +49,13 @@ func validCodeVerifier(v string) error {
 // handleToken implements POST /oauth/token for the authorization_code and
 // refresh_token grants. PKCE (S256) is mandatory for the code exchange.
 func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
+	if ct := r.Header.Get("Content-Type"); ct != "" {
+		mt, _, err := mime.ParseMediaType(ct)
+		if err != nil || mt != "application/x-www-form-urlencoded" {
+			writeTokenError(w, http.StatusUnsupportedMediaType, "invalid_request", "Content-Type must be application/x-www-form-urlencoded")
+			return
+		}
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxTokenBody)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {

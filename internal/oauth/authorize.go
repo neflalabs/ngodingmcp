@@ -125,6 +125,13 @@ func (s *Server) parseAuthorize(r *http.Request, q url.Values) (*authorizeInput,
 	if len(codeChallenge) < 43 || len(codeChallenge) > 128 {
 		return nil, fmt.Errorf("code_challenge is malformed")
 	}
+	for i := 0; i < len(codeChallenge); i++ {
+		c := codeChallenge[i]
+		ok := c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_'
+		if !ok {
+			return nil, fmt.Errorf("code_challenge is malformed")
+		}
+	}
 
 	if scope == "" {
 		scope = "mcp"

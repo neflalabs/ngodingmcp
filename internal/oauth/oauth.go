@@ -247,6 +247,9 @@ func (s *Server) Issuer(r *http.Request) string {
 // SetTrustedProxies replaces the trusted proxy list at runtime. Invalid
 // entries return an error and leave the previous list unchanged.
 func (s *Server) SetTrustedProxies(list []string) error {
+	if len(list) == 0 {
+		list = []string{"loopback"}
+	}
 	nets, err := ParseTrustedProxies(list)
 	if err != nil {
 		return err

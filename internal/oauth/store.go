@@ -132,5 +132,9 @@ func saveState(path string, st *persistedState) error {
 		cleanup()
 		return errors.New("write oauth state: " + err.Error())
 	}
+	if d, derr := os.Open(dir); derr == nil {
+		_ = d.Sync()
+		_ = d.Close()
+	}
 	return nil
 }
