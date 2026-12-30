@@ -78,6 +78,7 @@ type Server struct {
 	csrfTokens map[string]csrfEntry
 	consumed   map[string]consumedGrant
 	regWindow  map[string][]time.Time
+	lastSweep  time.Time
 
 	statePath string
 
@@ -357,9 +358,25 @@ func (s *Server) sessionKey(r *http.Request) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
+const (
+	sweepMinInterval   = 15 * time.Second
+	sweepForceMapLimit = 256
+)
+
 // sweepExpiredLocked evicts expired authorization codes, refresh tokens, CSRF
-// tokens and consumed-grant records. Caller must hold s.mu.
+// tokens and consumed-grant records. Caller must hold s.mu. Sweeps are
+// throttled to avoid O(n) scans on every request unless any map exceeds
+// sweepForceMapLimit.
 func (s *Server) sweepExpiredLocked(now time.Time) {
+	if !s.lastSweep.IsZero() && now.Sub(s.lastSweep) >= 0 && now.Sub(s.lastSweep) < sweepMinInterval {
+		if len(s.authCodes) < sweepForceMapLimit &&
+			len(s.refresh) < sweepForceMapLimit &&
+			len(s.csrfTokens) < sweepForceMapLimit &&
+			len(s.consumed) < sweepForceMapLimit {
+			return
+		}
+	}
+	s.lastSweep = now
 	for k, ac := range s.authCodes {
 		if now.After(ac.expiresAt) {
 			delete(s.authCodes, k)

@@ -123,18 +123,30 @@ func UnifiedDiff(name, before, after string) string {
 		suf++
 	}
 
+	// Only keep up to diffContext unchanged lines around the changed middle so
+	// ops/oldAt/newAt scale with the edit size instead of total file length.
+	preCtxStart := pre - diffContext
+	if preCtxStart < 0 {
+		preCtxStart = 0
+	}
+	sufStart := len(a) - suf
+	sufCtxEnd := sufStart + diffContext
+	if sufCtxEnd > len(a) {
+		sufCtxEnd = len(a)
+	}
+
 	var ops []diffOp
-	for _, l := range a[:pre] {
+	for _, l := range a[preCtxStart:pre] {
 		ops = append(ops, diffOp{' ', l})
 	}
-	ops = append(ops, diffMiddle(a[pre:len(a)-suf], b[pre:len(b)-suf])...)
-	for _, l := range a[len(a)-suf:] {
+	ops = append(ops, diffMiddle(a[pre:sufStart], b[pre:len(b)-suf])...)
+	for _, l := range a[sufStart:sufCtxEnd] {
 		ops = append(ops, diffOp{' ', l})
 	}
 
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "--- a/%s\n+++ b/%s\n", name, name)
-	writeHunks(&sb, ops)
+	writeHunks(&sb, ops, preCtxStart+1)
 	return sb.String()
 }
 
@@ -205,11 +217,11 @@ func diffMiddle(a, b []string) []diffOp {
 }
 
 // writeHunks groups ops into hunks with diffContext lines of context.
-func writeHunks(sb *strings.Builder, ops []diffOp) {
+func writeHunks(sb *strings.Builder, ops []diffOp, baseLine int) {
 	// Line numbers (1-based) in the old and new file at each op index.
 	oldAt := make([]int, len(ops)+1)
 	newAt := make([]int, len(ops)+1)
-	o, n := 1, 1
+	o, n := baseLine, baseLine
 	for k, op := range ops {
 		oldAt[k], newAt[k] = o, n
 		if op.kind != '+' {
