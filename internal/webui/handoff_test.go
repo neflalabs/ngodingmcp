@@ -1,0 +1,98 @@
+package webui
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+
+	"ngodingmcp/internal/handoff"
+	"ngodingmcp/internal/workspace"
+)
+
+func TestHandoffEndpoints(t *testing.T) {
+	dir := t.TempDir()
+	ws, err := workspace.New(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := handoff.NewStore(t.TempDir())
+
+	u := New(ws, nil, "test")
+	u.SetHandoff(store)
+	api := u.API()
+
+	// Empty GET
+	req := httptest.NewRequest(http.MethodGet, "/handoff", nil)
+	rec := httptest.NewRecorder()
+	api.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET empty status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var emptyResp struct {
+		Enabled bool                  `json:"enabled"`
+		Exists  bool                  `json:"exists"`
+		Notes   []handoff.HandoffNote `json:"notes"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &emptyResp); err != nil {
+		t.Fatal(err)
+	}
+	if !emptyResp.Enabled || emptyResp.Exists || len(emptyResp.Notes) != 0 {
+		t.Fatalf("unexpected empty resp: %+v", emptyResp)
+	}
+
+	// Save a note directly into the store
+	canon := handoffCanonicalRoot(ws.Root())
+	_, err = store.Save(canon, handoff.HandoffNote{
+		Slot:       "tok-abc123",
+		FromClient: "gemini",
+		Status:     handoff.StatusInProgress,
+		Summary:    "Wired Web UI handoff API",
+		NextSteps:  []string{"Add compact panel"},
+	}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Populated GET must return note and never leak host dir path
+	req = httptest.NewRequest(http.MethodGet, "/handoff", nil)
+	rec = httptest.NewRecorder()
+	api.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET populated status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var getResp struct {
+		Exists    bool                 `json:"exists"`
+		Workspace string               `json:"workspace"`
+		Active    *handoff.HandoffNote `json:"active"`
+		Notes     []handoff.HandoffNote `json:"notes"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &getResp); err != nil {
+		t.Fatal(err)
+	}
+	if !getResp.Exists || getResp.Active == nil || getResp.Active.Summary != "Wired Web UI handoff API" {
+		t.Fatalf("unexpected populated resp: %+v", getResp)
+	}
+	if getResp.Workspace != filepath.Base(canon) {
+		t.Fatalf("workspace=%q want base %q (must not leak full path)", getResp.Workspace, filepath.Base(canon))
+	}
+
+	// DELETE clears note
+	req = httptest.NewRequest(http.MethodDelete, "/handoff", nil)
+	rec = httptest.NewRecorder()
+	api.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("DELETE status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/handoff", nil)
+	rec = httptest.NewRecorder()
+	api.ServeHTTP(rec, req)
+	if err := json.Unmarshal(rec.Body.Bytes(), &emptyResp); err != nil {
+		t.Fatal(err)
+	}
+	if emptyResp.Exists || len(emptyResp.Notes) != 0 {
+		t.Fatalf("expected cleared handoff store, got %+v", emptyResp)
+	}
+}

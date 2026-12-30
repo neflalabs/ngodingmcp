@@ -16,6 +16,7 @@ import (
 
 	"ngodingmcp/internal/audit"
 	"ngodingmcp/internal/auth"
+	"ngodingmcp/internal/handoff"
 	"ngodingmcp/internal/logbuf"
 	"ngodingmcp/internal/oauth"
 	"ngodingmcp/internal/procman"
@@ -33,6 +34,7 @@ type UI struct {
 	procsResolver func() *procman.Manager
 	runner        *runner.Runner
 	audit         *audit.Logger
+	handoff       *handoff.Store
 	logBuf        *logbuf.Buffer
 	// workspaces drives the workspace selector; nil hides it.
 	workspaces Workspaces
@@ -81,6 +83,9 @@ func (u *UI) SetRunner(r *runner.Runner) { u.runner = r }
 
 // SetAudit attaches the audit logger used for YOLO lifecycle events.
 func (u *UI) SetAudit(a *audit.Logger) { u.audit = a }
+
+// SetHandoff attaches the cross-client handoff store used by GET/DELETE /api/handoff.
+func (u *UI) SetHandoff(h *handoff.Store) { u.handoff = h }
 
 // SetProcesses attaches the background process manager. When set, the UI gains
 // a process panel and its REST endpoints.
@@ -192,9 +197,11 @@ func (u *UI) API() http.Handler {
 	changesMux := http.NewServeMux()
 	u.addChangesRoutes(changesMux)
 	u.addGitRoutes(changesMux)
+	u.addHandoffRoutes(changesMux)
 	top.Handle("/changes", u.withResolvedWorkspace(changesMux))
 	top.Handle("/changes/", u.withResolvedWorkspace(changesMux))
 	top.Handle("/git/", u.withResolvedWorkspace(changesMux))
+	top.Handle("/handoff", u.withResolvedWorkspace(changesMux))
 	top.Handle("GET /events", u.withResolvedWorkspace(http.HandlerFunc(u.handleEvents)))
 	top.Handle("/", u.withResolvedWorkspace(u.holdWorkspace(u.filesAPI())))
 	return authorizeAPI(top)

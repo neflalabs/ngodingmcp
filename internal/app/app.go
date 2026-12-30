@@ -189,6 +189,7 @@ func New(cfg Config) (*Server, error) {
 	ui.SetProcesses(core.Processes)
 	ui.SetRunner(core.Runner)
 	ui.SetAudit(core.Audit)
+	ui.SetHandoff(core.Handoff)
 	ui.SetProcessesResolver(core.Workspaces.ActiveProcesses)
 	ui.SetLogBuffer(core.LogBuffer)
 	ui.SetRestarter(core.Restarter.Schedule)

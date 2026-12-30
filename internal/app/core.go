@@ -40,6 +40,7 @@ type Core struct {
 	Processes  *procman.Manager
 	Downloader *fetch.Client
 	Workspaces *workspaceManager
+	Handoff    *handoff.Store
 	Restarter  *selfrestart.Restarter
 	Updater    *updater.Manager
 	ToolCount  int
@@ -406,6 +407,7 @@ func NewCore(cfg Config) (*Core, error) {
 		Processes:  procMgr,
 		Downloader: downloader,
 		Workspaces: wsManager,
+		Handoff:    handoffStore,
 		Restarter:  restarter,
 		Updater:    upd,
 		ToolCount:  toolCount,
