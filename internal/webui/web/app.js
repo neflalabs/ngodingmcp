@@ -450,6 +450,7 @@ function renderClientTokens() {
       }
       settingsClientTokens[idx].label = label;
       renderClientTokens();
+      updateSettingsDirtyUI();
     });
 
     const btnCopy = document.createElement("button");
@@ -486,6 +487,7 @@ function renderClientTokens() {
     btnDel.addEventListener("click", () => {
       settingsClientTokens.splice(idx, 1);
       renderClientTokens();
+      updateSettingsDirtyUI();
     });
 
     actions.appendChild(btnEdit);
@@ -524,7 +526,23 @@ const TIER_UI_INFO = {
   ops: "AI can run containers, dev servers, and restart processes. Blocked items still stay locked.",
 };
 
-function switchSettingsTab(tabName) {
+function setSettingsPhoneDetail(open) {
+  const modal = $("settingsModal");
+  if (!modal) return;
+  const isPhone = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(max-width: 640px)").matches;
+  modal.classList.toggle("settings-phone-detail", Boolean(open && isPhone));
+  const titleEl = $("settingsModalTitle");
+  if (titleEl) {
+    if (open && isPhone) {
+      const activeLbl = document.querySelector(".settings-tab.is-active .settings-tab-label");
+      titleEl.textContent = activeLbl ? activeLbl.textContent.trim() : "Settings";
+    } else {
+      titleEl.textContent = "Settings";
+    }
+  }
+}
+
+function switchSettingsTab(tabName, fromUserClick) {
   document.querySelectorAll(".settings-tab").forEach((btn) => {
     const active = btn.dataset.settingsTab === tabName;
     btn.classList.toggle("is-active", active);
@@ -540,6 +558,9 @@ function switchSettingsTab(tabName) {
   });
   const footer = document.querySelector("#settingsModal .settings-footer");
   if (footer) footer.classList.toggle("hidden", tabName === "workspaces");
+  if (fromUserClick) {
+    setSettingsPhoneDetail(true);
+  }
   if (tabName === "updates") {
     refreshUpdateBackups();
   }
@@ -624,8 +645,35 @@ function addPreviewRule(inputId, listId, items, isDeny) {
 
 function bindSettingsUI() {
   document.querySelectorAll(".settings-tab").forEach((btn) => {
-    btn.addEventListener("click", () => switchSettingsTab(btn.dataset.settingsTab));
+    btn.addEventListener("click", () => switchSettingsTab(btn.dataset.settingsTab, true));
   });
+  const btnBack = $("btnSettingsBack");
+  if (btnBack) {
+    btnBack.addEventListener("click", () => setSettingsPhoneDetail(false));
+  }
+  const searchInput = $("settingsSearch");
+  if (searchInput) {
+    searchInput.addEventListener("input", () => {
+      const q = searchInput.value.trim().toLowerCase();
+      let shown = 0;
+      document.querySelectorAll(".settings-tab").forEach((btn) => {
+        if (btn.id === "settingsTabWorkspaces" && btn.dataset.wsHidden === "1") return;
+        const hay = (btn.textContent + " " + (btn.dataset.settingsKeywords || "")).toLowerCase();
+        const match = !q || hay.includes(q);
+        btn.classList.toggle("hidden", !match && !(btn.id === "settingsTabWorkspaces" && btn.classList.contains("hidden") && !q));
+        if (match && !btn.classList.contains("hidden")) shown++;
+      });
+      const emptyEl = $("settingsSearchEmpty");
+      if (emptyEl) emptyEl.classList.toggle("hidden", shown > 0);
+    });
+  }
+  if (typeof window !== "undefined") {
+    window.addEventListener("resize", () => {
+      if (!window.matchMedia || !window.matchMedia("(max-width: 640px)").matches) {
+        setSettingsPhoneDetail(false);
+      }
+    });
+  }
   document.querySelectorAll(".tier-seg-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       settingsPreviewTier = btn.dataset.tier;
@@ -734,9 +782,47 @@ function isSettingsDirty() {
 }
 
 function updateSettingsDirtyUI() {
+  const dirty = isSettingsDirty();
   const badge = $("settingsDirtyBadge");
-  if (!badge) return;
-  badge.classList.toggle("hidden", !isSettingsDirty());
+  if (badge) badge.classList.toggle("hidden", !dirty);
+
+  const tabDirty = { general: false, commands: false, tools: false, network: false };
+  if (dirty && settingsInitialSnapshot) {
+    try {
+      const cur = JSON.parse(getSettingsSnapshot());
+      const init = JSON.parse(settingsInitialSnapshot);
+      tabDirty.general =
+        cur.token !== init.token ||
+        JSON.stringify(cur.clientTokens) !== JSON.stringify(init.clientTokens) ||
+        cur.newClientLabel !== init.newClientLabel ||
+        cur.newClientToken !== init.newClientToken ||
+        cur.loginFlashbang !== init.loginFlashbang;
+      tabDirty.commands =
+        cur.runEnabled !== init.runEnabled ||
+        cur.runTier !== init.runTier ||
+        JSON.stringify(cur.runCustomAllow) !== JSON.stringify(init.runCustomAllow) ||
+        cur.customAllowDraft !== init.customAllowDraft ||
+        JSON.stringify(cur.runCustomDeny) !== JSON.stringify(init.runCustomDeny) ||
+        cur.customDenyDraft !== init.customDenyDraft;
+      tabDirty.tools =
+        cur.allowSensitive !== init.allowSensitive ||
+        cur.lockScripts !== init.lockScripts ||
+        cur.allowDownload !== init.allowDownload ||
+        JSON.stringify(cur.disableTools) !== JSON.stringify(init.disableTools) ||
+        JSON.stringify(cur.rtk) !== JSON.stringify(init.rtk);
+      tabDirty.network =
+        cur.addr !== init.addr ||
+        cur.publicUrl !== init.publicUrl ||
+        JSON.stringify(cur.trustedProxies) !== JSON.stringify(init.trustedProxies) ||
+        cur.oauth !== init.oauth;
+    } catch (_) {
+      // Ignore snapshot parse issues; global dirty badge still reflects state.
+    }
+  }
+  document.querySelectorAll("[data-settings-dot]").forEach((dot) => {
+    const key = dot.dataset.settingsDot;
+    dot.classList.toggle("hidden", !tabDirty[key]);
+  });
 }
 
 async function requestCloseSettings() {
@@ -756,6 +842,7 @@ async function requestCloseSettings() {
     }
   }
   settingsInitialSnapshot = "";
+  setSettingsPhoneDetail(false);
   updateSettingsDirtyUI();
   modal.close();
 }
@@ -839,6 +926,8 @@ async function openSettingsModal() {
     renderRuleList("customDenyList", settingsPreviewDeny, true);
     syncSettingsComponents();
     switchSettingsTab("general");
+    setSettingsPhoneDetail(false);
+    if ($("settingsSearch")) $("settingsSearch").value = "";
     settingsInitialSnapshot = getSettingsSnapshot();
     $("settingsModal").showModal();
     updateSettingsDirtyUI();
@@ -1017,6 +1106,28 @@ $("btnToggleSettingsToken").addEventListener("click", async () => {
   }
   setSettingsTokenVisible(show);
 });
+if ($("btnCopySettingsToken")) {
+  $("btnCopySettingsToken").addEventListener("click", async () => {
+    try {
+      let tokenToCopy = $("settingsToken").value.trim();
+      if (tokenToCopy === MASKED_TOKEN) {
+        const res = await api("/settings/reveal-token", { method: "POST" });
+        if (!res || typeof res.token !== "string" || !res.token) {
+          throw new Error("empty token response");
+        }
+        tokenToCopy = res.token;
+      }
+      if (!tokenToCopy) {
+        setStatus("no auth token set", true);
+        return;
+      }
+      await copyToClipboard(tokenToCopy);
+      setStatus("auth token copied");
+    } catch (err) {
+      setStatus(err && err.message ? "copy failed: " + err.message : "copy failed", true);
+    }
+  });
+}
 if ($("btnToggleNewClientToken")) {
   $("btnToggleNewClientToken").addEventListener("click", () => {
     setTokenInputVisible("settingsNewClientToken", "btnToggleNewClientToken", $("settingsNewClientToken").type === "password");
@@ -1050,6 +1161,7 @@ if ($("btnAddClientToken")) {
     }
     settingsClientTokens.push({ label, token });
     renderClientTokens();
+    updateSettingsDirtyUI();
     $("settingsNewClientLabel").value = "";
     $("settingsNewClientToken").value = "";
     setTokenInputVisible("settingsNewClientToken", "btnToggleNewClientToken", false);

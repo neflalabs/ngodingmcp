@@ -10,8 +10,21 @@
   .ws-switch,
   .modal-actions button,
   .consent-actions button,
-  .editor-actions button {
+  .editor-actions button,
+  .settings-tab,
+  .settings-back-btn,
+  .tier-seg-btn,
+  .settings-check-chip,
+  .rule-input-row button,
+  .update-backup-btns button,
+  .settings-bundle-actions button,
+  .client-token-actions button {
     min-height: 44px;
+  }
+  .rule-chip button {
+    min-width: 32px;
+    min-height: 32px;
+    font-size: 16px;
   }
   .top-actions .icon-only,
   .sidebar-toggle {
@@ -158,6 +171,10 @@ height: calc(100dvh - 46px);
 .modal-header { padding: 10px 14px; }
 .modal-body { padding: 14px; }
 .modal-body input,
+.settings-modal-body input,
+.settings-modal-body select,
+.settings-modal-body textarea,
+.settings-search,
 .ws-form select,
 .ws-form textarea,
 .ws-roots-add input { font-size: 16px; }
@@ -228,8 +245,78 @@ height: calc(100dvh - 46px);
 }
 }
 
+/* Smartphone drill-down layout for Settings (eliminates horizontal tab clipping & double tabs). */
+@media (max-width: 640px) {
+  #settingsModal {
+    width: 100%;
+    max-width: 100%;
+    margin: auto 0 0 0;
+  }
+  #settingsModal .settings-modal-content {
+    max-height: 92dvh;
+    border-radius: 14px 14px 0 0;
+    border-bottom: none;
+  }
+  #settingsModal .settings-nav {
+    border-bottom: none;
+    overflow-y: auto;
+    flex: 1;
+  }
+  #settingsModal .settings-search-wrap {
+    display: block;
+    padding: 10px 14px 6px;
+  }
+  #settingsModal .settings-tabs {
+    flex-direction: column;
+    padding: 6px 14px 14px;
+    gap: 6px;
+    overflow-x: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  #settingsModal .settings-tab {
+    width: 100%;
+    min-height: 52px;
+    padding: 11px 13px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+  #settingsModal .settings-tab-chev {
+    display: inline-block;
+  }
+  #settingsModal:not(.settings-phone-detail) .settings-modal-body {
+    display: none;
+  }
+  #settingsModal.settings-phone-detail .settings-nav {
+    display: none;
+  }
+  #settingsModal.settings-phone-detail .settings-back-btn {
+    display: inline-flex;
+  }
+}
+
 /* Very small screens: shed the last few pixels of chrome. */
 @media (max-width: 480px) {
+  .tier-segmented {
+    grid-template-columns: 1fr;
+  }
+  .update-meta-grid {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .update-meta-v {
+    margin-bottom: 6px;
+  }
+  .settings-footer .modal-actions {
+    flex-wrap: wrap;
+  }
+  .settings-footer .modal-actions button {
+    flex: 1 1 auto;
+  }
   .topbar {
     gap: 4px;
     padding: 0 max(6px, env(safe-area-inset-right)) 0 max(6px, env(safe-area-inset-left));
