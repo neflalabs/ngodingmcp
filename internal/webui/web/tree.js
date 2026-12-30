@@ -29,6 +29,7 @@ export const scheduleTreeRefresh = debounce(() => {
 export async function renderDir(parent, dir, token = treeLoadToken) {
   const data = await api("/tree?path=" + encodeURIComponent(dir));
   if (token !== treeLoadToken) return;
+  const expandedTasks = [];
   for (const entry of data.entries) {
     const li = document.createElement("li");
     li.setAttribute("role", "none");
@@ -147,15 +148,20 @@ export async function renderDir(parent, dir, token = treeLoadToken) {
       });
       li.append(row, children);
       if (wasOpen) {
-        try {
-          await renderDir(children, entry.path, token);
-          children.dataset.loaded = "1";
-        } catch (_) {
-          // Directory may have been removed or become inaccessible; collapse it.
-          state.expandedDirs.delete(entry.path);
-          children.hidden = true;
-          row.classList.remove("open");
-        }
+        expandedTasks.push(
+          renderDir(children, entry.path, token)
+            .then(() => {
+              if (token === treeLoadToken) children.dataset.loaded = "1";
+            })
+            .catch(() => {
+              // Directory may have been removed or become inaccessible; collapse it.
+              if (token !== treeLoadToken) return;
+              state.expandedDirs.delete(entry.path);
+              children.hidden = true;
+              row.classList.remove("open");
+              row.setAttribute("aria-expanded", "false");
+            }),
+        );
       }
     } else {
       if (entry.path === state.currentPath) {
@@ -172,6 +178,9 @@ export async function renderDir(parent, dir, token = treeLoadToken) {
       li.append(row);
     }
     parent.appendChild(li);
+  }
+  if (expandedTasks.length) {
+    await Promise.all(expandedTasks);
   }
 }
 
