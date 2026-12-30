@@ -251,7 +251,12 @@ export function showToast(msg, type = "info", durationMs) {
   ensureToastLayer(stack);
 
   while (stack.children.length >= 4) {
-    stack.firstElementChild.remove();
+    const oldest = stack.firstElementChild;
+    if (oldest._dismissTimer) {
+      clearTimeout(oldest._dismissTimer);
+      oldest._dismissTimer = null;
+    }
+    oldest.remove();
   }
 
   const toast = document.createElement("div");
@@ -269,6 +274,10 @@ export function showToast(msg, type = "info", durationMs) {
   toast.append(dot, body);
 
   const dismiss = () => {
+    if (toast._dismissTimer) {
+      clearTimeout(toast._dismissTimer);
+      toast._dismissTimer = null;
+    }
     if (toast.classList.contains("toast-out")) return;
     toast.classList.add("toast-out");
     setTimeout(() => {
@@ -285,7 +294,7 @@ export function showToast(msg, type = "info", durationMs) {
   stack.appendChild(toast);
 
   const ttl = durationMs || (type === "error" ? 4500 : 2800);
-  setTimeout(dismiss, ttl);
+  toast._dismissTimer = setTimeout(dismiss, ttl);
 }
 
 // --- Status & Formatters --------------------------------------------------

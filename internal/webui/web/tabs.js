@@ -44,17 +44,22 @@ function syncImageView() {
   imgBox.classList.remove("hidden");
 
   const ws = getActiveWorkspace();
-  const key = (ws || "") + ":" + state.currentPath;
-  const src = "/api/raw?path=" + encodeURIComponent(state.currentPath) + (ws ? "&ws=" + encodeURIComponent(ws) : "");
+  const capturedPath = state.currentPath;
+  const key = (ws || "") + ":" + capturedPath;
+  const src = "/api/raw?path=" + encodeURIComponent(capturedPath) + (ws ? "&ws=" + encodeURIComponent(ws) : "");
   if (imgEl.getAttribute("data-path") !== key) {
     imgEl.setAttribute("data-path", key);
-    imgEl.alt = state.currentPath;
-    if (metaEl) metaEl.textContent = state.currentPath;
+    imgEl.alt = capturedPath;
+    if (metaEl) metaEl.textContent = capturedPath;
     imgEl.onload = () => {
-      if (metaEl) metaEl.textContent = `${state.currentPath} · ${imgEl.naturalWidth}×${imgEl.naturalHeight}`;
+      if (metaEl && state.currentPath === capturedPath) {
+        metaEl.textContent = `${capturedPath} · ${imgEl.naturalWidth}×${imgEl.naturalHeight}`;
+      }
     };
     imgEl.onerror = () => {
-      if (metaEl) metaEl.textContent = `Failed to load image: ${state.currentPath}`;
+      if (metaEl && state.currentPath === capturedPath) {
+        metaEl.textContent = `Failed to load image: ${capturedPath}`;
+      }
     };
     imgEl.src = src;
   }

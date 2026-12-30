@@ -293,16 +293,14 @@ export function toggleShortcutsHelp() {
 
 function getTreeRows() {
   const tree = $("tree");
-  if (!tree) return [];
-  return Array.from(tree.querySelectorAll(".node")).filter((el) => {
-    return el.offsetParent !== null;
-  });
+  if (!tree || tree.classList.contains("hidden")) return [];
+  return Array.from(tree.querySelectorAll(".node")).filter((el) => !el.closest(".hidden"));
 }
 
 function getSearchResultRows() {
   const box = $("searchResults");
   if (!box || box.classList.contains("hidden")) return [];
-  return Array.from(box.querySelectorAll(".hit")).filter((el) => el.offsetParent !== null);
+  return Array.from(box.querySelectorAll(".hit")).filter((el) => !el.closest(".hidden"));
 }
 
 function focusRelativeRow(rows, currentEl, delta) {
