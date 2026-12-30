@@ -30,6 +30,12 @@ function formatTime(iso) {
   return d.toLocaleString();
 }
 
+function shortSlotName(slot) {
+  if (!slot) return "default";
+  const parts = String(slot).split("/");
+  return parts[parts.length - 1] || slot;
+}
+
 export async function loadHandoff() {
   const body = $("handoffContent");
   const status = $("handoffStatus");
@@ -63,12 +69,28 @@ export async function loadHandoff() {
     if (btnClear) btnClear.disabled = false;
     if (status) status.textContent = `${notes.length} slot${notes.length === 1 ? "" : "s"}`;
 
+    if (data?.last_activity) {
+      const la = data.last_activity;
+      const bar = el("div", "handoff-meta");
+      const parts = [
+        "Last activity:",
+        la.tool,
+        la.target,
+        la.from_client ? `by ${la.from_client}` : "",
+        formatTime(la.at),
+      ].filter(Boolean);
+      bar.textContent = parts.join(" ");
+      body.appendChild(bar);
+    }
+
     const activeSlot = data?.active?.slot || "";
     for (const note of notes) {
       const card = el("article", "handoff-card" + (note.slot === activeSlot ? " is-active" : ""));
       const head = el("div", "handoff-card-head");
       const left = el("div", "handoff-card-title");
-      left.appendChild(el("span", "handoff-slot", note.slot || "default"));
+      const slotEl = el("span", "handoff-slot", shortSlotName(note.slot));
+      if (note.slot) slotEl.title = note.slot;
+      left.appendChild(slotEl);
       const st = String(note.status || "in_progress");
       left.appendChild(el("span", `handoff-badge is-${st}`, st));
       if (note.baseline_unverified) {
@@ -83,6 +105,20 @@ export async function loadHandoff() {
       const right = el("div", "handoff-card-actions");
       const meta = [note.from_client, formatTime(note.updated_at)].filter(Boolean).join(" • ");
       if (meta) right.appendChild(el("span", "handoff-meta", meta));
+      if (st !== "done") {
+        const doneBtn = el("button", "btn btn-sm handoff-slot-del", "Done");
+        doneBtn.type = "button";
+        doneBtn.title = `Mark slot ${note.slot} as done`;
+        doneBtn.addEventListener("click", async () => {
+          try {
+            await api(`/handoff?slot=${encodeURIComponent(note.slot)}`, { method: "PATCH" });
+            await loadHandoff();
+          } catch (err) {
+            setStatus("handoff done: " + err.message, true);
+          }
+        });
+        right.appendChild(doneBtn);
+      }
       const delBtn = el("button", "btn btn-sm handoff-slot-del", "Delete");
       delBtn.type = "button";
       delBtn.title = `Delete slot ${note.slot}`;

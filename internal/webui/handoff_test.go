@@ -103,6 +103,23 @@ func TestHandoffEndpoints(t *testing.T) {
 		t.Fatalf("expected slot-b to survive per-slot DELETE, got %+v", getResp.Notes)
 	}
 
+	// PATCH /handoff?slot=... marks slot-b as done
+	req = httptest.NewRequest(http.MethodPatch, "/handoff?slot=slot-b", nil)
+	rec = httptest.NewRecorder()
+	api.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PATCH slot status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodGet, "/handoff", nil)
+	rec = httptest.NewRecorder()
+	api.ServeHTTP(rec, req)
+	if err := json.Unmarshal(rec.Body.Bytes(), &getResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(getResp.Notes) != 1 || getResp.Notes[0].Status != handoff.StatusDone {
+		t.Fatalf("expected slot-b marked done, got %+v", getResp.Notes)
+	}
+
 	// DELETE without slot clears all notes
 	req = httptest.NewRequest(http.MethodDelete, "/handoff", nil)
 	rec = httptest.NewRecorder()

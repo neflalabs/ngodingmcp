@@ -189,7 +189,7 @@ func handleHandoffGet(ctx context.Context, store *handoff.Store, ws Workspace, w
 		snap.StaleReasons = reasons
 	}
 
-	data, err := json.MarshalIndent(snap, "", "  ")
+	data, err := json.Marshal(snap)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -275,6 +275,7 @@ func scrubHandoffNote(n handoff.HandoffNote, ws Workspace) handoff.HandoffNote {
 		return out
 	}
 	n.Summary = scrub(n.Summary)
+	n.TaskRef = scrub(n.TaskRef)
 	n.Decisions = scrubSlice(n.Decisions)
 	n.DoNot = scrubSlice(n.DoNot)
 	n.NextSteps = scrubSlice(n.NextSteps)

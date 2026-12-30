@@ -151,9 +151,15 @@ func TestNormalizeTaskRefRedactionAndSelectActive(t *testing.T) {
 	}
 
 	// Criterion 13: secrets redacted and long summary truncated cleanly.
-	raw := "Bearer eyJhbGciOiJIUzI1NiJ9 ngm_1234567890 sk-abcdefghijkl API_KEY=supersecret https://user:pass@github.com/a/b.git"
+	raw := "Bearer eyJhbGciOiJIUzI1NiJ9 ngm_1234567890 sk-abcdefghijkl API_KEY=supersecret https://user:pass@github.com/a/b.git " +
+		"ghp_1234567890abcdef1234 AKIAIOSFODNN7EXAMPLE AIzaSyD1234567890abcdef12345 " +
+		"secret: mytopsecret -----BEGIN PRIVATE KEY-----\nMIIEvQIBADAN\n-----END PRIVATE KEY-----"
 	red := RedactSecrets(raw)
-	for _, secret := range []string{"eyJhbGciOiJIUzI1NiJ9", "ngm_1234567890", "sk-abcdefghijkl", "supersecret", "user:pass"} {
+	for _, secret := range []string{
+		"eyJhbGciOiJIUzI1NiJ9", "ngm_1234567890", "sk-abcdefghijkl", "supersecret", "user:pass",
+		"ghp_1234567890abcdef1234", "AKIAIOSFODNN7EXAMPLE", "AIzaSyD1234567890abcdef12345",
+		"mytopsecret", "MIIEvQIBADAN",
+	} {
 		if strings.Contains(red, secret) {
 			t.Errorf("secret %q leaked in %q", secret, red)
 		}

@@ -11,6 +11,7 @@ import (
 
 func (u *UI) addHandoffRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /handoff", u.handleHandoffGet)
+	mux.HandleFunc("PATCH /handoff", u.handleHandoffDone)
 	mux.HandleFunc("DELETE /handoff", u.handleHandoffClear)
 }
 
@@ -57,14 +58,41 @@ func (u *UI) handleHandoffGet(w http.ResponseWriter, r *http.Request) {
 		notes = []handoff.HandoffNote{}
 	}
 	active, older := handoff.SelectActiveNote(notes)
+	var lastAct *handoff.LastActivity
+	if u.audit != nil {
+		if act := handoff.LastActivityFromAudit(r.Context(), u.audit.Path(), canon); act != nil {
+			act.Target = ws.ScrubPaths(act.Target)
+			lastAct = act
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"enabled":     true,
-		"exists":      exists,
-		"workspace":   filepath.Base(canon),
-		"active":      active,
-		"older_notes": older,
-		"notes":       notes,
+		"enabled":       true,
+		"exists":        exists,
+		"workspace":     filepath.Base(canon),
+		"active":        active,
+		"older_notes":   older,
+		"last_activity": lastAct,
+		"notes":         notes,
 	})
+}
+
+func (u *UI) handleHandoffDone(w http.ResponseWriter, r *http.Request) {
+	if u.handoff == nil {
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": false})
+		return
+	}
+	slot := strings.TrimSpace(r.URL.Query().Get("slot"))
+	if slot == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "slot is required"})
+		return
+	}
+	canon := handoffCanonicalRoot(u.requestWS(r).Root())
+	updated, err := u.handoff.MarkSlotDone(canon, slot)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "updated": updated, "slot": slot})
 }
 
 func (u *UI) handleHandoffClear(w http.ResponseWriter, r *http.Request) {

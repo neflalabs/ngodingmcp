@@ -223,6 +223,42 @@ func (s *Store) ClearSlot(canonicalRoot, slot string) (bool, error) {
 	return removed, err
 }
 
+// MarkSlotDone marks the matching slot as StatusDone and updates its timestamp.
+// Returns (true, nil) when a matching slot was updated.
+func (s *Store) MarkSlotDone(canonicalRoot, slot string) (bool, error) {
+	slot = strings.TrimSpace(slot)
+	if slot == "" {
+		return false, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	target := s.PathForKey(KeyForRoot(canonicalRoot))
+	updated := false
+	err := config.WithFileLock(target, func() error {
+		sf, exists, loadErr := s.loadLocked(canonicalRoot)
+		if loadErr != nil {
+			return loadErr
+		}
+		if !exists {
+			return nil
+		}
+		for i := range sf.Notes {
+			if sf.Notes[i].Slot == slot {
+				sf.Notes[i].Status = StatusDone
+				sf.Notes[i].UpdatedAt = time.Now().UTC()
+				updated = true
+				break
+			}
+		}
+		if !updated {
+			return nil
+		}
+		return writeJSONAtomic(target, sf)
+	})
+	return updated, err
+}
+
 func samePrincipal(a, b string) bool {
 	pa := principalPrefix(a)
 	pb := principalPrefix(b)
