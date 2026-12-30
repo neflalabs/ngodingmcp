@@ -62,6 +62,9 @@ func (s *SessionStore) EnablePersistence(path string) error {
 	now := time.Now()
 	maxExp := now.Add(s.ttl)
 	for id, rec := range loaded {
+		if len(s.m) >= maxSessions {
+			break
+		}
 		if !rec.Remember || now.After(rec.Exp) {
 			continue
 		}

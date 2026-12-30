@@ -129,7 +129,10 @@ func Path() (string, error) {
 	if err != nil || dir == "" {
 		home, herr := os.UserHomeDir()
 		if herr != nil {
-			return "", err
+			if err != nil {
+				return "", err
+			}
+			return "", herr
 		}
 		dir = filepath.Join(home, ".config")
 	}
@@ -244,7 +247,21 @@ func LoadReadOnly() (Config, error) {
 func cloneConfig(c Config) Config {
 	c.TrustedProxies = append([]string(nil), c.TrustedProxies...)
 	c.ClientTokens = append([]ClientToken(nil), c.ClientTokens...)
-	c.Workspaces = append([]SavedWorkspace(nil), c.Workspaces...)
+	if len(c.Workspaces) > 0 {
+		ws := make([]SavedWorkspace, len(c.Workspaces))
+		for i, w := range c.Workspaces {
+			if w.AllowSensitive != nil {
+				v := *w.AllowSensitive
+				w.AllowSensitive = &v
+			}
+			w.CustomAllow = append([]string(nil), w.CustomAllow...)
+			w.CustomDeny = append([]string(nil), w.CustomDeny...)
+			ws[i] = w
+		}
+		c.Workspaces = ws
+	} else {
+		c.Workspaces = nil
+	}
 	c.WorkspaceRoots = append([]string(nil), c.WorkspaceRoots...)
 	c.Run.CustomAllow = append([]string(nil), c.Run.CustomAllow...)
 	c.Run.CustomDeny = append([]string(nil), c.Run.CustomDeny...)
@@ -302,6 +319,10 @@ func Save(c Config) error {
 	if err := os.Rename(tmpName, p); err != nil {
 		cleanup()
 		return errors.New("write config: " + err.Error())
+	}
+	if d, derr := os.Open(dir); derr == nil {
+		_ = d.Sync()
+		_ = d.Close()
 	}
 	readOnlyCache.mu.Lock()
 	readOnlyCache.valid = false

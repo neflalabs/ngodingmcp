@@ -352,16 +352,31 @@ func (g *Git) upstreamOf(ctx context.Context, branch string) (remote, rbranch st
 	if branch == "" || ValidBranch(branch) != nil {
 		return "", ""
 	}
-	r, err := g.git(ctx, "", "config", "--get", "branch."+branch+".remote")
+	pattern := "^branch\\." + strings.ReplaceAll(branch, ".", "\\.") + "\\.(remote|merge)$"
+	out, err := g.git(ctx, "", "config", "--get-regexp", pattern)
 	if err != nil {
 		return "", ""
 	}
-	r = strings.TrimSpace(r)
-	if r == "." || ValidRemoteName(r) != nil {
+	remoteKey := "branch." + branch + ".remote"
+	mergeKey := "branch." + branch + ".merge"
+	var r, m string
+	for _, line := range strings.Split(out, "\n") {
+		key, val, ok := strings.Cut(strings.TrimSpace(line), " ")
+		if !ok {
+			continue
+		}
+		val = strings.TrimSpace(val)
+		switch key {
+		case remoteKey:
+			r = val
+		case mergeKey:
+			m = val
+		}
+	}
+	if r == "" || r == "." || ValidRemoteName(r) != nil {
 		return "", ""
 	}
-	m, _ := g.git(ctx, "", "config", "--get", "branch."+branch+".merge")
-	m = strings.TrimPrefix(strings.TrimSpace(m), "refs/heads/")
+	m = strings.TrimPrefix(m, "refs/heads/")
 	if ValidBranch(m) != nil {
 		m = ""
 	}

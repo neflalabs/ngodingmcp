@@ -114,6 +114,10 @@ func (g *Git) ListGitHubRuns(ctx context.Context, o GitHubRunsOptions) (GitHubRu
 	if err := g.requireRoot(ctx); err != nil {
 		return GitHubRunsResult{}, err
 	}
+	return g.listGitHubRuns(ctx, o)
+}
+
+func (g *Git) listGitHubRuns(ctx context.Context, o GitHubRunsOptions) (GitHubRunsResult, error) {
 	limit := o.Limit
 	if limit <= 0 {
 		limit = 10
@@ -205,7 +209,7 @@ func (g *Git) ViewGitHubRun(ctx context.Context, o GitHubRunViewOptions) (GitHub
 		return GitHubRunDetail{}, errors.New("run_id must be positive")
 	}
 	if runID == 0 {
-		list, err := g.ListGitHubRuns(ctx, GitHubRunsOptions{
+		list, err := g.listGitHubRuns(ctx, GitHubRunsOptions{
 			Workflow: o.Workflow,
 			Branch:   o.Branch,
 			Limit:    1,
