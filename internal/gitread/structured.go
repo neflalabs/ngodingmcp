@@ -237,6 +237,9 @@ func (g *Git) LogEntries(ctx context.Context, o LogOptions) ([]CommitEntry, bool
 	}
 	res, err := g.runPrepared(logCtx, bin, args, paths)
 	if err != nil {
+		if strings.Contains(err.Error(), "does not have any commits yet") {
+			return nil, false, nil
+		}
 		return nil, false, err
 	}
 	entries := parseCommitEntries(res.Output, o.Body)

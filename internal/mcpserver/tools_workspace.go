@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"ngodingmcp/internal/handoff"
 )
 
 const (
@@ -83,6 +85,13 @@ type CrossWorkspaceCopyResult struct {
 // paths or allowing '..' traversal in normal file tools.
 type CrossWorkspaceCopier interface {
 	CopyBetweenWorkspaces(ctx context.Context, req CrossWorkspaceCopyRequest) (CrossWorkspaceCopyResult, error)
+}
+
+// HandoffWorkspaceLister is an optional extension of WorkspaceSwitcher that
+// returns saved and discovered workspace names with canonical roots for internal
+// handoff elsewhere checks. Host paths must never be exposed in tool results.
+type HandoffWorkspaceLister interface {
+	ListWorkspaceRoots() []handoff.NamedWorkspace
 }
 
 // addWorkspaceTools registers list_workspaces, switch_workspace, session_info,

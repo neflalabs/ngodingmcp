@@ -20,6 +20,7 @@ import (
 	"ngodingmcp/internal/changehistory"
 	"ngodingmcp/internal/config"
 	"ngodingmcp/internal/fetch"
+	"ngodingmcp/internal/handoff"
 	"ngodingmcp/internal/logbuf"
 	"ngodingmcp/internal/mcpserver"
 	"ngodingmcp/internal/procman"
@@ -320,11 +321,18 @@ func NewCore(cfg Config) (*Core, error) {
 			auditLogger = audit.New(auditPath)
 		}
 	}
+	var handoffStore *handoff.Store
+	if hdir, herr := handoff.DefaultDir(); herr == nil && hdir != "" {
+		handoffStore = handoff.NewStore(hdir)
+	} else if herr != nil {
+		logger.Warn("handoff store disabled", "err", herr)
+	}
 	toolOpts := mcpserver.Options{
 		Runner:     cmdRunner,
 		Processes:  procMgr,
 		Downloader: downloader,
 		Workspaces: wsManager,
+		Handoff:    handoffStore,
 		Disabled:   disabled,
 		Logger:     logger,
 		Audit:      auditLogger,

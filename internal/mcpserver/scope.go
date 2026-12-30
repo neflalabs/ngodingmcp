@@ -102,6 +102,15 @@ func toolScopeForCall(toolName string, args json.RawMessage) auth.Scope {
 		default:
 			return auth.ScopeAdmin
 		}
+	case "handoff":
+		switch parseToolAction(args) {
+		case "get":
+			return auth.ScopeRead
+		case "save", "clear":
+			return auth.ScopeWrite
+		default:
+			return auth.ScopeAdmin
+		}
 	// Unknown tools fail closed to admin scope
 	default:
 		return auth.ScopeAdmin

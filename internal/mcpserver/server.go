@@ -15,6 +15,7 @@ import (
 
 	"ngodingmcp/internal/audit"
 	"ngodingmcp/internal/fetch"
+	"ngodingmcp/internal/handoff"
 	"ngodingmcp/internal/procman"
 	"ngodingmcp/internal/runner"
 )
@@ -40,6 +41,10 @@ Editing: read first; prefer replace_text or edit_file; use replace_lines,
 insert_text or delete_lines for line edits; write_file only for new files or a
 wholesale rewrite.`
 
+const handoffInstructions = `
+
+Handoff: call handoff(action="get") when the user asks to continue prior work. Call handoff(action="save") at task start, each milestone, and with status="done" when finished.`
+
 // Options selects the opt-in tools registered on top of the editor tools.
 type Options struct {
 	// Runner enables run_command when non-nil.
@@ -51,6 +56,8 @@ type Options struct {
 	Downloader *fetch.Client
 	// Workspaces enables list_workspaces and switch_workspace when non-nil.
 	Workspaces WorkspaceSwitcher
+	// Handoff enables the cross-client handoff tool when non-nil.
+	Handoff *handoff.Store
 	// Disabled switches core tool modules off (see Module); validate user
 	// input with ParseModules.
 	Disabled []Module
@@ -109,6 +116,9 @@ func ResolveDefaults(opts Options) (name, title, uri, namespace, instructions st
 	instructions = opts.Instructions
 	if instructions == "" {
 		instructions = fmt.Sprintf(defaultInstructions, uri)
+		if opts.Handoff != nil {
+			instructions += handoffInstructions
+		}
 	}
 	return name, title, uri, namespace, instructions
 }
@@ -140,6 +150,9 @@ func RegisterTools(s *mcp.Server, ws Workspace, opts Options) {
 	}
 	if opts.Workspaces != nil {
 		addWorkspaceTools(s, opts.Workspaces) // list_workspaces, switch_workspace
+	}
+	if opts.Handoff != nil {
+		addHandoffTool(s, ws, opts.Handoff, opts.Processes, opts.Workspaces) // handoff
 	}
 }
 

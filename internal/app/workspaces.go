@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"ngodingmcp/internal/config"
+	"ngodingmcp/internal/handoff"
 	"ngodingmcp/internal/mcpserver"
 	"ngodingmcp/internal/procman"
 	"ngodingmcp/internal/runner"
@@ -189,6 +190,38 @@ func (m *workspaceManager) activeRootForSession(ctx context.Context) string {
 		}
 	}
 	return m.ws.Root()
+}
+
+// ListWorkspaceRoots returns saved and discovered workspaces with canonical
+// roots for internal handoff elsewhere checks.
+func (m *workspaceManager) ListWorkspaceRoots() []handoff.NamedWorkspace {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	cfg := m.store.Load()
+	saved := cfg.Workspaces
+	discovered := discoverWorkspaces(cfg.WorkspaceRoots, saved)
+	out := make([]handoff.NamedWorkspace, 0, len(saved)+len(discovered))
+	seen := make(map[string]bool, len(saved)+len(discovered))
+	add := func(name, root string) {
+		info, err := os.Stat(root)
+		if err != nil || !info.IsDir() {
+			return
+		}
+		canonical := canonicalRoot(root)
+		if canonical == "" || seen[canonical] {
+			return
+		}
+		seen[canonical] = true
+		out = append(out, handoff.NamedWorkspace{Name: name, CanonicalRoot: canonical})
+	}
+	for _, s := range saved {
+		add(s.Name, s.Path)
+	}
+	for _, d := range discovered {
+		add(d.Name, d.Path)
+	}
+	return out
 }
 
 func (m *workspaceManager) ListWorkspaces(ctx context.Context) (mcpserver.WorkspaceListResult, error) {

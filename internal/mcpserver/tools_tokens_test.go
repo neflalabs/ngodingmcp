@@ -11,6 +11,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"ngodingmcp/internal/fetch"
+	"ngodingmcp/internal/handoff"
 	"ngodingmcp/internal/mcpserver"
 	"ngodingmcp/internal/procman"
 	"ngodingmcp/internal/runner"
@@ -52,7 +53,7 @@ func listAllTools(t *testing.T) []*mcp.Tool {
 	})
 	dl := fetch.New(fetch.Options{MaxBytes: 20 << 20})
 
-	s := mcpserver.NewWithOptions(ws, "test", mcpserver.Options{Runner: run, Processes: mgr, Downloader: dl})
+	s := mcpserver.NewWithOptions(ws, "test", mcpserver.Options{Runner: run, Processes: mgr, Downloader: dl, Handoff: handoff.NewStore(t.TempDir())})
 	ctx := context.Background()
 	serverT, clientT := mcp.NewInMemoryTransports()
 	if _, err := s.Connect(ctx, serverT, nil); err != nil {

@@ -8,6 +8,12 @@ import (
 	"syscall"
 )
 
+// WithFileLock acquires an exclusive advisory flock on path+".lock" so
+// concurrent ngodingmcp processes serialize read-modify-write cycles on path.
+func WithFileLock(path string, fn func() error) error {
+	return withFileLock(path, fn)
+}
+
 // withFileLock acquires an exclusive advisory flock on path+".lock" so
 // concurrent ngodingmcp processes (e.g. CLI/TUI and daemon) serialize
 // read-modify-write cycles on config.json.
