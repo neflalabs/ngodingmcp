@@ -16,7 +16,7 @@ UI tertanam langsung di binary Go (tanpa build frontend terpisah):
 - Dark/light theme, ikon SVG outline seragam, sidebar collapsible (`Ctrl+B`), responsif penuh (breakpoint ≤720px dan ≤480px), dialog modal kustom (tanpa `alert`/`confirm`/`prompt`), dan versi build di status bar.
 - Viewer log proses dengan tombol stop/restart (lihat [run-and-processes.id.md](run-and-processes.id.md)).
 - Badge countdown mode YOLO sementara di topbar dengan tombol **Stop**.
-- **⚙ Settings (4 tab):** **General & Auth**, **Commands & Tier**, **Tools & Security**, **Network & OAuth**: mengatur `addr`, `token` (dimask; tombol mata memanggil `POST /api/settings/reveal-token` dengan `Cache-Control: no-store`), `clientTokens` (isolasi sesi saja; tanpa scope per token), `run.enabled`, `run.tier`, `run.customAllow`, `run.customDeny`, `allowSensitive` (langsung berlaku), `allowDownload`, `disableTools`, `publicUrl`, `trustedProxies`, dan `oauth`.
+- **⚙ Settings (5 tab):** **General & Auth**, **Commands & Tier**, **Tools & Security**, **Network & OAuth**, **Updates**: mengatur `token` (dimask; tombol mata memanggil `POST /api/settings/reveal-token` dengan `Cache-Control: no-store`), `clientTokens` (isolasi sesi saja; tanpa scope per token), `run.enabled`, `run.tier`, `run.customAllow`, `run.customDeny`, `allowSensitive` (langsung berlaku), `allowDownload`, `disableTools`, `addr` (di **Network & OAuth**), `publicUrl`, `trustedProxies`, dan `oauth`, serta cek update dan backup/restore konfigurasi portabel di tab **Updates**.
 - Aset statis di-bundle server-side dan di-cache dengan ETag/gzip (`/static/style.css`, `/static/hljs.bundle.js`).
 - **PWA offline shell:** service worker mem-precache `/` dan shell JS/CSS yang berversi, menyajikan aset statis cache-first, dan memakai cached shell saat navigasi offline. Route API, auth, OAuth, MCP, dan SSE tetap network-only.
 - Mode read-only lewat `--ui-read-only` (membatasi sesi Web UI ke `workspace:read`).
@@ -86,7 +86,7 @@ Endpoint: `POST /api/upload?dir=<folder>&overwrite=true|false` (multipart field 
 
 ## Workspace selector & Active Sessions
 
-Klik workspace switcher di topbar untuk mengelola workspace tersimpan (`workspaces` di `config.json`) dan melihat **Active Sessions** (update real-time via SSE `{"op":"sessions"}`). Tiap baris menampilkan session ID pendek (`tok-<hex>`), nama workspace, waktu terakhir aktif, dan label `clientTokens` bila ada (token mentah tidak pernah ditampilkan).
+Gunakan workspace switcher (di topbar atau sidebar) untuk mengelola workspace tersimpan (`workspaces` di `config.json`) dan melihat kartu **Active Sessions** (update real-time via SSE `{"op":"sessions"}`). Tiap kartu menampilkan session ID pendek (`tok-<hex>`), nama workspace, waktu terakhir aktif, dan label `clientTokens` bila ada (token mentah tidak pernah ditampilkan).
 
 Saat pindah workspace di Web UI:
 

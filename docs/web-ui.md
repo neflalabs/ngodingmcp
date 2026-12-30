@@ -16,7 +16,7 @@ The UI is embedded directly in the Go binary (zero frontend build step):
 - Dark/light theme, uniform inline SVG icons, collapsible sidebar (`Ctrl+B`), responsive mobile layout (≤720px and ≤480px breakpoints), custom modal dialogs (no native `alert`/`confirm`/`prompt`), and build version in the status bar.
 - Process log viewer with stop/restart (see [run-and-processes.md](run-and-processes.md)).
 - Temporary YOLO mode countdown badge in the topbar with a **Stop** button.
-- **⚙ Settings (4 tabs):** **General & Auth**, **Commands & Tier**, **Tools & Security**, **Network & OAuth**: configures `addr`, `token` (masked; reveal button calls `POST /api/settings/reveal-token` with `Cache-Control: no-store`), `clientTokens` (session isolation only; no per-token scopes), `run.enabled`, `run.tier`, `run.customAllow`, `run.customDeny`, `allowSensitive` (applied live), `allowDownload`, `disableTools`, `publicUrl`, `trustedProxies`, and `oauth`.
+- **⚙ Settings (5 tabs):** **General & Auth**, **Commands & Tier**, **Tools & Security**, **Network & OAuth**, **Updates**: configures `token` (masked; reveal button calls `POST /api/settings/reveal-token` with `Cache-Control: no-store`), `clientTokens` (session isolation only; no per-token scopes), `run.enabled`, `run.tier`, `run.customAllow`, `run.customDeny`, `allowSensitive` (applied live), `allowDownload`, `disableTools`, `addr` (under **Network & OAuth**), `publicUrl`, `trustedProxies`, and `oauth`, plus update checks and portable config backup/restore under **Updates**.
 - Server-bundled static assets cached with ETag/gzip (`/static/style.css`, `/static/hljs.bundle.js`).
 - **PWA offline shell:** the service worker precaches `/` and the versioned app JS/CSS shell, serves static assets cache-first, and falls back to the cached shell when navigation is offline. API, auth, OAuth, MCP, and SSE routes stay network-only.
 - Read-only mode via `--ui-read-only` (restricts Web UI sessions to `workspace:read`).
@@ -86,7 +86,7 @@ Endpoint: `POST /api/upload?dir=<folder>&overwrite=true|false` (multipart `file`
 
 ## Workspace selector & Active Sessions
 
-Click the workspace switcher in the topbar to manage saved workspaces (`workspaces` in `config.json`) and view **Active Sessions** (updated live via SSE `{"op":"sessions"}`). Each session row displays its short ID (`tok-<hex>`), workspace name, last-seen time, and optional `clientTokens` label (raw tokens are never exposed).
+Use the workspace switcher (in the topbar or sidebar) to manage saved workspaces (`workspaces` in `config.json`) and view **Active Sessions** cards (updated live via SSE `{"op":"sessions"}`). Each session card displays its short ID (`tok-<hex>`), workspace name, last-seen time, and optional `clientTokens` label (raw tokens are never exposed).
 
 When switching workspaces in the Web UI:
 

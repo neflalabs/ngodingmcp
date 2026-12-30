@@ -22,8 +22,8 @@ Agar hemat token di context window LLM, NgodingMCP mengonsolidasikan 29 tool lam
 |---|---|---|
 | `git_write` | `init`, `add`, `unstage`, `commit`, `create_branch`, `switch_branch` | 6 tool `git_*` write terpisah |
 | `git_remote` | `list`, `add`, `set_url`, `remove`, `fetch`, `pull`, `push`, `merge` | 5 tool `git_*` remote terpisah |
-| `github` | `create_repo`, `runs`, `run_view`, `run_rerun` | 4 tool `git_github_*` terpisah |
-| `process` | `start`, `list`, `logs`, `stop`, `restart`, `stop_all` | 6 tool proses terpisah |
+| `github` | `create_repo`, `repo_view`, `repo_edit`, `runs`, `run_view`, `run_rerun` | 4 tool `git_github_*` terpisah |
+| `process` | `start`, `list`, `logs`, `wait`, `stop`, `restart`, `stop_all` | 6 tool proses terpisah |
 | `sysproc` | `port_check`, `find`, `kill_pid` | 3 tool proses host terpisah |
 | `skill` | `list`, `read`, `write`, `delete`, `import` | 5 tool skill terpisah |
 

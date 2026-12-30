@@ -22,8 +22,8 @@ To keep LLM context overhead low, NgodingMCP consolidates 29 legacy tools into *
 |---|---|---|
 | `git_write` | `init`, `add`, `unstage`, `commit`, `create_branch`, `switch_branch` | 6 separate `git_*` write tools |
 | `git_remote` | `list`, `add`, `set_url`, `remove`, `fetch`, `pull`, `push`, `merge` | 5 separate `git_*` remote tools |
-| `github` | `create_repo`, `runs`, `run_view`, `run_rerun` | 4 separate `git_github_*` tools |
-| `process` | `start`, `list`, `logs`, `stop`, `restart`, `stop_all` | 6 separate process tools |
+| `github` | `create_repo`, `repo_view`, `repo_edit`, `runs`, `run_view`, `run_rerun` | 4 separate `git_github_*` tools |
+| `process` | `start`, `list`, `logs`, `wait`, `stop`, `restart`, `stop_all` | 6 separate process tools |
 | `sysproc` | `port_check`, `find`, `kill_pid` | 3 separate host-process tools |
 | `skill` | `list`, `read`, `write`, `delete`, `import` | 5 separate skill tools |
 
