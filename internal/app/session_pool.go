@@ -326,9 +326,17 @@ func (r *sessionRegistry) delete(id string) {
 func (r *sessionRegistry) hasRoot(root string) bool {
 	target := canonicalRoot(root)
 	r.mu.RLock()
-	defer r.mu.RUnlock()
+	roots := make([]string, 0, len(r.sessions))
 	for _, st := range r.sessions {
-		if st.root == root || canonicalRoot(st.root) == target {
+		if st.root == root {
+			r.mu.RUnlock()
+			return true
+		}
+		roots = append(roots, st.root)
+	}
+	r.mu.RUnlock()
+	for _, sr := range roots {
+		if canonicalRoot(sr) == target {
 			return true
 		}
 	}

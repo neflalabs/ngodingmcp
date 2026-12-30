@@ -141,6 +141,10 @@ func findMatchingBackup(targetExe, candidatePath string) (string, bool) {
 
 // ListBackups returns all regular .nfla.prev snapshots next to targetExe sorted newest first.
 func ListBackups(targetExe string) ([]BackupEntry, error) {
+	return listBackups(targetExe, true)
+}
+
+func listBackups(targetExe string, includeMatch bool) ([]BackupEntry, error) {
 	dir := filepath.Dir(targetExe)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -148,10 +152,12 @@ func ListBackups(targetExe string) ([]BackupEntry, error) {
 	}
 	var curSize int64 = -1
 	var curHash string
-	if cfi, err := os.Lstat(targetExe); err == nil && cfi.Mode().IsRegular() {
-		curSize = cfi.Size()
-		if sum, err := sha256File(targetExe); err == nil {
-			curHash = sum
+	if includeMatch {
+		if cfi, err := os.Lstat(targetExe); err == nil && cfi.Mode().IsRegular() {
+			curSize = cfi.Size()
+			if sum, err := sha256File(targetExe); err == nil {
+				curHash = sum
+			}
 		}
 	}
 
@@ -168,7 +174,7 @@ func ListBackups(targetExe string) ([]BackupEntry, error) {
 		}
 		ver, created := parseBackupMeta(targetExe, name, fi.ModTime())
 		matched := false
-		if curHash != "" && fi.Size() == curSize {
+		if includeMatch && curHash != "" && fi.Size() == curSize {
 			if sum, err := sha256File(full); err == nil && sum == curHash {
 				matched = true
 			}
@@ -208,7 +214,7 @@ func PruneBackups(targetExe string, keepLast int) (PruneResult, error) {
 	if keepLast < 0 {
 		return PruneResult{}, errors.New("keepLast must be >= 0")
 	}
-	list, err := ListBackups(targetExe)
+	list, err := listBackups(targetExe, false)
 	if err != nil {
 		return PruneResult{}, err
 	}
