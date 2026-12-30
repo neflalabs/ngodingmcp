@@ -26,6 +26,7 @@ const (
 	maxArchiveBytes  = 32 << 20 // 32 MiB compressed download cap
 	maxExtractBytes  = 64 << 20 // 64 MiB uncompressed total cap
 	maxExtractFiles  = 500
+	maxZipEntries    = 20000 // cap central-directory entries before building map
 	importTimeout    = 30 * time.Second
 	defaultGitHubRef = "HEAD"
 )
@@ -227,6 +228,9 @@ func ExtractSkillsFromZip(root string, archive []byte, repoName, subpath, nameOv
 	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
 	if err != nil {
 		return nil, fmt.Errorf("invalid zip archive: %w", err)
+	}
+	if len(zr.File) > maxZipEntries {
+		return nil, fmt.Errorf("%w: archive contains %d entries (max %d)", ErrArchiveTooBig, len(zr.File), maxZipEntries)
 	}
 
 	// Collect regular files stripped of the GitHub top-level wrapper directory.

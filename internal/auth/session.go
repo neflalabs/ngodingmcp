@@ -30,6 +30,7 @@ type sessionRecord struct {
 // sessions to disk (capped at DefaultSessionTTL = 7 days).
 type SessionStore struct {
 	mu       sync.Mutex
+	saveMu   sync.Mutex
 	m        map[string]sessionRecord
 	ttl      time.Duration
 	path     string
@@ -72,9 +73,9 @@ func (s *SessionStore) EnablePersistence(path string) error {
 	return nil
 }
 
-func (s *SessionStore) saveLocked() {
+func (s *SessionStore) snapshotLocked() (string, []byte, bool) {
 	if s.path == "" {
-		return
+		return "", nil, false
 	}
 	persist := make(map[string]sessionRecord)
 	now := time.Now()
@@ -83,55 +84,54 @@ func (s *SessionStore) saveLocked() {
 			persist[id] = rec
 		}
 	}
+	s.lastSave = now
 	data, err := json.Marshal(persist)
 	if err != nil {
-		s.lastSave = now
 		slog.Default().Warn("marshal web sessions failed", "err", err)
-		return
+		return "", nil, false
 	}
-	dir := filepath.Dir(s.path)
+	return s.path, data, true
+}
+
+func (s *SessionStore) writeSnapshot(path string, data []byte) {
+	s.saveMu.Lock()
+	defer s.saveMu.Unlock()
+	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		s.lastSave = now
 		slog.Default().Warn("create web sessions dir failed", "path", dir, "err", err)
 		return
 	}
 	tmpFile, err := os.CreateTemp(dir, ".sessions-*.tmp")
 	if err != nil {
-		s.lastSave = now
-		slog.Default().Warn("create web sessions temp file failed", "path", s.path, "err", err)
+		slog.Default().Warn("create web sessions temp file failed", "path", path, "err", err)
 		return
 	}
 	tmp := tmpFile.Name()
 	if _, err := tmpFile.Write(data); err != nil {
 		_ = tmpFile.Close()
 		_ = os.Remove(tmp)
-		s.lastSave = now
-		slog.Default().Warn("write web sessions temp file failed", "path", s.path, "err", err)
+		slog.Default().Warn("write web sessions temp file failed", "path", path, "err", err)
 		return
 	}
 	if err := tmpFile.Sync(); err != nil {
 		_ = tmpFile.Close()
 		_ = os.Remove(tmp)
-		s.lastSave = now
-		slog.Default().Warn("sync web sessions temp file failed", "path", s.path, "err", err)
+		slog.Default().Warn("sync web sessions temp file failed", "path", path, "err", err)
 		return
 	}
 	if err := tmpFile.Close(); err != nil {
 		_ = os.Remove(tmp)
-		s.lastSave = now
-		slog.Default().Warn("close web sessions temp file failed", "path", s.path, "err", err)
+		slog.Default().Warn("close web sessions temp file failed", "path", path, "err", err)
 		return
 	}
 	if err := os.Chmod(tmp, 0o600); err != nil {
 		_ = os.Remove(tmp)
-		s.lastSave = now
-		slog.Default().Warn("chmod web sessions temp file failed", "path", s.path, "err", err)
+		slog.Default().Warn("chmod web sessions temp file failed", "path", path, "err", err)
 		return
 	}
-	s.lastSave = now
-	if err := os.Rename(tmp, s.path); err != nil {
+	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)
-		slog.Default().Warn("persist web sessions failed", "path", s.path, "err", err)
+		slog.Default().Warn("persist web sessions failed", "path", path, "err", err)
 	}
 }
 
@@ -149,7 +149,6 @@ func (s *SessionStore) CreateWithRemember(remember bool) (string, error) {
 	}
 	id := base64.RawURLEncoding.EncodeToString(b)
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.sweepLocked(time.Now())
 	if len(s.m) >= maxSessions {
 		// Evict the oldest entries rather than grow without bound.
@@ -162,8 +161,15 @@ func (s *SessionStore) CreateWithRemember(remember bool) (string, error) {
 		delete(s.m, oldest)
 	}
 	s.m[id] = sessionRecord{Exp: time.Now().Add(s.ttl), Remember: remember}
+	var savePath string
+	var saveData []byte
+	var shouldSave bool
 	if remember {
-		s.saveLocked()
+		savePath, saveData, shouldSave = s.snapshotLocked()
+	}
+	s.mu.Unlock()
+	if shouldSave {
+		s.writeSnapshot(savePath, saveData)
 	}
 	return id, nil
 }
@@ -175,19 +181,32 @@ func (s *SessionStore) Valid(id string) bool {
 	}
 	now := time.Now()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	rec, ok := s.m[id]
 	if !ok || now.After(rec.Exp) {
 		delete(s.m, id)
+		var savePath string
+		var saveData []byte
+		var shouldSave bool
 		if ok && rec.Remember {
-			s.saveLocked()
+			savePath, saveData, shouldSave = s.snapshotLocked()
+		}
+		s.mu.Unlock()
+		if shouldSave {
+			s.writeSnapshot(savePath, saveData)
 		}
 		return false
 	}
 	rec.Exp = now.Add(s.ttl)
 	s.m[id] = rec
+	var savePath string
+	var saveData []byte
+	var shouldSave bool
 	if rec.Remember && (s.lastSave.IsZero() || now.Sub(s.lastSave) >= sessionSaveInterval) {
-		s.saveLocked()
+		savePath, saveData, shouldSave = s.snapshotLocked()
+	}
+	s.mu.Unlock()
+	if shouldSave {
+		s.writeSnapshot(savePath, saveData)
 	}
 	return true
 }
@@ -197,10 +216,16 @@ func (s *SessionStore) Revoke(id string) {
 	s.mu.Lock()
 	rec, existed := s.m[id]
 	delete(s.m, id)
+	var savePath string
+	var saveData []byte
+	var shouldSave bool
 	if existed && rec.Remember {
-		s.saveLocked()
+		savePath, saveData, shouldSave = s.snapshotLocked()
 	}
 	s.mu.Unlock()
+	if shouldSave {
+		s.writeSnapshot(savePath, saveData)
+	}
 }
 
 // Len returns the number of live sessions.

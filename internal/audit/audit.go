@@ -4,6 +4,7 @@ package audit
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -77,28 +78,32 @@ func (l *Logger) Record(e Entry) error {
 	if err := os.MkdirAll(filepath.Dir(l.path), 0o700); err != nil {
 		return err
 	}
+	var rotErr error
 	if info, err := os.Stat(l.path); err == nil && info.Size() >= maxAuditBytes {
 		for i := 2; i >= 1; i-- {
 			if err := os.Rename(fmt.Sprintf("%s.%d", l.path, i), fmt.Sprintf("%s.%d", l.path, i+1)); err != nil && !os.IsNotExist(err) {
-				return err
+				rotErr = err
+				break
 			}
 		}
-		if err := os.Rename(l.path, l.path+".1"); err != nil && !os.IsNotExist(err) {
-			return err
+		if rotErr == nil {
+			if err := os.Rename(l.path, l.path+".1"); err != nil && !os.IsNotExist(err) {
+				rotErr = err
+			}
 		}
 	}
 	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
-		return err
+		return errors.Join(rotErr, err)
 	}
 	if err := f.Chmod(0o600); err != nil {
 		_ = f.Close()
-		return err
+		return errors.Join(rotErr, err)
 	}
 	_, werr := f.Write(line)
 	cerr := f.Close()
 	if werr != nil {
-		return werr
+		return errors.Join(rotErr, werr)
 	}
-	return cerr
+	return errors.Join(rotErr, cerr)
 }
