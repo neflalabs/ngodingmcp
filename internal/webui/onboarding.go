@@ -75,6 +75,8 @@ func (u *UI) clearBootstrapToken() {
 	u.bootstrapExpiry = time.Time{}
 	u.pairFailures = 0
 	u.pairLockUntil = time.Time{}
+	u.pairPIN = ""
+	u.pairPINExpiry = time.Time{}
 	u.bootstrapMu.Unlock()
 	config.ClearOnboardingPIN(u.pairingPINDir())
 }
@@ -248,7 +250,19 @@ func (u *UI) handleOnboardingPair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	expected, exp, ok := config.LoadOnboardingPIN(u.pairingPINDir())
+	if !ok {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "no active pairing PIN; re-run `ngodingmcp -d --lan` to generate one"})
+		return
+	}
+
 	u.bootstrapMu.Lock()
+	if expected != u.pairPIN || !exp.Equal(u.pairPINExpiry) {
+		u.pairPIN = expected
+		u.pairPINExpiry = exp
+		u.pairFailures = 0
+		u.pairLockUntil = time.Time{}
+	}
 	lockedUntil := u.pairLockUntil
 	u.bootstrapMu.Unlock()
 	if !lockedUntil.IsZero() && time.Now().Before(lockedUntil) {
@@ -265,12 +279,6 @@ func (u *UI) handleOnboardingPair(w http.ResponseWriter, r *http.Request) {
 	pin := strings.TrimSpace(req.PIN)
 	if !config.IsValidOnboardingPIN(pin) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enter the 6-digit numeric pairing PIN"})
-		return
-	}
-
-	expected, _, ok := config.LoadOnboardingPIN(u.pairingPINDir())
-	if !ok {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": "no active pairing PIN; re-run `ngodingmcp -d --lan` to generate one"})
 		return
 	}
 	if subtle.ConstantTimeCompare([]byte(pin), []byte(expected)) != 1 {
@@ -300,6 +308,8 @@ func (u *UI) handleOnboardingPair(w http.ResponseWriter, r *http.Request) {
 	u.bootstrapMu.Lock()
 	u.pairFailures = 0
 	u.pairLockUntil = time.Time{}
+	u.pairPIN = ""
+	u.pairPINExpiry = time.Time{}
 	u.bootstrapMu.Unlock()
 
 	secure := r.TLS != nil || (strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") && u.peerTrusted(r))

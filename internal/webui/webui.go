@@ -56,6 +56,8 @@ type UI struct {
 	bootstrapExpiry        time.Time
 	pairFailures           int
 	pairLockUntil          time.Time
+	pairPIN                string
+	pairPINExpiry          time.Time
 
 	// uploadMax caps each uploaded file; logger receives upload activity.
 	uploadMax int64

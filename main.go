@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
 	"os/signal"
 	"strings"
@@ -233,19 +234,12 @@ func parseTUIFlags(args []string) (root, addr, token string, err error) {
 	if lan && strings.TrimSpace(addr) == "" {
 		addr = "0.0.0.0:8080"
 		if s, serr := config.Resolve(config.Load()); serr == nil && strings.TrimSpace(s.Addr) != "" {
-			if _, port, perr := splitHostPortSafe(s.Addr); perr == nil && port != "" {
+			if _, port, perr := net.SplitHostPort(strings.TrimSpace(s.Addr)); perr == nil && port != "" {
 				addr = "0.0.0.0:" + port
 			}
 		}
 	}
 	return root, addr, token, nil
-}
-
-func splitHostPortSafe(addr string) (host, port string, err error) {
-	if i := strings.LastIndex(addr, ":"); i >= 0 && !strings.Contains(addr[i+1:], "]") {
-		return strings.Trim(addr[:i], "[]"), addr[i+1:], nil
-	}
-	return "", "", errors.New("missing port")
 }
 
 func runServerOrDie(args []string) {

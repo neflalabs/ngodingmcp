@@ -320,15 +320,14 @@ func TestOnboardingPairingPINFlow(t *testing.T) {
 		t.Fatalf("valid PIN during lockout = %d, want 429", w.Code)
 	}
 
-	// Simulate fresh process / cleared lockout, then pair with valid PIN.
-	ui.bootstrapMu.Lock()
-	ui.pairFailures = 0
-	ui.pairLockUntil = ui.pairLockUntil.Add(-onboardingPairLockout * 2)
-	ui.bootstrapMu.Unlock()
-
-	pairRec := doPair(`{"pin":"`+pin+`"}`, "http://10.0.12.18:8080")
+	// Regenerating the pairing PIN resets an active 5-minute lockout automatically.
+	newPin, err := config.GenerateOnboardingPIN(pinDir)
+	if err != nil {
+		t.Fatalf("regenerate GenerateOnboardingPIN: %v", err)
+	}
+	pairRec := doPair(`{"pin":"`+newPin+`"}`, "http://10.0.12.18:8080")
 	if pairRec.Code != http.StatusOK {
-		t.Fatalf("valid pair = %d, body=%s", pairRec.Code, pairRec.Body.String())
+		t.Fatalf("valid pair after PIN regeneration = %d, body=%s", pairRec.Code, pairRec.Body.String())
 	}
 	cookies := pairRec.Result().Cookies()
 	if len(cookies) == 0 || cookies[0].Name != onboardingBootstrapCookie || !cookies[0].HttpOnly {

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -523,5 +524,62 @@ func TestInstallLANUpdatesEnvPreservingToken(t *testing.T) {
 	env3, _ := readEnvFile(h.m.EnvPath)
 	if env3["NGODINGMCP_TOKEN"] != env["NGODINGMCP_TOKEN"] {
 		t.Fatal("NGODINGMCP_TOKEN changed during LAN update")
+	}
+}
+
+func TestIsVirtualInterface(t *testing.T) {
+	cases := []struct {
+		name string
+		want bool
+	}{
+		{"eth0", false},
+		{"enp3s0", false},
+		{"wlan0", false},
+		{"wlp2s0", false},
+		{"docker0", true},
+		{"DOCKER0", true},
+		{" veth12ab ", true},
+		{"br-9f8e7d", true},
+		{"virbr0", true},
+		{"podman0", true},
+		{"cni0", true},
+		{"flannel.1", true},
+		{"tun0", true},
+		{"tap0", true},
+	}
+	for _, tc := range cases {
+		if got := isVirtualInterface(tc.name); got != tc.want {
+			t.Errorf("isVirtualInterface(%q) = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestRankLANCandidate(t *testing.T) {
+	cases := []struct {
+		name   string
+		iface  string
+		ip     string
+		wantOK bool
+		want   int
+	}{
+		{"loopback ipv4", "lo", "127.0.0.1", false, 0},
+		{"link-local ipv4", "eth0", "169.254.1.2", false, 0},
+		{"ipv6 ignored", "eth0", "fe80::1", false, 0},
+		{"physical 192.168", "eth0", "192.168.1.10", true, 0},
+		{"physical 10.x", "enp3s0", "10.0.12.18", true, 0},
+		{"physical 172.16-31", "wlan0", "172.20.10.2", true, 1},
+		{"physical public", "eth0", "203.0.113.5", true, 2},
+		{"docker0 172.17", "docker0", "172.17.0.1", true, 4},
+		{"virtual 192.168", "virbr0", "192.168.122.1", true, 3},
+		{"virtual 10.x", "cni0", "10.244.0.1", true, 3},
+		{"virtual public", "tun0", "198.51.100.1", true, 5},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := rankLANCandidate(tc.iface, net.ParseIP(tc.ip))
+			if ok != tc.wantOK || got != tc.want {
+				t.Errorf("rankLANCandidate(%q, %q) = (%d, %v), want (%d, %v)", tc.iface, tc.ip, got, ok, tc.want, tc.wantOK)
+			}
+		})
 	}
 }

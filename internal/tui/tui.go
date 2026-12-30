@@ -3,16 +3,19 @@ package tui
 
 import (
 	"context"
+	"net"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/bubbletea"
 	"ngodingmcp/internal/app"
 	"ngodingmcp/internal/buildinfo"
 	"ngodingmcp/internal/config"
 	"ngodingmcp/internal/procman"
-	"os/exec"
-	"runtime"
-	"strings"
-	"time"
 )
 
 const (
@@ -318,6 +321,16 @@ func (m *Model) start() {
 	m.logs.Add("server listening on " + srv.BaseURL())
 	// Update keeps the saved workspaces of the Web UI selector.
 	addr := strings.TrimSpace(m.inputs[fieldAddr].Value())
+	if config.Load().NeedsOnboarding() && isWildcardListenAddr(addr) {
+		if cfgPath, err := config.Path(); err == nil {
+			if pin, perr := config.GenerateOnboardingPIN(filepath.Dir(cfgPath)); perr == nil {
+				m.statusMsg = "started; pairing PIN " + pin
+				m.logs.Add("onboarding pairing PIN: " + pin + " (valid 30m)")
+			} else {
+				m.logs.Add("generate onboarding pairing PIN failed: " + perr.Error())
+			}
+		}
+	}
 	publicURL := strings.TrimSpace(m.inputs[fieldPublicURL].Value())
 	if err := config.Update(func(c *config.Config) {
 		c.Root = srv.Root()
@@ -368,6 +381,15 @@ func (m *Model) processInfos() []procman.Info {
 
 func tickCmd() tea.Cmd {
 	return tea.Tick(500*time.Millisecond, func(time.Time) tea.Msg { return tickMsg{} })
+}
+
+func isWildcardListenAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(addr))
+	if err != nil {
+		return false
+	}
+	host = strings.Trim(strings.ToLower(host), "[]")
+	return host == "" || host == "0.0.0.0" || host == "::"
 }
 
 func openURL(u string) error {
