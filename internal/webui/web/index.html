@@ -567,15 +567,6 @@
         <div class="form-group">
           <label class="checkbox-row" for="settingsOAuth"><input type="checkbox" id="settingsOAuth" checked> Enable OAuth for <code>/mcp</code></label>
         </div>
-        <div class="form-group settings-bundle-box">
-          <label>Portable config backup</label>
-          <div class="upload-hint">Exports <code>config.json</code> (without workspace paths), <code>keys.json</code>, <code>oauth.json</code>, filtered <code>env</code>, and <code>skills/</code> as a <code>.tar.gz</code> bundle. Contains sensitive credentials—store safely.</div>
-          <div class="row-actions settings-bundle-actions">
-            <button type="button" class="ghost" id="btnExportConfigBundle">Export bundle</button>
-            <button type="button" class="ghost" id="btnImportConfigBundle">Import via CLI</button>
-          </div>
-          <div class="upload-hint settings-bundle-status hidden" id="configBundleStatus" role="status" aria-live="polite"></div>
-        </div>
       </section>
 
       <!-- Tab 5: Updates -->
@@ -647,6 +638,20 @@
           <div class="update-backups-list" id="updateBackupsList">
             <div class="upload-hint">No snapshots found.</div>
           </div>
+        </div>
+
+        <div class="settings-bundle-box" id="updatePortableBackupSection">
+          <div class="settings-bundle-head">
+            <div>
+              <div class="tier-card-title">Portable config backup</div>
+              <div class="upload-hint">Exports <code>config.json</code> (without workspace paths), <code>keys.json</code>, <code>oauth.json</code>, filtered <code>env</code>, and <code>skills/</code> as a <code>.tar.gz</code> bundle. Contains sensitive credentials—store safely.</div>
+            </div>
+            <div class="settings-bundle-actions">
+              <button type="button" class="ghost" id="btnExportConfigBundle">Export bundle</button>
+              <button type="button" class="ghost" id="btnImportConfigBundle">Import via CLI</button>
+            </div>
+          </div>
+          <div class="upload-hint settings-bundle-status hidden" id="configBundleStatus" role="status" aria-live="polite"></div>
         </div>
 
         <div class="form-group">

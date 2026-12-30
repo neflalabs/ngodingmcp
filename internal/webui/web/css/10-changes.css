@@ -1130,6 +1130,16 @@
     border-right: 0;
     border-bottom: 1px solid var(--border);
   }
+  /* Changes tab has no commit rail; keep full-height 2-column layout on tablet
+     instead of inheriting grid-template-rows: 185px 1fr with an empty row 2. */
+  .changes-workbench[data-lens="changes"] .changes-insp-body {
+    grid-template-columns: 280px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .changes-workbench[data-lens="changes"] .changes-files-pane {
+    border-right: 1px solid var(--border);
+    border-bottom: 0;
+  }
   .logs-hub-sidebar {
     border-right: 0;
     border-bottom: 1px solid var(--border);

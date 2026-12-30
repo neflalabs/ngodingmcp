@@ -1051,10 +1051,14 @@ if (btnExportBundle) {
     btnExportBundle.disabled = true;
     setStatus("Generating portable bundle…");
     try {
-      const res = await fetch("api/config/export", {
+      const res = await fetch("/api/config/export", {
         method: "POST",
         credentials: "same-origin",
       });
+      if (res.status === 401) {
+        location.href = "/login";
+        return;
+      }
       if (!res.ok) {
         let detail = res.statusText || ("HTTP " + res.status);
         try {
