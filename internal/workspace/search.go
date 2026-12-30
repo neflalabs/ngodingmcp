@@ -391,10 +391,15 @@ func (w *Workspace) attachContextLines(matches []Match, ctxLines int) {
 				cache[m.Path] = nil
 				continue
 			}
-			data, _, put, ok := w.readForBulkPooled(full)
-			if !ok {
-				cache[m.Path] = nil
-				continue
+			data, cached := w.cachedFileData(full)
+			var put func()
+			if !cached {
+				var ok bool
+				data, _, put, ok = w.readForBulkPooled(full)
+				if !ok {
+					cache[m.Path] = nil
+					continue
+				}
 			}
 			if looksBinary(data) {
 				if put != nil {

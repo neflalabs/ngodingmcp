@@ -133,14 +133,20 @@ func formatTree(rootLabel string, paths []string, maxDepth, maxEntries int) stri
 		segs := strings.Split(p, "/")
 		cur := root
 		for i, seg := range segs {
+			if i >= maxDepth {
+				break
+			}
 			isDir := i < len(segs)-1
 			child, exists := cur.children[seg]
 			if !exists {
 				child = &treeNode{name: seg, isDir: isDir}
-				if isDir {
+				if isDir && i+1 < maxDepth {
 					child.children = make(map[string]*treeNode)
 				}
 				cur.children[seg] = child
+			}
+			if !isDir || i+1 >= maxDepth {
+				break
 			}
 			cur = child
 		}

@@ -48,6 +48,18 @@ func (w *Workspace) clearIndex() {
 	w.idx.mu.Unlock()
 }
 
+// cachedFileData returns the cached bytes for full if present in the current
+// index cache without triggering a rescan.
+func (w *Workspace) cachedFileData(full string) ([]byte, bool) {
+	w.idx.mu.Lock()
+	cf, ok := w.idx.cache[full]
+	w.idx.mu.Unlock()
+	if !ok || len(cf.data) == 0 {
+		return nil, false
+	}
+	return cf.data, true
+}
+
 // getIndex rescans the workspace tree so additions, deletions and edits made
 // outside this package are always visible. Unchanged files reuse their cached
 // contents (matched by path, size and mtime) so search/stats do not re-read
