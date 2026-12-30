@@ -82,9 +82,6 @@ func (g *Git) Merge(ctx context.Context, o MergeOptions) (MergeResult, error) {
 	if !g.commitExists(ctx, ref) {
 		return res, fmt.Errorf("unknown branch or commit %q (for a remote branch run git_fetch first and use remote/branch, e.g. origin/main)", ref)
 	}
-	if err := g.checkLocalConfig(ctx); err != nil {
-		return res, err
-	}
 	dirty, err := g.git(ctx, "", "status", "--porcelain", "--untracked-files=no")
 	if err != nil {
 		return res, err

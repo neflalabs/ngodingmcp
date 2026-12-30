@@ -13,9 +13,34 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+	"sync"
 
 	"ngodingmcp/internal/gitutil"
 )
+
+var (
+	ghBinMu   sync.RWMutex
+	ghBinEnv  string
+	ghBinPath string
+	ghBinErr  error
+)
+
+func lookPathGH() (string, error) {
+	pathEnv := os.Getenv("PATH")
+	ghBinMu.RLock()
+	if ghBinEnv == pathEnv && (ghBinPath != "" || ghBinErr != nil) {
+		bin, err := ghBinPath, ghBinErr
+		ghBinMu.RUnlock()
+		return bin, err
+	}
+	ghBinMu.RUnlock()
+
+	bin, err := exec.LookPath("gh")
+	ghBinMu.Lock()
+	ghBinEnv, ghBinPath, ghBinErr = pathEnv, bin, err
+	ghBinMu.Unlock()
+	return bin, err
+}
 
 // ErrNoGH is returned when the gh binary is not installed.
 var ErrNoGH = errors.New("the GitHub CLI (gh) is not installed or not on PATH; install it (on Fedora: sudo dnf install gh), run `gh auth login`, then restart ngodingmcp")
@@ -141,7 +166,7 @@ func (g *Git) ghTail(ctx context.Context, maxBytes int, args ...string) (string,
 }
 
 func (g *Git) ghWithOutput(ctx context.Context, tail *tailBuffer, args ...string) (string, bool, error) {
-	bin, err := exec.LookPath("gh")
+	bin, err := lookPathGH()
 	if err != nil {
 		return "", false, ErrNoGH
 	}

@@ -170,7 +170,10 @@ func (g *Git) prepareRepo(ctx context.Context) (string, error) {
 	gitutil.Detach(probe)
 	if out, err := probe.Output(); err != nil || strings.TrimSpace(string(out)) != "true" {
 		if ctx.Err() == context.DeadlineExceeded {
-			return "", fmt.Errorf("git timed out after %s", g.timeout)
+			return "", fmt.Errorf("git timed out after %s: %w", g.timeout, context.DeadlineExceeded)
+		}
+		if cerr := ctx.Err(); cerr != nil {
+			return "", fmt.Errorf("git canceled: %w", cerr)
 		}
 		return "", ErrNotRepo
 	}
@@ -220,7 +223,10 @@ func (g *Git) runPrepared(ctx context.Context, bin string, args, paths []string)
 			return Result{}, ErrNotRepo
 		}
 		if ctx.Err() == context.DeadlineExceeded {
-			return Result{}, fmt.Errorf("git %s timed out after %s", args[0], g.timeout)
+			return Result{}, fmt.Errorf("git %s timed out after %s: %w", args[0], g.timeout, context.DeadlineExceeded)
+		}
+		if cerr := ctx.Err(); cerr != nil {
+			return Result{}, fmt.Errorf("git %s canceled: %w", args[0], cerr)
 		}
 		if msg == "" {
 			msg = err.Error()

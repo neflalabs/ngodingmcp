@@ -289,7 +289,7 @@ func (g *Git) CreateBranch(ctx context.Context, name, start string, switchTo boo
 	}
 	var args []string
 	if switchTo {
-		args = []string{"switch", "--quiet", "--no-guess", "--create", name}
+		args = []string{"switch", "--quiet", "--no-guess", "--no-track", "--create", name}
 	} else {
 		args = []string{"branch", "--no-track", name}
 	}
@@ -472,6 +472,9 @@ func (g *Git) run(ctx context.Context, o runOpts, args ...string) (string, strin
 		if ctx.Err() == context.DeadlineExceeded {
 			return "", "", fmt.Errorf("git %s timed out after %s: %w", name, timeout, context.DeadlineExceeded)
 		}
+		if err := ctx.Err(); err != nil {
+			return "", "", fmt.Errorf("git %s canceled: %w", name, err)
+		}
 		msg := strings.TrimSpace(captured(stderr))
 		if msg == "" {
 			msg = err.Error()
@@ -537,6 +540,11 @@ func ValidBranch(name string) error {
 	for _, c := range name {
 		ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("._/-", c)
 		if !ok {
+			return bad
+		}
+	}
+	for _, part := range strings.Split(name, "/") {
+		if part == "" || strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".") || strings.HasSuffix(part, ".lock") {
 			return bad
 		}
 	}
