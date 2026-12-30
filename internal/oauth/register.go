@@ -144,6 +144,8 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 
 	var evictedID string
 	var evictedClient registeredClient
+	var evictedAuthCodes map[string]*authCode
+	var evictedRefresh map[string]*refreshToken
 	var hasEvicted bool
 	s.mu.Lock()
 	if len(s.clients) >= maxRegisteredClients {
@@ -163,11 +165,19 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		delete(s.clients, victim)
 		for k, ac := range s.authCodes {
 			if ac.clientID == victim {
+				if evictedAuthCodes == nil {
+					evictedAuthCodes = make(map[string]*authCode)
+				}
+				evictedAuthCodes[k] = ac
 				delete(s.authCodes, k)
 			}
 		}
 		for k, rt := range s.refresh {
 			if rt.clientID == victim {
+				if evictedRefresh == nil {
+					evictedRefresh = make(map[string]*refreshToken)
+				}
+				evictedRefresh[k] = rt
 				delete(s.refresh, k)
 			}
 		}
@@ -187,6 +197,16 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		if hasEvicted && len(s.clients) < maxRegisteredClients {
 			if _, exists := s.clients[evictedID]; !exists {
 				s.clients[evictedID] = evictedClient
+				for k, ac := range evictedAuthCodes {
+					if _, exists := s.authCodes[k]; !exists {
+						s.authCodes[k] = ac
+					}
+				}
+				for k, rt := range evictedRefresh {
+					if _, exists := s.refresh[k]; !exists {
+						s.refresh[k] = rt
+					}
+				}
 			}
 		}
 		rollbackSt, rollbackSnapErr := s.snapshotStateLocked()

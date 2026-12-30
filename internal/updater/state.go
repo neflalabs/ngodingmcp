@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -46,6 +47,13 @@ func (m *Manager) loadState() {
 	}
 	if st.Version != stateVersion {
 		return
+	}
+	// Drop cached release metadata if its tag fails strict validation.
+	if st.Latest != nil {
+		if _, ok := ParseReleaseTag(strings.TrimSpace(st.Latest.TagName)); !ok {
+			m.logger.Warn("ignoring cached updater release with invalid tag", "tag", st.Latest.TagName)
+			st.Latest = nil
+		}
 	}
 	m.mu.Lock()
 	m.etag = st.ETag
