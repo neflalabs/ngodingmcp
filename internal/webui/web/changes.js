@@ -1142,6 +1142,16 @@ export async function jumpToMcpFileDiff(path) {
 export function notifyWorkspaceChangeEvent(ev) {
   if (!ev) return;
   const modal = $("activityHistoryModal");
+  if (ev.op === "handoff") {
+    if (modal && modal.open && activeLens === "handoff" && ctx.loadHandoff) {
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        refreshTimer = null;
+        ctx.loadHandoff({ silent: true });
+      }, 150);
+    }
+    return;
+  }
   if (ev.op === "git") {
     if (modal && modal.open && (activeLens === "changes" || activeLens === "git")) {
       clearTimeout(refreshTimer);

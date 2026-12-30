@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/handoff"
 	"ngodingmcp/internal/workspace"
 )
@@ -136,5 +137,51 @@ func TestHandoffEndpoints(t *testing.T) {
 	}
 	if emptyResp.Exists || len(emptyResp.Notes) != 0 {
 		t.Fatalf("expected cleared handoff store, got %+v", emptyResp)
+	}
+}
+
+func TestHandoffResolvesClientTokenAliasFromShortSession(t *testing.T) {
+	dir := t.TempDir()
+	ws, err := workspace.New(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authn := auth.New("main-secret", "")
+	authn.SetClientTokens([]auth.ClientToken{
+		{Label: "mayaAi", Token: "secret-maya-token"},
+	})
+	tokID, _, ok := authn.MatchToken("secret-maya-token")
+	if !ok {
+		t.Fatal("expected MatchToken ok=true")
+	}
+	shortID := tokID[:8] // matches mcpserver.ShortSessionID format ("tok-xxxx")
+
+	store := handoff.NewStore(t.TempDir())
+	canon := handoffCanonicalRoot(ws.Root())
+	if _, err := store.Save(canon, handoff.HandoffNote{
+		Slot:       "task-1",
+		FromClient: "ngodingmcp-user (" + shortID + ")",
+		Status:     handoff.StatusInProgress,
+		Summary:    "Old note with generic oauth subject",
+	}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	u := New(ws, authn, "test")
+	u.SetHandoff(store)
+	rec := httptest.NewRecorder()
+	u.API().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/handoff", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /handoff status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Notes []handoff.HandoffNote `json:"notes"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	want := "mayaAi (" + shortID + ")"
+	if len(resp.Notes) != 1 || resp.Notes[0].FromClient != want {
+		t.Fatalf("from_client = %q, want %q", resp.Notes[0].FromClient, want)
 	}
 }

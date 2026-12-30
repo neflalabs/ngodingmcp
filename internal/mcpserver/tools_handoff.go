@@ -49,7 +49,7 @@ func addHandoffTool(s *mcp.Server, defaultWS Workspace, store *handoff.Store, de
 		case "save":
 			return handleHandoffSave(ctx, req, store, ws, wsName, canonicalRoot, in)
 		case "clear":
-			return handleHandoffClear(ctx, req, store, wsName, canonicalRoot, in)
+			return handleHandoffClear(ctx, req, store, ws, wsName, canonicalRoot, in)
 		default:
 			return nil, nil, fmt.Errorf("invalid handoff action %q: expected get, save, or clear", in.Action)
 		}
@@ -222,6 +222,7 @@ func handleHandoffSave(ctx context.Context, req *mcp.CallToolRequest, store *han
 		return nil, nil, err
 	}
 	saved := sf.Notes[0]
+	notifyHandoff(ws, "save", saved.Slot)
 	msg := fmt.Sprintf("handoff saved: workspace=%s slot=%s status=%s updated_at=%s",
 		wsName, saved.Slot, saved.Status, saved.UpdatedAt.UTC().Format(time.RFC3339))
 	if len(warnings) > 0 {
@@ -230,11 +231,20 @@ func handleHandoffSave(ctx context.Context, req *mcp.CallToolRequest, store *han
 	return textResult(msg), nil, nil
 }
 
-func handleHandoffClear(ctx context.Context, req *mcp.CallToolRequest, store *handoff.Store, wsName, canonicalRoot string, in handoffInput) (*mcp.CallToolResult, any, error) {
+func notifyHandoff(ws Workspace, action, slot string) {
+	if n, ok := ws.(interface {
+		Notify(op, relPath, from string)
+	}); ok {
+		n.Notify("handoff", action, slot)
+	}
+}
+
+func handleHandoffClear(ctx context.Context, req *mcp.CallToolRequest, store *handoff.Store, ws Workspace, wsName, canonicalRoot string, in handoffInput) (*mcp.CallToolResult, any, error) {
 	if in.All {
 		if err := store.Clear(canonicalRoot); err != nil {
 			return nil, nil, err
 		}
+		notifyHandoff(ws, "clear", "")
 		return textResult(fmt.Sprintf("handoff cleared: workspace=%s all=true", wsName)), nil, nil
 	}
 
@@ -257,6 +267,7 @@ func handleHandoffClear(ctx context.Context, req *mcp.CallToolRequest, store *ha
 	if !removed {
 		return textResult(fmt.Sprintf("handoff clear: no matching slot %q in workspace=%s (use all=true to remove all slots)", targetSlot, wsName)), nil, nil
 	}
+	notifyHandoff(ws, "clear", targetSlot)
 	return textResult(fmt.Sprintf("handoff cleared: workspace=%s slot=%s", wsName, targetSlot)), nil, nil
 }
 

@@ -11,9 +11,9 @@ function el(tag, className, text) {
   return node;
 }
 
-function renderListSection(parent, title, items) {
+function renderListSection(parent, title, items, kind = "") {
   if (!Array.isArray(items) || items.length === 0) return;
-  const sec = el("div", "handoff-section");
+  const sec = el("div", "handoff-section" + (kind ? ` is-${kind}` : ""));
   sec.appendChild(el("div", "handoff-sec-label", title));
   const ul = el("ul", "handoff-list");
   for (const item of items) {
@@ -27,7 +27,12 @@ function formatTime(iso) {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString();
+  return d.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function shortSlotName(slot) {
@@ -36,15 +41,19 @@ function shortSlotName(slot) {
   return parts[parts.length - 1] || slot;
 }
 
-export async function loadHandoff() {
+let handoffSeq = 0;
+
+export async function loadHandoff({ silent = false } = {}) {
   const body = $("handoffContent");
   const status = $("handoffStatus");
   const btnClear = $("btnHandoffClear");
   if (!body) return;
 
-  if (status) status.textContent = "Loading…";
+  const seq = ++handoffSeq;
+  if (!silent && status) status.textContent = "Loading…";
   try {
     const data = await api("/handoff");
+    if (seq !== handoffSeq) return;
     body.innerHTML = "";
     const notes = Array.isArray(data?.notes) ? data.notes : [];
     if (!data?.enabled) {
@@ -71,28 +80,36 @@ export async function loadHandoff() {
 
     if (data?.last_activity) {
       const la = data.last_activity;
-      const bar = el("div", "handoff-meta");
-      const parts = [
-        "Last activity:",
-        la.tool,
-        la.target,
-        la.from_client ? `by ${la.from_client}` : "",
-        formatTime(la.at),
-      ].filter(Boolean);
-      bar.textContent = parts.join(" ");
+      const bar = el("div", "handoff-activity");
+      const laLeft = el("div", "handoff-activity-main");
+      laLeft.appendChild(el("span", "handoff-sec-label", "Last activity"));
+      if (la.tool) laLeft.appendChild(el("span", "handoff-chip is-tool", la.tool));
+      if (la.target) {
+        const tgt = el("code", "handoff-activity-target", la.target);
+        tgt.title = la.target;
+        laLeft.appendChild(tgt);
+      }
+      bar.appendChild(laLeft);
+      const laMeta = el("span", "handoff-meta", [la.from_client, formatTime(la.at)].filter(Boolean).join(" • "));
+      if (la.at) laMeta.title = la.at;
+      bar.appendChild(laMeta);
       body.appendChild(bar);
     }
 
     const activeSlot = data?.active?.slot || "";
     for (const note of notes) {
-      const card = el("article", "handoff-card" + (note.slot === activeSlot ? " is-active" : ""));
+      const st = String(note.status || "in_progress");
+      const isActive = note.slot === activeSlot && st !== "done";
+      const cardCls = "handoff-card" + (isActive ? " is-active" : "") + (st === "done" ? " is-done" : "");
+      const card = el("article", cardCls);
+
+      // Row 1: Title + status badges (left) & actions (right)
       const head = el("div", "handoff-card-head");
       const left = el("div", "handoff-card-title");
       const slotEl = el("span", "handoff-slot", shortSlotName(note.slot));
       if (note.slot) slotEl.title = note.slot;
       left.appendChild(slotEl);
-      const st = String(note.status || "in_progress");
-      left.appendChild(el("span", `handoff-badge is-${st}`, st));
+      left.appendChild(el("span", `handoff-badge is-${st}`, st.replace("_", " ")));
       if (note.baseline_unverified) {
         left.appendChild(el("span", "handoff-badge is-unverified", "unverified"));
       }
@@ -103,10 +120,8 @@ export async function loadHandoff() {
       head.appendChild(left);
 
       const right = el("div", "handoff-card-actions");
-      const meta = [note.from_client, formatTime(note.updated_at)].filter(Boolean).join(" • ");
-      if (meta) right.appendChild(el("span", "handoff-meta", meta));
       if (st !== "done") {
-        const doneBtn = el("button", "btn btn-sm handoff-slot-del", "Done");
+        const doneBtn = el("button", "ghost handoff-action-btn", "Mark done");
         doneBtn.type = "button";
         doneBtn.title = `Mark slot ${note.slot} as done`;
         doneBtn.addEventListener("click", async () => {
@@ -119,7 +134,7 @@ export async function loadHandoff() {
         });
         right.appendChild(doneBtn);
       }
-      const delBtn = el("button", "btn btn-sm handoff-slot-del", "Delete");
+      const delBtn = el("button", "ghost danger handoff-action-btn", "Delete");
       delBtn.type = "button";
       delBtn.title = `Delete slot ${note.slot}`;
       delBtn.addEventListener("click", async () => {
@@ -140,32 +155,54 @@ export async function loadHandoff() {
       head.appendChild(right);
       card.appendChild(head);
 
+      // Row 2: Client, timestamp & git baseline separated from title/actions
+      const metaParts = [];
+      if (note.from_client) metaParts.push(note.from_client);
+      if (note.updated_at) metaParts.push(formatTime(note.updated_at));
       const baseParts = [];
       if (note.base_branch) baseParts.push(note.base_branch);
       if (note.base_commit) baseParts.push(String(note.base_commit).slice(0, 7));
-      if (baseParts.length > 0) {
-        const baseEl = el("div", "handoff-baseline");
-        baseEl.appendChild(el("span", "handoff-sec-label", "Baseline: "));
-        baseEl.appendChild(el("code", "", baseParts.join(" @ ")));
-        card.appendChild(baseEl);
+
+      if (metaParts.length > 0 || baseParts.length > 0) {
+        const metaRow = el("div", "handoff-meta-row");
+        if (metaParts.length > 0) {
+          const metaEl = el("span", "handoff-meta", metaParts.join(" • "));
+          if (note.updated_at) metaEl.title = note.updated_at;
+          metaRow.appendChild(metaEl);
+        }
+        if (baseParts.length > 0) {
+          metaRow.appendChild(el("code", "handoff-chip", baseParts.join(" @ ")));
+        }
+        card.appendChild(metaRow);
       }
 
+      // Row 3: Summary body
       if (note.summary) {
         card.appendChild(el("p", "handoff-summary", note.summary));
       }
+
+      // Row 4: Full task_ref chip (only when different from short display)
       if (note.task_ref) {
         const ref = el("div", "handoff-ref");
-        ref.appendChild(el("span", "handoff-sec-label", "Task: "));
-        ref.appendChild(el("code", "", note.task_ref));
+        ref.appendChild(el("span", "handoff-sec-label", "Task"));
+        ref.appendChild(el("code", "handoff-ref-code", note.task_ref));
         card.appendChild(ref);
       }
-      renderListSection(card, "Next steps", note.next_steps);
-      renderListSection(card, "Blockers", note.blockers);
-      renderListSection(card, "Decisions", note.decisions);
-      renderListSection(card, "Do not", note.do_not);
+
+      // Row 5: Structured detail sections
+      const hasLists = (note.next_steps?.length || note.blockers?.length || note.decisions?.length || note.do_not?.length);
+      if (hasLists) {
+        const grid = el("div", "handoff-sections");
+        renderListSection(grid, "Next steps", note.next_steps, "next");
+        renderListSection(grid, "Blockers", note.blockers, "blocker");
+        renderListSection(grid, "Decisions", note.decisions, "decision");
+        renderListSection(grid, "Do not", note.do_not, "donot");
+        card.appendChild(grid);
+      }
       body.appendChild(card);
     }
   } catch (err) {
+    if (seq !== handoffSeq) return;
     if (status) status.textContent = "Error";
     setStatus("handoff: " + err.message, true);
   }

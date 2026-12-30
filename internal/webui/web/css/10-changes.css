@@ -1221,59 +1221,168 @@
 .handoff-content {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   overflow-y: auto;
   min-height: 0;
   flex: 1;
+  padding-bottom: 12px;
+}
+.handoff-activity {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-soft, var(--panel));
+}
+.handoff-activity-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.handoff-activity-target {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text, inherit);
+  word-break: break-all;
 }
 .handoff-card {
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 12px 14px;
+  border-radius: 10px;
+  padding: 14px 16px;
   background: var(--bg-soft, var(--panel));
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 .handoff-card.is-active {
   border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.handoff-card.is-done {
+  opacity: 0.85;
 }
 .handoff-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 .handoff-card-title {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 .handoff-slot {
   font-weight: 600;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 13px;
+  word-break: break-word;
+}
+.handoff-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
 }
 .handoff-meta {
   font-size: 12px;
   color: var(--muted);
 }
+.handoff-chip {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  background: transparent;
+}
+.handoff-chip.is-tool {
+  color: var(--accent);
+  border-color: var(--accent);
+}
 .handoff-badge {
   font-size: 11px;
-  padding: 1px 6px;
+  font-weight: 500;
+  padding: 2px 8px;
   border-radius: 999px;
   border: 1px solid var(--border);
   color: var(--muted);
+  text-transform: lowercase;
 }
 .handoff-badge.is-in_progress { color: var(--accent); border-color: var(--accent); }
 .handoff-badge.is-blocked { color: var(--danger, #e11d48); border-color: var(--danger, #e11d48); }
 .handoff-badge.is-done { color: var(--ok, #10b981); border-color: var(--ok, #10b981); }
 .handoff-badge.is-unverified, .handoff-badge.is-expired { color: var(--warn, #d97706); border-color: var(--warn, #d97706); }
-.handoff-card-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.handoff-slot-del { padding: 2px 8px; font-size: 11px; }
-.handoff-baseline { font-size: 12px; color: var(--muted); }
-.handoff-summary { margin: 0; font-size: 13px; line-height: 1.45; }
-.handoff-ref { font-size: 12px; color: var(--muted); }
-.handoff-sec-label { font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--muted); }
-.handoff-list { margin: 2px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 1.45; }
+.handoff-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.handoff-action-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+.handoff-summary {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.handoff-ref {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+.handoff-ref-code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  word-break: break-all;
+}
+.handoff-sections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+  margin-top: 2px;
+}
+.handoff-section {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.handoff-section.is-next { border-left-color: var(--accent); }
+.handoff-section.is-blocker { border-left-color: var(--danger, #e11d48); }
+.handoff-section.is-decision { border-left-color: var(--ok, #10b981); }
+.handoff-section.is-donot { border-left-color: var(--warn, #d97706); }
+.handoff-sec-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.handoff-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}

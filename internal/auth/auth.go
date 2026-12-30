@@ -231,6 +231,33 @@ func (a *Authenticator) ClientLabelForSession(sessionID string) string {
 	return ""
 }
 
+// ClientLabelForShortSession returns the configured label for a full or short
+// ("tok-<prefix>") client-token session ID. Returns "" when no unique label matches.
+func (a *Authenticator) ClientLabelForShortSession(shortID string) string {
+	if a == nil {
+		return ""
+	}
+	shortID = strings.TrimSpace(shortID)
+	if !strings.HasPrefix(shortID, "tok-") || len(shortID) < 8 {
+		return ""
+	}
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	match := ""
+	for _, ct := range a.clients {
+		if ct.id == shortID {
+			return ct.label
+		}
+		if strings.HasPrefix(ct.id, shortID) {
+			if match != "" && match != ct.label {
+				return ""
+			}
+			match = ct.label
+		}
+	}
+	return match
+}
+
 // ExtractBearerToken returns the trimmed token from an Authorization: Bearer
 // header, or "" if absent or using another scheme.
 func ExtractBearerToken(r *http.Request) string {

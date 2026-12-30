@@ -163,6 +163,7 @@ function handleWorkspaceEvent(ev) {
       scheduleStatsRefresh();
       refreshActiveSearchIfVisible();
       notifyWorkspaceChangeEvent({ op: "git" });
+      notifyWorkspaceChangeEvent({ op: "handoff" });
       if (state.currentPath) {
         if (!refreshImagePreviewIfPath(state.currentPath, serverSeq || Date.now())) {
           checkActiveFileAfterEvent("modified", state.currentPath);
@@ -176,6 +177,10 @@ function handleWorkspaceEvent(ev) {
   }
   if (ev.op === "sessions") {
     refreshActiveSessions();
+    return;
+  }
+  if (ev.op === "handoff") {
+    notifyWorkspaceChangeEvent(ev);
     return;
   }
   if (typeof ev.seq === "number") {

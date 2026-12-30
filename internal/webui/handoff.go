@@ -53,15 +53,17 @@ func (u *UI) handleHandoffGet(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	notes := sf.Notes
-	if notes == nil {
-		notes = []handoff.HandoffNote{}
+	notes := make([]handoff.HandoffNote, len(sf.Notes))
+	copy(notes, sf.Notes)
+	for i := range notes {
+		notes[i].FromClient = u.resolveHandoffClient(notes[i].FromClient)
 	}
 	active, older := handoff.SelectActiveNote(notes)
 	var lastAct *handoff.LastActivity
 	if u.audit != nil {
 		if act := handoff.LastActivityFromAudit(r.Context(), u.audit.Path(), canon); act != nil {
 			act.Target = ws.ScrubPaths(act.Target)
+			act.FromClient = u.resolveHandoffClient(act.FromClient)
 			lastAct = act
 		}
 	}
@@ -76,6 +78,29 @@ func (u *UI) handleHandoffGet(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (u *UI) resolveHandoffClient(raw string) string {
+	s := strings.TrimSpace(raw)
+	if u.auth == nil || s == "" {
+		return s
+	}
+	idx := strings.LastIndex(s, " (")
+	if idx < 0 || !strings.HasSuffix(s, ")") {
+		return s
+	}
+	prefix := strings.TrimSpace(s[:idx])
+	shortID := strings.TrimSpace(s[idx+2 : len(s)-1])
+	if !strings.HasPrefix(shortID, "tok-") {
+		return s
+	}
+	if prefix != "" && prefix != "ngodingmcp-user" && prefix != "oauth:ngodingmcp-user" {
+		return s
+	}
+	if label := u.auth.ClientLabelForShortSession(shortID); label != "" {
+		return handoff.FormatClientLabel(label, "", shortID)
+	}
+	return s
+}
+
 func (u *UI) handleHandoffDone(w http.ResponseWriter, r *http.Request) {
 	if u.handoff == nil {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": false})
@@ -86,11 +111,15 @@ func (u *UI) handleHandoffDone(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "slot is required"})
 		return
 	}
-	canon := handoffCanonicalRoot(u.requestWS(r).Root())
+	ws := u.requestWS(r)
+	canon := handoffCanonicalRoot(ws.Root())
 	updated, err := u.handoff.MarkSlotDone(canon, slot)
 	if err != nil {
 		writeErr(w, err)
 		return
+	}
+	if updated {
+		ws.Notify("handoff", "done", slot)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "updated": updated, "slot": slot})
 }
@@ -100,12 +129,16 @@ func (u *UI) handleHandoffClear(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		return
 	}
-	canon := handoffCanonicalRoot(u.requestWS(r).Root())
+	ws := u.requestWS(r)
+	canon := handoffCanonicalRoot(ws.Root())
 	if slot := strings.TrimSpace(r.URL.Query().Get("slot")); slot != "" {
 		removed, err := u.handoff.ClearSlot(canon, slot)
 		if err != nil {
 			writeErr(w, err)
 			return
+		}
+		if removed {
+			ws.Notify("handoff", "clear", slot)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "removed": removed, "slot": slot})
 		return
@@ -114,5 +147,6 @@ func (u *UI) handleHandoffClear(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	ws.Notify("handoff", "clear", "")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
