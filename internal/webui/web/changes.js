@@ -1159,6 +1159,10 @@ export function notifyWorkspaceChangeEvent(ev) {
     recentFileBadges.delete(ev.from || ev.oldPath);
     recentFileBadges.set(ev.path, "M");
   } else if (ev.op === "copy") recentFileBadges.set(ev.path, "M");
+  if (recentFileBadges.size > 200) {
+    const oldest = recentFileBadges.keys().next().value;
+    if (oldest !== undefined) recentFileBadges.delete(oldest);
+  }
 
   if (modal && modal.open && (activeLens === "changes" || activeLens === "git")) {
     clearTimeout(refreshTimer);
