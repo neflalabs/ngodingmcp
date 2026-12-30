@@ -87,6 +87,7 @@ import {
   bindWorkspaceListeners,
 } from "./workspaces.js";
 import { bindLogsListeners, closeLogsStream, openLogsLens } from "./logs.js";
+import { bindHandoffListeners, loadHandoff } from "./handoff.js";
 import { bindChanges, notifyWorkspaceChangeEvent, resetChanges, openHubModal, jumpToMcpFileDiff } from "./changes.js";
 import { bindUIDialog, uiAlert, uiConfirm, uiPrompt } from "./dialog.js";
 
@@ -134,6 +135,7 @@ Object.assign(ctx, {
   openHubModal,
   jumpToMcpFileDiff,
   openLogsLens,
+  loadHandoff,
   closeLogsStream,
   getOpenTabs: () => openTabs,
 });
@@ -840,6 +842,7 @@ bindProcessListeners();
 bindWorkspaceListeners();
 bindLogsListeners();
 bindChanges();
+bindHandoffListeners();
 bindSettingsUI();
 bindShortcuts({ openTabs, openFile, closeTab });
 

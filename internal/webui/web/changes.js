@@ -1073,20 +1073,27 @@ export async function loadChanges() {
 }
 
 export function setHubLens(lens) {
-  activeLens = lens === "logs" ? "logs" : lens === "git" ? "git" : "changes";
+  activeLens = lens === "logs" ? "logs" : lens === "git" ? "git" : lens === "handoff" ? "handoff" : "changes";
   const cPane = $("hubLensChanges");
   const lPane = $("hubLensLogs");
-  if (cPane) cPane.hidden = activeLens === "logs";
+  const hPane = $("hubLensHandoff");
+  if (cPane) cPane.hidden = activeLens === "logs" || activeLens === "handoff";
   if (lPane) lPane.hidden = activeLens !== "logs";
+  if (hPane) hPane.hidden = activeLens !== "handoff";
   const tC = $("hubTabChanges");
   const tG = $("hubTabGit");
   const tL = $("hubTabLogs");
+  const tH = $("hubTabHandoff");
   if (tC) { tC.classList.toggle("is-active", activeLens === "changes"); tC.setAttribute("aria-selected", String(activeLens === "changes")); }
   if (tG) { tG.classList.toggle("is-active", activeLens === "git"); tG.setAttribute("aria-selected", String(activeLens === "git")); }
   if (tL) { tL.classList.toggle("is-active", activeLens === "logs"); tL.setAttribute("aria-selected", String(activeLens === "logs")); }
+  if (tH) { tH.classList.toggle("is-active", activeLens === "handoff"); tH.setAttribute("aria-selected", String(activeLens === "handoff")); }
 
   if (activeLens === "logs") {
     if (ctx.openLogsLens) ctx.openLogsLens();
+  } else if (activeLens === "handoff") {
+    if (ctx.closeLogsStream) ctx.closeLogsStream();
+    if (ctx.loadHandoff) ctx.loadHandoff();
   } else {
     if (ctx.closeLogsStream) ctx.closeLogsStream();
     mobileView = activeLens === "git" ? "rail" : "files";
@@ -1224,6 +1231,8 @@ export function bindChanges() {
     btnRefresh.addEventListener("click", () => {
       if (activeLens === "logs") {
         if (ctx.openLogsLens) ctx.openLogsLens();
+      } else if (activeLens === "handoff") {
+        if (ctx.loadHandoff) ctx.loadHandoff();
       } else {
         loadChanges();
       }
@@ -1295,6 +1304,7 @@ export function bindChanges() {
     if (ev.key === "1") { setHubLens("changes"); const t = $("hubTabChanges"); if (t) t.focus({ preventScroll: true }); }
     else if (ev.key === "2") { setHubLens("git"); const t = $("hubTabGit"); if (t) t.focus({ preventScroll: true }); }
     else if (ev.key === "3") { setHubLens("logs"); const t = $("hubTabLogs"); if (t) t.focus({ preventScroll: true }); }
+    else if (ev.key === "4") { setHubLens("handoff"); const t = $("hubTabHandoff"); if (t) t.focus({ preventScroll: true }); }
     else if (ev.key === "/") {
       ev.preventDefault();
       const target = activeLens === "logs" ? $("logsSearch") : $("hubRailSearch");

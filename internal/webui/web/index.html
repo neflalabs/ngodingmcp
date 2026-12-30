@@ -196,6 +196,9 @@
             System Logs
             <span class="hub-pill-count warn hidden" id="hubLogsBadge">0</span>
           </button>
+          <button type="button" role="tab" class="hub-seg-btn" id="hubTabHandoff" aria-selected="false" data-hub-lens="handoff">
+            Handoff
+          </button>
         </div>
         <button type="button" id="btnHubRefresh" class="ghost icon-only" title="Refresh" aria-label="Refresh"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
         <button type="button" id="btnCloseHub" class="ghost close-modal" aria-label="Close Activity &amp; History"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
@@ -313,9 +316,22 @@
       </div>
     </div>
 
+    <!-- LENS 3: HANDOFF -->
+    <div class="hub-lens" id="hubLensHandoff" hidden>
+      <div class="handoff-pane">
+        <div class="handoff-toolbar">
+          <span class="logs-status-text" id="handoffStatus">No notes saved</span>
+          <button type="button" id="btnHandoffClear" class="ghost danger" disabled>Clear</button>
+        </div>
+        <div id="handoffContent" class="handoff-content">
+          <div class="logs-empty">No handoff notes saved for this workspace yet.</div>
+        </div>
+      </div>
+    </div>
+
     <footer class="hub-footer">
       <div class="hub-kbd-hints">
-        <span><kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd> Tabs</span>
+        <span><kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd>/<kbd>4</kbd> Tabs</span>
         <span><kbd>j</kbd>/<kbd>k</kbd> Commits</span>
         <span><kbd>/</kbd> Search</span>
         <span><kbd>u</kbd> Unified/Split</span>
