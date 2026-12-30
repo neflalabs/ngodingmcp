@@ -10,6 +10,7 @@ import {
   formatBytes,
   copyToClipboard,
   setStatus,
+  showToast,
   isMobileViewport,
   setSidebarCollapsed,
   toggleSidebar,
@@ -36,6 +37,8 @@ import {
   clearExternalConflict,
   markDirty,
   updateUI,
+  refreshImagePreviewIfPath,
+  refreshMarkdownAssetsIfPath,
   bindTabStateListeners,
   closeTab,
 } from "./tabs.js";
@@ -65,6 +68,7 @@ import {
   upload,
   loadStats,
   scheduleStatsRefresh,
+  refreshActiveSearchIfVisible,
   bindToolsListeners,
 } from "./tools.js";
 import {
@@ -138,6 +142,14 @@ Object.assign(ctx, {
 
 let eventSource = null;
 
+let lastExternalToastAt = 0;
+function notifyExternalToast(msg) {
+  const now = Date.now();
+  if (now - lastExternalToastAt < 1500) return;
+  lastExternalToastAt = now;
+  showToast(msg, "info", 2200);
+}
+
 function handleWorkspaceEvent(ev) {
   if (!ev || typeof ev !== "object") return;
   if (ev.op === "hello") {
@@ -147,8 +159,13 @@ function handleWorkspaceEvent(ev) {
     if (reset || missed) {
       scheduleTreeRefresh();
       scheduleStatsRefresh();
+      refreshActiveSearchIfVisible();
       notifyWorkspaceChangeEvent({ op: "git" });
-      if (state.currentPath) checkActiveFileAfterEvent("modified", state.currentPath);
+      if (state.currentPath) {
+        if (!refreshImagePreviewIfPath(state.currentPath, serverSeq || Date.now())) {
+          checkActiveFileAfterEvent("modified", state.currentPath);
+        }
+      }
     }
     state.lastSeq = serverSeq || state.lastSeq;
     // Refetch session state after a reconnect in case events were missed.
@@ -190,6 +207,7 @@ function handleWorkspaceEvent(ev) {
     scheduleTreeRefresh();
     if (!$("procPanel").classList.contains("hidden")) loadProcesses();
     setStatus("workspace switched externally");
+    notifyExternalToast("Workspace switched externally");
     return;
   }
 
@@ -201,7 +219,11 @@ function handleWorkspaceEvent(ev) {
   if ((ev.op === "rename" || ev.op === "move") && ev.from) {
     remapExpandedDirs(ev.from, ev.path);
     remapTabPaths(ev.from, ev.path);
-    if (state.currentPath === ev.path) setStatus((ev.op === "move" ? "moved" : "renamed") + " externally to " + ev.path);
+    if (state.currentPath === ev.path) {
+      const msg = (ev.op === "move" ? "moved" : "renamed") + " externally to " + ev.path;
+      setStatus(msg);
+      notifyExternalToast("File " + msg);
+    }
     notifyWorkspaceChangeEvent(ev);
     scheduleTreeRefresh();
     return;
@@ -224,7 +246,10 @@ function handleWorkspaceEvent(ev) {
     } else {
       const removed = state.currentPath;
       dropTabs(ev.path, true);
-      if (deletedCurrent) setStatus(`"${removed}" was deleted externally`);
+      if (deletedCurrent) {
+        setStatus(`"${removed}" was deleted externally`);
+        notifyExternalToast(`Deleted externally: ${removed}`);
+      }
     }
     notifyWorkspaceChangeEvent(ev);
     scheduleTreeRefresh();
@@ -232,16 +257,19 @@ function handleWorkspaceEvent(ev) {
   }
 
   if (ev.op === "write" && ev.path) {
+    const bust = ev.seq || Date.now();
+    refreshMarkdownAssetsIfPath(ev.path, bust);
     const tab = getTab(ev.path);
     if (tab && tab.path !== state.currentPath && tab.content === tab.savedContent) {
       tab.stale = true;
     }
-    if (ev.path === state.currentPath) {
+    if (ev.path === state.currentPath && !refreshImagePreviewIfPath(ev.path, bust)) {
       checkActiveFileAfterEvent("modified", ev.path);
     }
   }
   notifyWorkspaceChangeEvent(ev);
   scheduleTreeRefresh();
+  refreshActiveSearchIfVisible();
 }
 
 let activeFileCheckSeq = 0;
@@ -280,6 +308,7 @@ async function checkActiveFileAfterEvent(kind, path) {
     lineNumbers.scrollTop = prevScroll;
     updateCursor();
     setStatus(`synced external update (${data.totalLines} lines)`);
+    notifyExternalToast(`Synced: ${path}`);
   } catch (err) {
     if (err.status === 404) {
       showExternalConflict(`"${path}" is no longer available on disk.`);

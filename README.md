@@ -1,6 +1,6 @@
 <div align="center">
 
-![NgodingMCP Mascot](docs/assets/ngodingmcp-mascot.svg)
+![NgodingMCP Banner](docs/assets/ngodingmcp-banner.svg)
 
 # NgodingMCP
 
@@ -10,7 +10,7 @@
 
 **English** · [Bahasa Indonesia](README.id.md)
 
-[![Go](https://img.shields.io/badge/Go-1.26.10+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
+[![Go](https://img.shields.io/badge/Go-1.27.4+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![Release](https://img.shields.io/github/v/release/neflalabs/ngodingmcp)](https://github.com/neflalabs/ngodingmcp/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Trakteer](https://img.shields.io/badge/Trakteer-Support%20Me-be1e2d)](https://trakteer.id/neflalabs)
@@ -76,12 +76,12 @@ curl -fL -o ngodingmcp.tmp "https://github.com/neflalabs/ngodingmcp/releases/lat
 curl.exe -fL -o ngodingmcp.exe "https://github.com/neflalabs/ngodingmcp/releases/latest/download/ngodingmcp-windows-amd64.exe"; .\ngodingmcp.exe version
 ```
 
-Release assets are covered by signed `checksums.txt.sig`, and the built-in updater verifies signatures automatically. Or build from source (**Go 1.26.10+**):
+Release assets are covered by signed `checksums.txt.sig`, and the built-in updater verifies signatures automatically. Or build from source (**Go 1.27.4+**):
 
 ```sh
 make build               # or: go build -o ngodingmcp .
 ./ngodingmcp serve       # start HTTP server in the foreground
-./ngodingmcp tui         # launch interactive TUI (--root, --addr, --token)
+./ngodingmcp tui         # launch interactive TUI (--root, --addr, --token, --lan)
 ./ngodingmcp version     # print version, commit, and build time
 ```
 
@@ -96,7 +96,7 @@ Manage API keys (`workspace:read`, `workspace:write`, `workspace:run`, `workspac
 Or run it as a systemd user service (Linux, no root required):
 
 ```sh
-./ngodingmcp install     # or: ./ngodingmcp -d (install/refresh + start)
+./ngodingmcp install     # or: ./ngodingmcp -d (install/refresh + start; add --lan for LAN PIN)
 ./ngodingmcp status      # check service status and URLs
 ./ngodingmcp logs        # follow logs (-n 50, --no-follow)
 ./ngodingmcp restart     # restart after rebuild/env changes

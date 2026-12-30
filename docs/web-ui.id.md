@@ -21,6 +21,25 @@ UI tertanam langsung di binary Go (tanpa build frontend terpisah):
 - **PWA offline shell:** service worker mem-precache `/` dan shell JS/CSS yang berversi, menyajikan aset statis cache-first, dan memakai cached shell saat navigasi offline. Route API, auth, OAuth, MCP, dan SSE tetap network-only.
 - Mode read-only lewat `--ui-read-only` (membatasi sesi Web UI ke `workspace:read`).
 
+## Onboarding awal
+
+Sebelum setup awal selesai, NgodingMCP menampilkan wizard setup di
+`GET /onboarding` (akses langsung dari loopback langsung diizinkan). Untuk akses
+non-loopback:
+
+- Startup membuat dan mencatat bootstrap token sekali pakai (`?bootstrap=<token>`
+  atau header `X-Bootstrap-Token`, TTL 30 menit).
+- Saat dijalankan dengan `ngodingmcp -d --lan` atau `ngodingmcp tui --lan`
+  (bind wildcard), PIN pairing 6 digit disimpan secara atomik di
+  `~/.config/ngodingmcp/onboarding_pin` (mode `0600`, TTL 30 menit) dan ditukar
+  lewat `POST /api/onboarding/pair` untuk mendapat cookie sesi setup.
+- Pemeriksaan PIN memakai perbandingan constant-time, memvalidasi same-origin
+  dan `Content-Type: application/json`, serta mengunci selama 5 menit setelah
+  5 kali gagal. Regenerasi `onboarding_pin` otomatis mereset counter gagal dan
+  lockout di memori tanpa perlu restart service.
+- Menyelesaikan `POST /api/onboarding/complete` menghapus bootstrap token dan
+  file `onboarding_pin`.
+
 ## Shortcut keyboard
 
 Tekan **`?`** (di luar input) atau **`Ctrl+/`** (`⌘/` di macOS) dari mana saja untuk membuka modal **Keyboard Shortcuts** yang bisa dicari/difilter.

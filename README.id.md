@@ -1,6 +1,6 @@
 <div align="center">
 
-![Maskot NgodingMCP](docs/assets/ngodingmcp-mascot.svg)
+![Banner NgodingMCP](docs/assets/ngodingmcp-banner.svg)
 
 # NgodingMCP
 
@@ -10,7 +10,7 @@
 
 [English](README.md) · **Bahasa Indonesia**
 
-[![Go](https://img.shields.io/badge/Go-1.26.10+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
+[![Go](https://img.shields.io/badge/Go-1.27.4+-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![Release](https://img.shields.io/github/v/release/neflalabs/ngodingmcp)](https://github.com/neflalabs/ngodingmcp/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Trakteer](https://img.shields.io/badge/Trakteer-Dukung%20Proyek-be1e2d)](https://trakteer.id/neflalabs)
@@ -76,12 +76,12 @@ curl -fL -o ngodingmcp.tmp "https://github.com/neflalabs/ngodingmcp/releases/lat
 curl.exe -fL -o ngodingmcp.exe "https://github.com/neflalabs/ngodingmcp/releases/latest/download/ngodingmcp-windows-amd64.exe"; .\ngodingmcp.exe version
 ```
 
-Asset release tercakup `checksums.txt.sig` yang ditandatangani, dan updater bawaan memverifikasi signature secara otomatis. Atau build dari source (**Go 1.26.10+**):
+Asset release tercakup `checksums.txt.sig` yang ditandatangani, dan updater bawaan memverifikasi signature secara otomatis. Atau build dari source (**Go 1.27.4+**):
 
 ```sh
 make build               # atau: go build -o ngodingmcp .
 ./ngodingmcp serve       # jalankan HTTP server di foreground
-./ngodingmcp tui         # buka TUI interaktif (--root, --addr, --token)
+./ngodingmcp tui         # buka TUI interaktif (--root, --addr, --token, --lan)
 ./ngodingmcp version     # tampilkan versi, commit, dan waktu build
 ```
 
@@ -96,7 +96,7 @@ Kelola API key (`workspace:read`, `workspace:write`, `workspace:run`, `workspace
 Atau jalankan sebagai systemd user service (Linux, tanpa root):
 
 ```sh
-./ngodingmcp install     # atau: ./ngodingmcp -d (pasang/refresh + start)
+./ngodingmcp install     # atau: ./ngodingmcp -d (pasang/refresh + start; tambah --lan untuk PIN LAN)
 ./ngodingmcp status      # cek status dan URL
 ./ngodingmcp logs        # ikuti log (-n 50, --no-follow)
 ./ngodingmcp restart     # restart setelah rebuild/edit env

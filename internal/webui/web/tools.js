@@ -53,6 +53,13 @@ export async function runSearch() {
 
 export const scheduleLiveSearch = debounce(runSearch, 250);
 
+export function refreshActiveSearchIfVisible() {
+  const input = $("searchInput");
+  if (!input || !input.value.trim()) return;
+  if (!searchResults || searchResults.classList.contains("hidden")) return;
+  scheduleLiveSearch();
+}
+
 // --- Stats Modal ----------------------------------------------------------
 
 let statsTimer = null;

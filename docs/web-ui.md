@@ -21,6 +21,25 @@ The UI is embedded directly in the Go binary (zero frontend build step):
 - **PWA offline shell:** the service worker precaches `/` and the versioned app JS/CSS shell, serves static assets cache-first, and falls back to the cached shell when navigation is offline. API, auth, OAuth, MCP, and SSE routes stay network-only.
 - Read-only mode via `--ui-read-only` (restricts Web UI sessions to `workspace:read`).
 
+## First-run onboarding
+
+Before initial setup completes, NgodingMCP serves a standalone setup wizard at
+`GET /onboarding` (direct loopback access works immediately). For non-loopback
+access:
+
+- Startup generates and logs a one-time bootstrap token (`?bootstrap=<token>` or
+  `X-Bootstrap-Token` header, 30-minute TTL).
+- When started with `ngodingmcp -d --lan` or `ngodingmcp tui --lan` (wildcard
+  bind), a 6-digit pairing PIN is stored atomically in
+  `~/.config/ngodingmcp/onboarding_pin` (mode `0600`, 30-minute TTL) and
+  exchanged at `POST /api/onboarding/pair` for the setup session cookie.
+- Pairing checks use constant-time comparison, enforce same-origin and JSON
+  content-type checks, and lock out for 5 minutes after 5 wrong attempts.
+  Regenerating `onboarding_pin` automatically resets the in-memory failure
+  counter and lockout timer without restarting the service.
+- Completing `POST /api/onboarding/complete` clears both the bootstrap token and
+  the `onboarding_pin` file.
+
 ## Keyboard shortcuts
 
 Press **`?`** (outside inputs) or **`Ctrl+/`** (`⌘/` on macOS) anywhere to open the searchable **Keyboard Shortcuts** modal.

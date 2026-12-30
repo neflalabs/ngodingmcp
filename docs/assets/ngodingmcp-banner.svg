@@ -1,0 +1,209 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 280" width="820" height="280" role="img" aria-labelledby="bannerTitle bannerDesc">
+  <title id="bannerTitle">NgodingMCP</title>
+  <desc id="bannerDesc">The NgodingMCP Go Gopher mascot surrounded by Gemini, Sesame AI, Claude Code, and OpenAI icons on a transparent background.</desc>
+  <defs>
+    <!-- Mascot gradients & filters -->
+    <radialGradient id="bgGlow" cx="50%" cy="44%" r="52%">
+      <stop offset="0%" stop-color="#5eead4" stop-opacity="0.22"/>
+      <stop offset="65%" stop-color="#00add8" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#0f1115" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gopherBody" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#5be0f4"/>
+      <stop offset="52%" stop-color="#2ec0e0"/>
+      <stop offset="100%" stop-color="#1ca0c0"/>
+    </linearGradient>
+    <linearGradient id="bellyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f7fdff" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#dcf2f9" stop-opacity="0.88"/>
+    </linearGradient>
+    <linearGradient id="iconFrame" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1b222b"/>
+      <stop offset="100%" stop-color="#0f1115"/>
+    </linearGradient>
+    <filter id="iconShadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#04070a" flood-opacity="0.45"/>
+    </filter>
+    <filter id="softGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="2.2" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="chipShadow" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0f172a" flood-opacity="0.14"/>
+    </filter>
+
+    <!-- Gemini icon filters (from internal/graphics/gemini.svg) -->
+    <filter id="gem_b" width="464" height="390" x="-69" y="-46" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+      <feGaussianBlur result="effect1" stdDeviation="18"/>
+    </filter>
+    <filter id="gem_c" width="265" height="273" x="-99" y="6" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+      <feGaussianBlur result="effect1" stdDeviation="32"/>
+    </filter>
+    <filter id="gem_d" width="265" height="273" x="-113" y="12" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+      <feGaussianBlur result="effect1" stdDeviation="32"/>
+    </filter>
+    <filter id="gem_e" width="299.5" height="329" x="-41.5" y="-130" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+      <feGaussianBlur result="effect1" stdDeviation="32"/>
+    </filter>
+    <filter id="gem_f" width="299.5" height="329" x="-45" y="-153" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+      <feGaussianBlur result="effect1" stdDeviation="32"/>
+    </filter>
+    <filter id="gem_g" width="299.5" height="329" x="-41" y="91" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+      <feGaussianBlur result="effect1" stdDeviation="32"/>
+    </filter>
+    <filter id="gem_h" width="299.5" height="329" x="-39" y="132" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feBlend in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+      <feGaussianBlur result="effect1" stdDeviation="32"/>
+    </filter>
+  </defs>
+
+  <!-- Subtle transparent-friendly orbital rings -->
+  <ellipse cx="410" cy="144" rx="224" ry="96" fill="none" stroke="#0d9488" stroke-width="2" stroke-dasharray="6 7" opacity="0.62"/>
+  <ellipse cx="410" cy="144" rx="156" ry="72" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="4 6" opacity="0.45"/>
+
+  <!-- Subtle connector lines -->
+  <g stroke="#14b8a6" stroke-width="1.8" stroke-dasharray="5 6" opacity="0.68">
+    <line x1="250" y1="84" x2="332" y2="118"/>
+    <line x1="258" y1="204" x2="332" y2="174"/>
+    <line x1="570" y1="84" x2="488" y2="118"/>
+    <line x1="562" y1="204" x2="488" y2="174"/>
+  </g>
+
+  <!-- Left Top: Gemini (internal/graphics/gemini.svg) -->
+  <g transform="translate(210, 76)" filter="url(#chipShadow)">
+    <circle cx="0" cy="0" r="34" fill="#ffffff" stroke="#94a3b8" stroke-width="1.8"/>
+    <svg x="-21" y="-21" width="42" height="42" viewBox="0 0 296 298" fill="none">
+      <mask id="gem_a" width="296" height="298" x="0" y="0" maskUnits="userSpaceOnUse" style="mask-type:alpha">
+        <path fill="#3186FF" d="M141.201 4.886c2.282-6.17 11.042-6.071 13.184.148l5.985 17.37a184.004 184.004 0 0 0 111.257 113.049l19.304 6.997c6.143 2.227 6.156 10.91.02 13.155l-19.35 7.082a184.001 184.001 0 0 0-109.495 109.385l-7.573 20.629c-2.241 6.105-10.869 6.121-13.133.025l-7.908-21.296a184 184 0 0 0-109.02-108.658l-19.698-7.239c-6.102-2.243-6.118-10.867-.025-13.132l20.083-7.467A183.998 183.998 0 0 0 133.291 26.28l7.91-21.394Z"/>
+      </mask>
+      <g mask="url(#gem_a)">
+        <g filter="url(#gem_b)"><ellipse cx="163" cy="149" fill="#3689FF" rx="196" ry="159"/></g>
+        <g filter="url(#gem_c)"><ellipse cx="33.5" cy="142.5" fill="#F6C013" rx="68.5" ry="72.5"/></g>
+        <g filter="url(#gem_d)"><ellipse cx="19.5" cy="148.5" fill="#F6C013" rx="68.5" ry="72.5"/></g>
+        <g filter="url(#gem_e)"><path fill="#FA4340" d="M194 10.5C172 82.5 65.5 134.333 22.5 135L144-66l50 76.5Z"/></g>
+        <g filter="url(#gem_f)"><path fill="#FA4340" d="M190.5-12.5C168.5 59.5 62 111.333 19 112L140.5-89l50 76.5Z"/></g>
+        <g filter="url(#gem_g)"><path fill="#14BB69" d="M194.5 279.5C172.5 207.5 66 155.667 23 155l121.5 201 50-76.5Z"/></g>
+        <g filter="url(#gem_h)"><path fill="#14BB69" d="M196.5 320.5C174.5 248.5 68 196.667 25 196l121.5 201 50-76.5Z"/></g>
+      </g>
+    </svg>
+  </g>
+
+  <!-- Left Bottom: Sesame AI / Maya (internal/graphics/sesameai.svg) -->
+  <g transform="translate(226, 206)" filter="url(#chipShadow)">
+    <circle cx="0" cy="0" r="32" fill="#ffffff" stroke="#94a3b8" stroke-width="1.8"/>
+    <svg x="-22" y="-22" width="44" height="44" viewBox="0 0 200 200">
+      <path fill="#111827" fill-rule="evenodd" d="M 100 20 A 80 80 0 1 0 100 180 A 80 80 0 1 0 100 20 Z M 100 26 C 117 26, 121 55, 133 67 C 145 79, 174 83, 174 100 C 174 117, 145 121, 133 133 C 121 145, 117 174, 100 174 C 83 174, 79 145, 67 133 C 55 121, 26 117, 26 100 C 26 83, 55 79, 67 67 C 79 55, 83 26, 100 26 Z"/>
+    </svg>
+  </g>
+
+  <!-- Right Top: Claude Code (internal/graphics/clawd.svg) -->
+  <g transform="translate(610, 76)" filter="url(#chipShadow)">
+    <circle cx="0" cy="0" r="34" fill="#ffffff" stroke="#94a3b8" stroke-width="1.8"/>
+    <svg x="-21" y="-21" width="42" height="42" viewBox="0 0 24 24">
+      <path clip-rule="evenodd" fill="#D97757" fill-rule="evenodd" d="M20.998 10.949H24v3.102h-3v3.028h-1.487V20H18v-2.921h-1.487V20H15v-2.921H9V20H7.488v-2.921H6V20H4.487v-2.921H3V14.05H0V10.95h3V5h17.998v5.949zM6 10.949h1.488V8.102H6v2.847zm10.51 0H18V8.102h-1.49v2.847z"/>
+    </svg>
+  </g>
+
+  <!-- Right Bottom: OpenAI (internal/graphics/openai.svg) -->
+  <g transform="translate(594, 206)" filter="url(#chipShadow)">
+    <circle cx="0" cy="0" r="32" fill="#ffffff" stroke="#94a3b8" stroke-width="1.8"/>
+    <svg x="-19" y="-19" width="38" height="38" viewBox="180.5 180.5 354.674 354.674">
+      <path fill="#111827" d="M508.749 317.399c8.028-30.085.242-63.515-23.36-87.117-23.601-23.601-57.029-31.387-87.116-23.359-22.042-21.995-54.883-31.967-87.125-23.327-32.242 8.638-55.698 33.696-63.788 63.765-30.069 8.09-55.127 31.549-63.765 63.788-8.638 32.242 1.332 65.083 23.329 87.125-8.028 30.085-.241 63.515 23.36 87.117 23.601 23.601 57.029 31.388 87.117 23.359 22.041 21.995 54.885 31.967 87.124 23.329 32.242-8.638 55.698-33.695 63.788-63.764 30.07-8.091 55.127-31.549 63.765-63.789s-1.331-65.083-23.329-87.124zm-37.85-72.623c15.993 15.994 22.589 37.825 19.788 58.636l-75.11-43.366a10.23 10.23 0 0 0-10.232 0l-87.944 50.774v-33.294a6.59 6.59 0 0 1 3.275-5.689l66.968-38.663c26.534-14.821 60.702-10.951 83.257 11.602zm-113.062 66.368 40.438 23.347v46.694l-40.438 23.347-40.439-23.347v-46.694zm-93.061-41.451c.431-30.388 20.868-58.044 51.677-66.3 21.847-5.853 44.052-.649 60.674 12.18l-75.113 43.364a10.23 10.23 0 0 0-5.116 8.861v101.548l-28.833-16.647a6.59 6.59 0 0 1-3.289-5.682v-77.326zm-61.385 46.761c5.853-21.846 21.463-38.476 40.885-46.455v86.731c0 3.654 1.95 7.033 5.116 8.861l87.945 50.774-28.834 16.648a6.59 6.59 0 0 1-6.564.007l-66.968-38.663c-26.103-15.568-39.833-47.096-31.58-77.903M244.775 470.9c-15.994-15.994-22.589-37.825-19.789-58.636l75.11 43.366a10.24 10.24 0 0 0 10.232 0l87.945-50.774v33.293a6.59 6.59 0 0 1-3.276 5.69l-66.968 38.663c-26.534 14.82-60.702 10.95-83.257-11.602zm206.122-24.918c-.431 30.389-20.868 58.045-51.677 66.301-21.847 5.853-44.052.649-60.673-12.181l75.112-43.364a10.23 10.23 0 0 0 5.116-8.861V346.329l28.834 16.648a6.59 6.59 0 0 1 3.288 5.682v77.326zm61.385-46.761c-5.853 21.847-21.463 38.476-40.885 46.455v-86.73a10.23 10.23 0 0 0-5.116-8.861l-87.945-50.774 28.834-16.648a6.59 6.59 0 0 1 6.564-.008l66.968 38.663c26.103 15.569 39.834 47.097 31.58 77.903"/>
+    </svg>
+  </g>
+
+  <!-- Subtle sparkles -->
+  <g fill="#14b8a6" opacity="0.65">
+    <path d="M138 140 l2.4 5.8 5.8 2.4 -5.8 2.4 -2.4 5.8 -2.4 -5.8 -5.8 -2.4 5.8 -2.4 z"/>
+    <path d="M682 140 l2.4 5.8 5.8 2.4 -5.8 2.4 -2.4 5.8 -2.4 -5.8 -5.8 -2.4 5.8 -2.4 z"/>
+  </g>
+
+  <!-- Center NgodingMCP Mascot (docs/assets/ngodingmcp-mascot.svg) -->
+  <g transform="translate(292, 22) scale(0.92)">
+    <circle cx="128" cy="128" r="112" fill="url(#bgGlow)"/>
+    <ellipse cx="128" cy="231" rx="74" ry="11" fill="#04070a" opacity="0.22"/>
+    <g fill="#5eead4" opacity="0.9">
+      <path d="M214 68 l2.8 6.8 6.8 2.8 -6.8 2.8 -2.8 6.8 -2.8 -6.8 -6.8 -2.8 6.8 -2.8 z"/>
+      <path d="M40 94 l1.9 4.6 4.6 1.9 -4.6 1.9 -1.9 4.6 -1.9 -4.6 -4.6 -1.9 4.6 -1.9 z" opacity="0.72"/>
+    </g>
+    <g stroke="#133a46" stroke-width="5" stroke-linejoin="round">
+      <circle cx="66" cy="59" r="22.5" fill="#2ec0e0"/>
+      <circle cx="66" cy="59" r="11.5" fill="#184e5c" stroke="none"/>
+      <circle cx="63" cy="56" r="3.5" fill="#7be8f7" opacity="0.35" stroke="none"/>
+      <circle cx="190" cy="59" r="22.5" fill="#2ec0e0"/>
+      <circle cx="190" cy="59" r="11.5" fill="#184e5c" stroke="none"/>
+      <circle cx="193" cy="56" r="3.5" fill="#7be8f7" opacity="0.35" stroke="none"/>
+    </g>
+    <g fill="#f5e2d3" stroke="#133a46" stroke-width="4.8" stroke-linejoin="round">
+      <ellipse cx="87" cy="221" rx="22" ry="11.5" transform="rotate(-7 87 221)"/>
+      <path d="M77 219 v5 M84 218 v6" fill="none" stroke="#133a46" stroke-width="2.4" stroke-linecap="round"/>
+      <ellipse cx="169" cy="221" rx="22" ry="11.5" transform="rotate(7 169 221)"/>
+      <path d="M172 218 v6 M179 219 v5" fill="none" stroke="#133a46" stroke-width="2.4" stroke-linecap="round"/>
+    </g>
+    <path d="M52 118 C50 56, 82 34, 128 34 C174 34, 206 56, 204 118 C206 142, 211 164, 208 184 C205 212, 178 224, 128 224 C78 224, 51 212, 48 184 C45 164, 50 142, 52 118 Z"
+          fill="url(#gopherBody)" stroke="#133a46" stroke-width="5.2" stroke-linejoin="round"/>
+    <path d="M116 38 C120 26, 130 24, 132 35 C135 28, 144 30, 141 39"
+          fill="#5be0f4" stroke="#133a46" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <ellipse cx="128" cy="57" rx="44" ry="13" fill="#ffffff" opacity="0.22"/>
+    <ellipse cx="128" cy="181" rx="52" ry="37" fill="url(#bellyGrad)" opacity="0.52"/>
+    <g>
+      <ellipse cx="72" cy="112" rx="13.5" ry="7.8" fill="#f9a8d4" opacity="0.62"/>
+      <ellipse cx="184" cy="112" rx="13.5" ry="7.8" fill="#f9a8d4" opacity="0.62"/>
+      <path d="M67 110 l-2.5 4.5 M73 110 l-2.5 4.5" stroke="#ec4899" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+      <path d="M181 110 l-2.5 4.5 M187 110 l-2.5 4.5" stroke="#ec4899" stroke-width="1.6" stroke-linecap="round" opacity="0.45"/>
+    </g>
+    <g>
+      <circle cx="96" cy="83" r="22.5" fill="#ffffff" stroke="#133a46" stroke-width="4.5"/>
+      <circle cx="101.5" cy="83.5" r="11" fill="#0f1115"/>
+      <circle cx="106" cy="78.5" r="4.2" fill="#ffffff"/>
+      <circle cx="96.5" cy="88.5" r="1.9" fill="#ffffff" opacity="0.9"/>
+      <circle cx="159" cy="81" r="23.5" fill="#ffffff" stroke="#133a46" stroke-width="4.5"/>
+      <circle cx="154" cy="82" r="11.5" fill="#0f1115"/>
+      <circle cx="158.5" cy="77" r="4.4" fill="#ffffff"/>
+      <circle cx="149" cy="87" r="2" fill="#ffffff" opacity="0.9"/>
+    </g>
+    <g>
+      <rect x="114" y="116" width="13" height="20.5" rx="5.5" fill="#ffffff" stroke="#133a46" stroke-width="3.6"/>
+      <rect x="129" y="116" width="13" height="20.5" rx="5.5" fill="#ffffff" stroke="#133a46" stroke-width="3.6"/>
+      <rect x="117" y="122" width="3" height="8" rx="1.5" fill="#e0f2fe" opacity="0.9"/>
+      <rect x="132" y="122" width="3" height="8" rx="1.5" fill="#e0f2fe" opacity="0.9"/>
+      <path d="M95 109 C95 96, 161 96, 161 109 C161 121, 148 125, 128 123 C108 125, 95 121, 95 109 Z"
+            fill="#f7e8da" stroke="#133a46" stroke-width="4.2" stroke-linejoin="round"/>
+      <ellipse cx="128" cy="103" rx="11" ry="7.2" fill="#18222a"/>
+      <ellipse cx="124.5" cy="100.5" rx="4" ry="2.1" fill="#ffffff" opacity="0.45"/>
+    </g>
+    <g transform="translate(128 184) rotate(-4)" filter="url(#iconShadow)">
+      <rect x="-39" y="-39" width="78" height="78" rx="18" fill="url(#iconFrame)" stroke="#5eead4" stroke-width="2.5" stroke-opacity="0.78"/>
+      <rect x="-33" y="-33" width="66" height="66" rx="13" fill="none" stroke="#ffffff" stroke-width="1" stroke-opacity="0.06"/>
+      <g transform="translate(-39 -39) scale(1.21875)" filter="url(#softGlow)">
+        <path d="M10 22l10 10-10 10" fill="none" stroke="#5eead4" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M25 43h14" fill="none" stroke="#5eead4" stroke-width="5.5" stroke-linecap="round"/>
+        <path d="M54 22l-10 10 10 10" fill="none" stroke="#5eead4" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+    </g>
+    <g fill="#f5e2d3" stroke="#133a46" stroke-width="4.6" stroke-linejoin="round">
+      <path d="M49 161 C44 176, 58 190, 86 188 C95 187, 99 180, 97 173 C95 166, 86 164, 78 166" fill="url(#gopherBody)"/>
+      <ellipse cx="90" cy="179" rx="13.5" ry="11" transform="rotate(-12 90 179)"/>
+      <path d="M86 174 v9 M92 173 v10" fill="none" stroke="#133a46" stroke-width="2.5" stroke-linecap="round"/>
+      <path d="M207 159 C212 174, 198 188, 170 184 C161 183, 157 176, 159 169 C161 162, 170 160, 178 162" fill="url(#gopherBody)"/>
+      <ellipse cx="166" cy="175" rx="13.5" ry="11" transform="rotate(10 166 175)"/>
+      <path d="M164 169 v10 M170 170 v9" fill="none" stroke="#133a46" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

@@ -35,7 +35,7 @@ ngodingmcp v2026.11.13-dev+4deb6fa.dirty
   commit:    4deb6fa (with uncommitted changes)
   committed: 2026-11-13 17:20 WIT
   built:     2026-11-13 17:45 WIT
-  go:        go1.26.x linux/amd64
+  go:        go1.27.x linux/amd64
 ```
 
 ## Cara build

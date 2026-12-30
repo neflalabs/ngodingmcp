@@ -88,6 +88,32 @@ export function snapshotCurrentTab() {
   syncCurrentTab();
 }
 
+export function refreshImagePreviewIfPath(path, bust) {
+  if (!path || state.currentPath !== path || !isImagePath(path)) return false;
+  const imgEl = $("imagePreviewImg");
+  if (!imgEl) return false;
+  const ws = getActiveWorkspace();
+  const base = "/api/raw?path=" + encodeURIComponent(path) + (ws ? "&ws=" + encodeURIComponent(ws) : "");
+  imgEl.src = base + "&v=" + encodeURIComponent(String(bust || Date.now()));
+  setStatus("synced image update");
+  return true;
+}
+
+export function refreshMarkdownAssetsIfPath(path, bust) {
+  if (!path) return false;
+  const previewEl = $("mdPreview");
+  if (!previewEl || previewEl.classList.contains("hidden")) return false;
+  const ws = getActiveWorkspace();
+  let updated = false;
+  previewEl.querySelectorAll("img[data-raw-path]").forEach((img) => {
+    if (img.getAttribute("data-raw-path") !== path) return;
+    const base = "/api/raw?path=" + encodeURIComponent(path) + (ws ? "&ws=" + encodeURIComponent(ws) : "");
+    img.src = base + "&v=" + encodeURIComponent(String(bust || Date.now()));
+    updated = true;
+  });
+  return updated;
+}
+
 export function syncMarkdownView() {
   const toggle = $("mdModeToggle");
   const previewEl = $("mdPreview");
@@ -123,6 +149,7 @@ export function syncMarkdownView() {
         if (!rawSrc || /^(?:https?:|data:|\/)/i.test(rawSrc)) return;
         const target = resolveRelativePath(state.currentPath, rawSrc);
         if (!target) return;
+        img.setAttribute("data-raw-path", target);
         img.src = "/api/raw?path=" + encodeURIComponent(target) + (ws ? "&ws=" + encodeURIComponent(ws) : "");
       });
     }

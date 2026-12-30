@@ -6,8 +6,15 @@ Control panel terminal interaktif, jadi kamu tidak perlu hafal flag:
 
 ```sh
 go build -o ngodingmcp .
-./ngodingmcp tui             # preset opsional: --root, --addr, --token
+./ngodingmcp tui             # preset opsional: --root, --addr, --token, --lan
 ```
+
+Flag `--lan` mengikat alamat listen default ke `0.0.0.0:<port>` (mempertahankan
+port terkonfigurasi jika `--addr` kosong). Saat server dimulai di alamat
+wildcard (`0.0.0.0`, `::`, atau host kosong) dan onboarding belum selesai, TUI
+otomatis membuat PIN pairing 6 digit (`~/.config/ngodingmcp/onboarding_pin`,
+berlaku 30 menit) dan menampilkannya di baris status serta log aktivitas agar
+perangkat lain di LAN dapat menyelesaikan `/onboarding`.
 
 Menjalankan `./ngodingmcp` tanpa argumen akan mencetak bantuan penggunaan CLI.
 

@@ -15,6 +15,7 @@ Run NgodingMCP as a systemd user service so it stays up without an open terminal
 
 ```sh
 ./ngodingmcp install         # aliases: -d, --daemon
+./ngodingmcp install --lan   # bind 0.0.0.0 and print a 6-digit setup PIN
 ```
 
 ## What `install` / `-d` does
@@ -29,7 +30,14 @@ Run NgodingMCP as a systemd user service so it stays up without an open terminal
    or non-positive values fail boot with an error naming the variable.
 3. Runs `systemctl --user daemon-reload` and
    `systemctl --user enable --now ngodingmcp`, waits for the port to respond, and
-   prints the Web UI and MCP URLs.
+   prints the Web UI and MCP URLs. When `--lan` is passed, it sets
+   `NGODINGMCP_ADDR=0.0.0.0:<port>` (preserving the existing port and token),
+   prints up to 3 ranked LAN URLs preferring private subnets (`192.168/16`,
+   `10/8`, `172.16/12`) on non-virtual interfaces over container/bridge/tunnel
+   interfaces (`docker*`, `veth*`, `br-*`, `virbr*`, `podman*`, `cni*`,
+   `flannel*`, `tun*`, `tap*`), and generates a 6-digit pairing PIN in
+   `~/.config/ngodingmcp/onboarding_pin` (mode `0600`, 30-minute TTL) if
+   onboarding has not completed yet.
 
 Safe to re-run. If you move or rebuild the binary elsewhere, run `install` / `-d`
 again from the new location to update the unit path and restart the service.

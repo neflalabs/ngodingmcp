@@ -6,8 +6,15 @@ Interactive terminal control panel so you do not have to memorize flags:
 
 ```sh
 go build -o ngodingmcp .
-./ngodingmcp tui             # optional presets: --root, --addr, --token
+./ngodingmcp tui             # optional presets: --root, --addr, --token, --lan
 ```
+
+Passing `--lan` binds the default listen address to `0.0.0.0:<port>` (preserving
+the configured port when `--addr` is empty). When starting on a wildcard address
+(`0.0.0.0`, `::`, or empty host) before first-run onboarding completes, the TUI
+generates a 6-digit pairing PIN (`~/.config/ngodingmcp/onboarding_pin`, valid
+for 30 minutes) and prints it in the status line and activity log so another
+device on the LAN can complete `/onboarding`.
 
 Running `./ngodingmcp` with no arguments prints CLI usage help.
 

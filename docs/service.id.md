@@ -16,6 +16,7 @@ service. Tidak perlu `sudo`/root. Kontrolnya lewat Web UI atau CLI.
 
 ```sh
 ./ngodingmcp install         # alias: -d, --daemon
+./ngodingmcp install --lan   # bind 0.0.0.0 dan cetak PIN setup 6 digit
 ```
 
 ## Yang dilakukan `install` / `-d`
@@ -30,7 +31,14 @@ service. Tidak perlu `sudo`/root. Kontrolnya lewat Web UI atau CLI.
    menyebut nama variabelnya.
 3. Menjalankan `systemctl --user daemon-reload` dan
    `systemctl --user enable --now ngodingmcp`, menunggu port-nya menjawab, lalu
-   mencetak alamat Web UI dan MCP.
+   mencetak alamat Web UI dan MCP. Saat `--lan` dipakai, perintah ini menyetel
+   `NGODINGMCP_ADDR=0.0.0.0:<port>` (mempertahankan port dan token yang ada),
+   mencetak hingga 3 URL LAN yang diprioritaskan untuk subnet privat
+   (`192.168/16`, `10/8`, `172.16/12`) pada interface non-virtual di atas
+   interface virtual (`docker*`, `veth*`, `br-*`, `virbr*`, `podman*`, `cni*`,
+   `flannel*`, `tun*`, `tap*`), dan membuat PIN pairing 6 digit di
+   `~/.config/ngodingmcp/onboarding_pin` (mode `0600`, TTL 30 menit) jika
+   onboarding belum selesai.
 
 Aman dijalankan berulang. Kalau binary dipindah atau di-build di folder lain,
 jalankan `install` / `-d` lagi dari lokasi baru: path di unit file diperbarui dan

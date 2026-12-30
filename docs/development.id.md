@@ -2,7 +2,7 @@
 
 [English](development.md) · **Bahasa Indonesia**
 
-Membutuhkan **Go 1.26.10+**.
+Membutuhkan **Go 1.27.4+**.
 
 ## Struktur
 
