@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -168,14 +169,43 @@ func New(cfg Config) (*Server, error) {
 			logger.Warn("persistent sessions disabled: load failed", "err", err)
 		}
 	}
+	var lastSyncMu sync.Mutex
+	var lastSyncedTokens []config.ClientToken
+	var lastSyncedValid bool
 	syncClientTokens := func() {
 		persisted, err := config.LoadReadOnly()
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
-				authn.SetClientTokens(nil)
+				lastSyncMu.Lock()
+				unchanged := lastSyncedValid && len(lastSyncedTokens) == 0
+				if !unchanged {
+					lastSyncedTokens = nil
+					lastSyncedValid = true
+				}
+				lastSyncMu.Unlock()
+				if !unchanged {
+					authn.SetClientTokens(nil)
+				}
 			}
 			return
 		}
+		lastSyncMu.Lock()
+		if lastSyncedValid && len(lastSyncedTokens) == len(persisted.ClientTokens) {
+			same := true
+			for i, ct := range persisted.ClientTokens {
+				if ct != lastSyncedTokens[i] {
+					same = false
+					break
+				}
+			}
+			if same {
+				lastSyncMu.Unlock()
+				return
+			}
+		}
+		lastSyncedTokens = append([]config.ClientToken(nil), persisted.ClientTokens...)
+		lastSyncedValid = true
+		lastSyncMu.Unlock()
 		tokens := make([]auth.ClientToken, 0, len(persisted.ClientTokens))
 		for _, ct := range persisted.ClientTokens {
 			tokens = append(tokens, auth.ClientToken{Label: ct.Label, Token: ct.Token})
