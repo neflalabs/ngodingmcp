@@ -18,8 +18,10 @@ type Entry struct {
 	AuthMethod  string    `json:"auth_method,omitempty"`
 	Session     string    `json:"session,omitempty"`
 	Workspace   string    `json:"workspace,omitempty"`
+	RootKey     string    `json:"root_key,omitempty"`
 	Tool        string    `json:"tool"`
 	Path        string    `json:"path,omitempty"`
+	DryRun      bool      `json:"dry_run,omitempty"`
 	Yolo        bool      `json:"yolo,omitempty"`
 	Result      string    `json:"result"` // "ok" or "error"
 	Error       string    `json:"error,omitempty"`
@@ -43,6 +45,14 @@ func DefaultAuditPath() (string, error) {
 // New returns an audit Logger writing to path.
 func New(path string) *Logger {
 	return &Logger{path: path}
+}
+
+// Path returns the active audit log file path, or empty when l is nil.
+func (l *Logger) Path() string {
+	if l == nil {
+		return ""
+	}
+	return l.path
 }
 
 // maxAuditBytes rotates audit.jsonl to audit.jsonl.1 once it reaches 10 MiB.

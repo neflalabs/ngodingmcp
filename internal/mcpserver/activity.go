@@ -15,6 +15,7 @@ import (
 
 	"ngodingmcp/internal/audit"
 	"ngodingmcp/internal/auth"
+	"ngodingmcp/internal/handoff"
 )
 
 // maxTargetLen is kept for the internal truncation test; the actual bound is
@@ -44,9 +45,14 @@ func AuditMiddleware(l *audit.Logger, namespace string) mcp.Middleware {
 			}
 			res, err := next(ctx, method, req)
 			name, target := "unknown", ""
+			var dryRun bool
 			if r, ok := req.(*mcp.CallToolRequest); ok && r.Params != nil {
 				name = mayamcpapi.SanitizeTarget(r.Params.Name)
-				target = activityTarget(r.Params.Arguments)
+				parsedArgs := parseActivityArgs(r.Params.Arguments)
+				target = parsedArgs.target()
+				if b, isBool := parsedArgs.DryRun.(bool); isBool && b {
+					dryRun = true
+				}
 			}
 			ok, detail := activityOutcomeWith(res, err, namespace)
 			result := "ok"
@@ -56,6 +62,7 @@ func AuditMiddleware(l *audit.Logger, namespace string) mcp.Middleware {
 			entry := audit.Entry{
 				Tool:   name,
 				Path:   target,
+				DryRun: dryRun,
 				Result: result,
 				Error:  detail,
 			}
@@ -70,8 +77,15 @@ func AuditMiddleware(l *audit.Logger, namespace string) mcp.Middleware {
 			if sid != "" {
 				entry.Session = ShortSessionID(sid)
 			}
-			if sc := SessionContextFromContext(ctx); sc != nil && sc.Name != "" {
-				entry.Workspace = sc.Name
+			if sc := SessionContextFromContext(ctx); sc != nil {
+				if sc.Name != "" {
+					entry.Workspace = sc.Name
+				}
+				if sc.Workspace != nil {
+					if canon := canonicalizeRoot(sc.Workspace.Root()); canon != "" {
+						entry.RootKey = handoff.KeyForRoot(canon)
+					}
+				}
 			}
 			if err := l.Record(entry); err != nil {
 				slog.Default().Warn("audit record failed", "tool", entry.Tool, "err", err)

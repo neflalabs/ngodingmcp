@@ -152,7 +152,7 @@ func RegisterTools(s *mcp.Server, ws Workspace, opts Options) {
 		addWorkspaceTools(s, opts.Workspaces) // list_workspaces, switch_workspace
 	}
 	if opts.Handoff != nil {
-		addHandoffTool(s, ws, opts.Handoff, opts.Processes, opts.Workspaces) // handoff
+		addHandoffTool(s, ws, opts.Handoff, opts.Processes, opts.Workspaces, opts.Audit) // handoff
 	}
 }
 

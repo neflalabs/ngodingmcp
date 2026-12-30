@@ -10,6 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"ngodingmcp/internal/audit"
 	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/changehistory"
 	"ngodingmcp/internal/gitread"
@@ -30,7 +31,7 @@ type handoffInput struct {
 	Workspace string   `json:"workspace,omitempty"`
 }
 
-func addHandoffTool(s *mcp.Server, defaultWS Workspace, store *handoff.Store, defaultProcs *procman.Manager, switcher WorkspaceSwitcher) {
+func addHandoffTool(s *mcp.Server, defaultWS Workspace, store *handoff.Store, defaultProcs *procman.Manager, switcher WorkspaceSwitcher, auditLogger *audit.Logger) {
 	tool := &mcp.Tool{
 		Name:        "handoff",
 		Description: "Session handoff note. get when resuming work; save at start/milestones/done; clear when finished.",
@@ -42,7 +43,7 @@ func addHandoffTool(s *mcp.Server, defaultWS Workspace, store *handoff.Store, de
 
 		switch action {
 		case "get":
-			return handleHandoffGet(ctx, store, ws, wsName, canonicalRoot, defaultProcs, switcher)
+			return handleHandoffGet(ctx, store, ws, wsName, canonicalRoot, defaultProcs, switcher, auditLogger)
 		case "save":
 			return handleHandoffSave(ctx, req, store, ws, wsName, canonicalRoot, in)
 		case "clear":
@@ -121,7 +122,7 @@ func handoffIdentity(ctx context.Context, req *mcp.CallToolRequest) (fromClient,
 	return fromClient, defaultSlot
 }
 
-func handleHandoffGet(ctx context.Context, store *handoff.Store, ws Workspace, wsName, canonicalRoot string, defaultProcs *procman.Manager, switcher WorkspaceSwitcher) (*mcp.CallToolResult, any, error) {
+func handleHandoffGet(ctx context.Context, store *handoff.Store, ws Workspace, wsName, canonicalRoot string, defaultProcs *procman.Manager, switcher WorkspaceSwitcher, auditLogger *audit.Logger) (*mcp.CallToolResult, any, error) {
 	snap := handoff.PickupSnapshot{
 		Workspace: wsName,
 	}
@@ -174,6 +175,12 @@ func handleHandoffGet(ctx context.Context, store *handoff.Store, ws Workspace, w
 	snap.History = facts.History
 	snap.Processes = facts.Processes
 	snap.Elsewhere = facts.Elsewhere
+	if auditLogger != nil {
+		if act := handoff.LastActivityFromAudit(ctx, auditLogger.Path(), canonicalRoot); act != nil {
+			act.Target = ws.ScrubPaths(act.Target)
+			snap.LastActivity = act
+		}
+	}
 	if len(facts.Unavailable) > 0 {
 		snap.Unavailable = append(snap.Unavailable, facts.Unavailable...)
 	}
