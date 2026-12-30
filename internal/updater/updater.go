@@ -113,6 +113,12 @@ type Manager struct {
 	writableExe   string
 	writableOK    bool
 	writableUntil time.Time
+	exeCache      string
+	exeCacheErr   error
+	exeCacheUntil time.Time
+
+	inUnitOnce sync.Once
+	inUnitVal  bool
 }
 
 // New constructs a Manager with safe production defaults.
@@ -237,11 +243,11 @@ func (m *Manager) Status() Status {
 	info := m.infoFn()
 	curVer, isDev := Classify(info)
 	assetName, assetSupported := AssetName(m.goos, m.goarch)
-	canRestart := m.inUnit() && m.restart != nil
+	canRestart := m.cachedInUnit() && m.restart != nil
 
 	var exePath string
 	writable := false
-	if exe, err := m.resolveExe(); err == nil {
+	if exe, err := m.cachedResolveExe(); err == nil {
 		exePath = exe
 		writable = m.exeWritable(exe)
 	}
@@ -304,6 +310,27 @@ func (m *Manager) Status() Status {
 		}
 	}
 	return st
+}
+
+func (m *Manager) cachedInUnit() bool {
+	m.inUnitOnce.Do(func() {
+		m.inUnitVal = m.inUnit()
+	})
+	return m.inUnitVal
+}
+
+func (m *Manager) cachedResolveExe() (string, error) {
+	m.writableMu.Lock()
+	defer m.writableMu.Unlock()
+	now := time.Now()
+	if now.Before(m.exeCacheUntil) {
+		return m.exeCache, m.exeCacheErr
+	}
+	exe, err := m.resolveExe()
+	m.exeCache = exe
+	m.exeCacheErr = err
+	m.exeCacheUntil = now.Add(5 * time.Second)
+	return exe, err
 }
 
 // exeWritable caches CheckWritable per executable path for a short window so

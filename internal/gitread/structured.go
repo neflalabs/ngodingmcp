@@ -327,7 +327,7 @@ func (g *Git) Show(ctx context.Context, ref, relPath string) (CommitShow, error)
 	}
 
 	metaArgs := append(append([]string{}, base...), "--no-patch", "--date=short", "--pretty=format:"+structuredLogFormat, ref)
-	metaRes, err := g.runPrepared(showCtx, bin, metaArgs, paths)
+	metaRes, err := g.runPrepared(showCtx, bin, metaArgs, nil)
 	if err != nil {
 		return CommitShow{}, err
 	}
@@ -337,13 +337,13 @@ func (g *Git) Show(ctx context.Context, ref, relPath string) (CommitShow, error)
 		commit = entries[0]
 	}
 
-	nsArgs := append(append([]string{}, base...), "--name-status", "-z", "--format=", ref)
+	nsArgs := append(append([]string{}, base...), "--first-parent", "--name-status", "-z", "--format=", ref)
 	nsRes, err := g.runPrepared(showCtx, bin, nsArgs, paths)
 	if err != nil {
 		return CommitShow{}, err
 	}
 
-	numArgs := append(append([]string{}, base...), "--numstat", "-z", "--format=", ref)
+	numArgs := append(append([]string{}, base...), "--first-parent", "--numstat", "-z", "--format=", ref)
 	numRes, err := g.runPrepared(showCtx, bin, numArgs, paths)
 	if err != nil {
 		return CommitShow{}, err

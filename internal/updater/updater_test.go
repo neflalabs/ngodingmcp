@@ -329,3 +329,38 @@ func TestRedirectOutsideAllowlistBlocked(t *testing.T) {
 		t.Fatalf("redirect err = %v, want ErrHostNotAllowed", err)
 	}
 }
+
+func TestStatusCachesInUnitAndResolveExe(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "ngodingmcp")
+	if err := os.WriteFile(target, []byte("bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var inUnitCalls, resolveCalls int
+	m := New(Options{
+		CurrentInfo: func() buildinfo.Info { return buildinfo.Info{Base: "v2026.12.1"} },
+		GOOS:        "linux",
+		GOARCH:      "amd64",
+		InUnit: func() bool {
+			inUnitCalls++
+			return true
+		},
+		Restart: func() (string, error) { return "ok", nil },
+		ResolveExe: func() (string, error) {
+			resolveCalls++
+			return target, nil
+		},
+	})
+	for i := 0; i < 5; i++ {
+		st := m.Status()
+		if !st.CanRestart || st.ExecutablePath != target {
+			t.Fatalf("call %d: unexpected status %+v", i, st)
+		}
+	}
+	if inUnitCalls != 1 {
+		t.Fatalf("inUnit called %d times, want 1", inUnitCalls)
+	}
+	if resolveCalls != 1 {
+		t.Fatalf("resolveExe called %d times, want 1", resolveCalls)
+	}
+}

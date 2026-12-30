@@ -130,3 +130,30 @@ func TestAuthenticatorPrincipalAndUIReadOnly(t *testing.T) {
 	}
 	_ = context.Background()
 }
+
+func TestKeyStoreStatTTLCachesReload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keys.json")
+	ks, err := NewKeyStore(path)
+	if err != nil {
+		t.Fatalf("NewKeyStore: %v", err)
+	}
+	ks.statTTL = 150 * time.Millisecond
+	secret, _, err := ks.Create("cached", []Scope{ScopeRead}, time.Hour)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	// Remove the file behind KeyStore's back; within TTL it stays cached.
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ks.Authenticate(secret); !ok {
+		t.Fatal("expected key to remain valid within statTTL window")
+	}
+
+	// After TTL elapses, removal is observed and key is invalidated.
+	time.Sleep(180 * time.Millisecond)
+	if _, ok := ks.Authenticate(secret); ok {
+		t.Fatal("expected key to be invalidated after statTTL elapsed")
+	}
+}

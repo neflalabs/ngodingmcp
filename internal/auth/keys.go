@@ -34,11 +34,13 @@ type APIKey struct {
 
 // KeyStore manages API keys persisted as 0600 JSON.
 type KeyStore struct {
-	mu      sync.RWMutex
-	path    string
-	keys    []APIKey
-	modTime time.Time
-	size    int64
+	mu       sync.RWMutex
+	path     string
+	keys     []APIKey
+	modTime  time.Time
+	size     int64
+	lastStat time.Time
+	statTTL  time.Duration
 }
 
 type keysFile struct {
@@ -67,11 +69,13 @@ func NewKeyStore(path string) (*KeyStore, error) {
 }
 
 func (ks *KeyStore) load() error {
+	now := time.Now()
 	info, err := os.Stat(ks.path)
 	if errors.Is(err, os.ErrNotExist) {
 		ks.keys = nil
 		ks.modTime = time.Time{}
 		ks.size = 0
+		ks.lastStat = now
 		return nil
 	}
 	if err != nil {
@@ -79,6 +83,7 @@ func (ks *KeyStore) load() error {
 	}
 	data, err := os.ReadFile(ks.path)
 	if errors.Is(err, os.ErrNotExist) {
+		ks.lastStat = now
 		return nil
 	}
 	if err != nil {
@@ -88,6 +93,7 @@ func (ks *KeyStore) load() error {
 		ks.keys = nil
 		ks.modTime = info.ModTime()
 		ks.size = info.Size()
+		ks.lastStat = now
 		return nil
 	}
 	var kf keysFile
@@ -97,6 +103,7 @@ func (ks *KeyStore) load() error {
 	ks.keys = kf.Keys
 	ks.modTime = info.ModTime()
 	ks.size = info.Size()
+	ks.lastStat = now
 	return nil
 }
 
@@ -115,6 +122,12 @@ func (ks *KeyStore) maybeReloadLocked() {
 	if ks.path == "" {
 		return
 	}
+	ttl := ks.statTTL
+	now := time.Now()
+	if ttl > 0 && !ks.lastStat.IsZero() && now.Sub(ks.lastStat) < ttl {
+		return
+	}
+	ks.lastStat = now
 	info, err := os.Stat(ks.path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -177,6 +190,7 @@ func (ks *KeyStore) saveLocked() error {
 	if info, err := os.Stat(ks.path); err == nil {
 		ks.modTime = info.ModTime()
 		ks.size = info.Size()
+		ks.lastStat = time.Now()
 	}
 	return nil
 }

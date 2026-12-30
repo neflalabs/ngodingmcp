@@ -192,3 +192,46 @@ func TestStatusAndLogUnpushedAheadOfUpstream(t *testing.T) {
 		t.Fatalf("expected older commit to be pushed: %+v", entries[1])
 	}
 }
+
+func TestShowMergeCommitAndSensitiveOnlyMetadata(t *testing.T) {
+	g, root := newGit(t)
+	gitOut(t, root, "init", "-q", "-b", "main")
+	write(t, root, "base.txt", "base\n")
+	commitAll(t, root, "base")
+
+	// Branch and add a feature file, then merge with --no-ff.
+	gitOut(t, root, "checkout", "-q", "-b", "feat")
+	write(t, root, "feat.txt", "line1\nline2\n")
+	commitAll(t, root, "add feat")
+
+	gitOut(t, root, "checkout", "-q", "main")
+	write(t, root, "main.txt", "main\n")
+	commitAll(t, root, "main change")
+	gitOut(t, root, "merge", "--no-ff", "-q", "-m", "merge feat", "feat")
+
+	mergeShow, err := g.Show(context.Background(), "HEAD", "")
+	if err != nil {
+		t.Fatalf("Show merge commit: %v", err)
+	}
+	if mergeShow.Commit.Subject != "merge feat" {
+		t.Fatalf("unexpected merge commit metadata: %+v", mergeShow.Commit)
+	}
+	if len(mergeShow.Files) != 1 || mergeShow.Files[0].Path != "feat.txt" || mergeShow.Files[0].Added != 2 {
+		t.Fatalf("expected feat.txt (+2) on merge commit via --first-parent, got: %+v", mergeShow.Files)
+	}
+
+	// Commit touching only a sensitive file must still expose commit metadata.
+	write(t, root, ".env", "SECRET=only-sensitive\n")
+	commitAll(t, root, "sensitive only")
+
+	sensShow, err := g.Show(context.Background(), "HEAD", "")
+	if err != nil {
+		t.Fatalf("Show sensitive-only commit: %v", err)
+	}
+	if sensShow.Commit.Subject != "sensitive only" || sensShow.Commit.Hash == "" {
+		t.Fatalf("expected metadata for sensitive-only commit, got: %+v", sensShow.Commit)
+	}
+	if len(sensShow.Files) != 0 {
+		t.Fatalf("expected sensitive file excluded from Files, got: %+v", sensShow.Files)
+	}
+}

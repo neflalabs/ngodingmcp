@@ -124,6 +124,13 @@ func activityMiddleware(logger *slog.Logger, namespace string) mcp.Middleware {
 				target = parsedArgs.target()
 			}
 			ok, detail := activityOutcomeWith(res, err, namespace)
+			level := slog.LevelInfo
+			if !ok {
+				level = slog.LevelWarn
+			}
+			if !logger.Enabled(ctx, level) {
+				return res, err
+			}
 			line := ActivityLine(name, target, ok, detail, time.Since(started))
 			attrs := []any{
 				"tool", name,
@@ -155,10 +162,6 @@ func activityMiddleware(logger *slog.Logger, namespace string) mcp.Middleware {
 					"structured_tokens", size.StructuredTokens,
 				)
 			}
-			level := slog.LevelInfo
-			if !ok {
-				level = slog.LevelWarn
-			}
 			logger.Log(ctx, level, ActivityPrefix+line, attrs...)
 			return res, err
 		}
@@ -180,12 +183,38 @@ func measureActivity(res mcp.Result) (mayamcpapi.ActivitySize, bool) {
 		size.ContentTokens = size.ContentBytes / 4
 	}
 	if r.StructuredContent != nil {
-		if raw, err := json.Marshal(r.StructuredContent); err == nil {
-			size.StructuredBytes = int64(len(raw))
-			size.StructuredTokens = size.StructuredBytes / 4
+		if n := jsonValueBytes(r.StructuredContent); n > 0 {
+			size.StructuredBytes = n
+			size.StructuredTokens = n / 4
 		}
 	}
 	return size, true
+}
+
+type byteCounter int64
+
+func (c *byteCounter) Write(p []byte) (int, error) {
+	*c += byteCounter(len(p))
+	return len(p), nil
+}
+
+// jsonValueBytes returns the encoded JSON byte length without allocating a full
+// buffer for the serialized output.
+func jsonValueBytes(v any) int64 {
+	switch b := v.(type) {
+	case json.RawMessage:
+		return int64(len(b))
+	case []byte:
+		return int64(len(b))
+	}
+	var n byteCounter
+	if err := json.NewEncoder(&n).Encode(v); err != nil {
+		return 0
+	}
+	if n > 0 {
+		n-- // trim trailing newline added by Encoder.Encode
+	}
+	return int64(n)
 }
 
 // contentJSONBytes returns len(json.Marshal(content)) without building the
