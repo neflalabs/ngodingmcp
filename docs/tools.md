@@ -75,6 +75,14 @@ Key behaviors:
 - **`edit_file`:** atomic multi-edit with unified diff and `dry_run: true` preview.
 - **Git & GitHub:** outputs capped at 256 KiB; external diff/textconv/pager/fsmonitor/hooks/GPG disabled; remote URLs restricted to public `https://` or `ssh://` hosts (no force push, fast-forward-only pull, clean-tree merge with auto-abort on conflict).
 
+## Session handoff (`handoff`)
+
+Registered when `Options.Handoff` is configured (default in `internal/app`). Enables cross-client pickup (for example, Gemini → Claude → Codex) without polluting the repository:
+
+- **Actions & scopes:** `get` (`workspace:read`) returns live objective facts (git branch/status/log, recent edit history, workspace processes) merged with the saved handoff note and staleness flags; `save` and `clear` (`workspace:write`) write or clear the note for the current client slot.
+- **Fields for `save`:** `summary`, `status` (`in_progress|blocked|done`), `task_ref`, `decisions`, `do_not`, `next_steps`, `blockers`, optional `workspace`.
+- **Storage & safety:** atomic JSON files under `~/.config/ngodingmcp/handoffs/<hash>.json` (mode `0600`, `flock`-serialized, multi-slot with corrupt-file `.bak` fallback). Secret/path scrubbing applies before persistence, and client-authored note text is advisory data—always verify against live repo state.
+
 ## Opt-in tools
 
 - **`--allow-run`**: registers `run_command`, `process`, and `sysproc`. See [run-and-processes.md](run-and-processes.md).

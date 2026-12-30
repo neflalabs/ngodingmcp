@@ -75,6 +75,14 @@ Perilaku utama:
 - **`edit_file`:** multi-edit atomik dengan unified diff dan preview `dry_run: true`.
 - **Git & GitHub:** output dibatasi 256 KiB; external diff/textconv/pager/fsmonitor/hook/GPG dimatikan; remote hanya host publik `https://` atau `ssh://` (tanpa force push, pull fast-forward saja, merge butuh tree bersih dan otomatis abort saat konflik).
 
+## Estafet sesi (`handoff`)
+
+Aktif saat `Options.Handoff` dipasang (default di `internal/app`). Memungkinkan lanjut kerja lintas client AI (misalnya Gemini → Claude → Codex) tanpa mengotori repo:
+
+- **Action & scope:** `get` (`workspace:read`) mengembalikan fakta objektif live (branch/status/log git, riwayat edit terbaru, proses workspace) beserta catatan handoff tersimpan dan penanda *stale*; `save` dan `clear` (`workspace:write`) menyimpan atau menghapus catatan untuk slot client saat ini.
+- **Field untuk `save`:** `summary`, `status` (`in_progress|blocked|done`), `task_ref`, `decisions`, `do_not`, `next_steps`, `blockers`, opsional `workspace`.
+- **Penyimpanan & keamanan:** JSON atomik di `~/.config/ngodingmcp/handoffs/<hash>.json` (mode `0600`, diserialisasi dengan `flock`, multi-slot dengan backup `.bak` bila JSON korup). Redaksi secret/path diterapkan sebelum disimpan, dan teks catatan dari client sebelumnya bersifat advisory—selalu verifikasi terhadap kondisi live repo.
+
 ## Tool opt-in
 
 - **`--allow-run`**: mendaftarkan `run_command`, `process`, dan `sysproc`. Lihat [run-and-processes.id.md](run-and-processes.id.md).
