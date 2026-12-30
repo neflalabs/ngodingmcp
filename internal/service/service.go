@@ -211,6 +211,7 @@ type InstallResult struct {
 	WasActive  bool
 	Restarted  bool
 	Addr       string
+	PairingPIN string // 6-digit pairing PIN generated for remote --lan onboarding
 }
 
 // Install writes or refreshes the unit file and the env file, then runs
@@ -246,6 +247,13 @@ func (m *Manager) InstallWithOptions(ctx context.Context, opts InstallOptions) (
 		if res.EnvUpdated, err = upsertEnvKey(m.EnvPath, "NGODINGMCP_ADDR", addr); err != nil {
 			return res, err
 		}
+		if config.Load().NeedsOnboarding() {
+			pin, pinErr := config.GenerateOnboardingPIN(filepath.Dir(m.EnvPath))
+			if pinErr != nil {
+				return res, fmt.Errorf("generate onboarding pairing PIN: %w", pinErr)
+			}
+			res.PairingPIN = pin
+		}
 	}
 	res.Addr = m.Addr()
 	if res.Unit, res.OldExe, err = m.writeUnit(); err != nil {
@@ -273,6 +281,46 @@ func lanListenAddr(current string) string {
 		_, port, _ = net.SplitHostPort(DefaultAddr)
 	}
 	return net.JoinHostPort("0.0.0.0", port)
+}
+
+// LANURLs returns reachable HTTP base URLs for non-loopback IPv4 interfaces
+// when addr listens on a wildcard host (0.0.0.0, ::, or empty). Returns nil for
+// loopback addresses.
+func LANURLs(addr string) []string {
+	host, port, err := net.SplitHostPort(strings.TrimSpace(addr))
+	if err != nil || port == "" {
+		return nil
+	}
+	host = strings.Trim(strings.ToLower(host), "[]")
+	if host != "" && host != "0.0.0.0" && host != "::" {
+		return nil
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
+	seen := make(map[string]struct{}, 4)
+	var out []string
+	for _, a := range addrs {
+		ipNet, ok := a.(*net.IPNet)
+		if !ok {
+			continue
+		}
+		ip4 := ipNet.IP.To4()
+		if ip4 == nil || ip4.IsLoopback() || ip4.IsLinkLocalUnicast() {
+			continue
+		}
+		u := "http://" + net.JoinHostPort(ip4.String(), port)
+		if _, dup := seen[u]; dup {
+			continue
+		}
+		seen[u] = struct{}{}
+		out = append(out, u)
+		if len(out) >= 3 {
+			break
+		}
+	}
+	return out
 }
 
 // upsertEnvKey updates or appends key=value in an existing owner-only env file

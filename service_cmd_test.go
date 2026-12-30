@@ -268,6 +268,7 @@ func TestInstallLANFlag(t *testing.T) {
 			EnvCreated: true,
 			EnvUpdated: true,
 			Addr:       "0.0.0.0:8080",
+			PairingPIN: "482913",
 		},
 		status: service.Status{Installed: true, State: "active", Listening: true, Addr: "0.0.0.0:8080"},
 	}
@@ -280,10 +281,25 @@ func TestInstallLANFlag(t *testing.T) {
 	if !f.installOpts.LAN {
 		t.Fatal("expected InstallOptions.LAN=true")
 	}
-	if !strings.Contains(out, "NGODINGMCP_ADDR=0.0.0.0:8080") || !strings.Contains(out, "LAN mode binds HTTP without TLS") {
+	if !strings.Contains(out, "NGODINGMCP_ADDR=0.0.0.0:8080") ||
+		!strings.Contains(out, "pair PIN:  482913") ||
+		!strings.Contains(out, "/onboarding") ||
+		!strings.Contains(out, "LAN mode binds HTTP without TLS") {
 		t.Fatalf("unexpected output:\n%s", out)
 	}
 	if code, _, _ := runSvc("install", "--lan", "extra"); code != 2 {
 		t.Fatalf("expected exit 2 for extra arg, got %d", code)
+	}
+}
+
+func TestParseTUIFlagsLAN(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("NGODINGMCP_ADDR", "127.0.0.1:9191")
+	_, addr, _, err := parseTUIFlags([]string{"--lan"})
+	if err != nil {
+		t.Fatalf("parseTUIFlags(--lan): %v", err)
+	}
+	if addr != "0.0.0.0:9191" {
+		t.Fatalf("addr = %q, want 0.0.0.0:9191", addr)
 	}
 }

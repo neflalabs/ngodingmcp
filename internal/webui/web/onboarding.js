@@ -558,6 +558,69 @@
     }
   }
 
+  function renderPairing(errMsg) {
+    $("obStepperWrap").classList.add("ob-hidden");
+    const foot = $("obFoot");
+    foot.classList.remove("ob-hidden");
+    const errHtml = errMsg ? `<div class="ob-banner err">${esc(errMsg)}</div>` : "";
+    $("obBody").innerHTML = `
+      <div class="ob-intro">
+        <img class="ob-mascot-avatar" src="${MASCOT_SRC}" alt="NgodingMCP Mascot" width="54" height="54">
+        <div>
+          <h2>Enter Pairing PIN</h2>
+          <p>Type the 6-digit PIN printed in your terminal when you ran <code>ngodingmcp -d --lan</code>.</p>
+        </div>
+      </div>
+      ${errHtml}
+      <form class="ob-pin-form" id="obPinForm" autocomplete="off">
+        <label for="obPinInput" class="ob-opt">6-digit pairing PIN</label>
+        <input id="obPinInput" class="ob-pin-input" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" autocomplete="one-time-code" required>
+      </form>
+      <div class="ob-hint">Re-run <code>ngodingmcp -d --lan</code> on the server if you need a fresh PIN.</div>
+    `;
+    foot.innerHTML = `
+      <span class="ob-foot-note">Protected setup</span>
+      <button type="button" class="primary" id="obPinSubmit">Unlock Setup</button>
+    `;
+    const input = $("obPinInput");
+    const btn = $("obPinSubmit");
+    const form = $("obPinForm");
+    if (input) {
+      input.focus();
+      input.addEventListener("input", () => {
+        input.value = input.value.replace(/\D/g, "").slice(0, 6);
+      });
+    }
+    const submit = async () => {
+      const pin = (input ? input.value : "").trim();
+      if (!/^\d{6}$/.test(pin)) {
+        renderPairing("Enter the 6-digit numeric pairing PIN.");
+        return;
+      }
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch("/api/onboarding/pair", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pin }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          renderPairing(data.error || `Pairing failed (HTTP ${res.status}).`);
+          return;
+        }
+        await init();
+      } catch {
+        renderPairing("Network error while verifying PIN. Please try again.");
+      }
+    };
+    if (btn) btn.addEventListener("click", submit);
+    if (form) form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      submit();
+    });
+  }
+
   async function init() {
     try {
       const headers = {};
@@ -571,12 +634,16 @@
         window.location.href = "/";
         return;
       }
+      state.version = data.version || "setup";
+      $("obVersion").textContent = state.version;
       if (!data.authorized) {
+        if (data.pairingRequired) {
+          renderPairing("");
+          return;
+        }
         $("obBody").innerHTML = `<div class="ob-banner err">This onboarding page is only accessible from localhost or with a valid bootstrap token.</div>`;
         return;
       }
-      state.version = data.version || "setup";
-      $("obVersion").textContent = state.version;
       state.generatedToken = data.generatedToken || "";
       state.root = data.defaultRoot || "";
       state.workspaceRoots = Array.isArray(data.workspaceRoots) ? data.workspaceRoots : [];

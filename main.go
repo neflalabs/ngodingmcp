@@ -31,13 +31,14 @@ Usage:
 
 App commands:
   serve [flags]      Start the HTTP server in the foreground
-  tui [flags]        Open the terminal control panel (--root, --addr, --token)
+  tui [flags]        Open the terminal control panel (--root, --addr, --token, --lan)
   key [subcommand]   Manage API keys
   version            Print the version, commit and build time
   help               Show this help
 
 Service commands (systemd user service, no root needed):
   install  (-d)      Install/refresh the service, start it and print the web UI
+                     Flags: --lan (bind 0.0.0.0 and print a 6-digit setup PIN)
   status             Show service status and URLs
   logs [flags]       Show service logs (-n 50, --no-follow)
   restart            Restart the service (e.g. after a rebuild)
@@ -220,6 +221,8 @@ func parseTUIFlags(args []string) (root, addr, token string, err error) {
 	fs.StringVar(&root, "root", "", "preset workspace root")
 	fs.StringVar(&addr, "addr", "", "preset listen address")
 	fs.StringVar(&token, "token", "", "preset auth token")
+	var lan bool
+	fs.BoolVar(&lan, "lan", false, "bind to 0.0.0.0 so devices on the LAN can reach the server")
 
 	if err := fs.Parse(args); err != nil {
 		return "", "", "", err
@@ -227,7 +230,22 @@ func parseTUIFlags(args []string) (root, addr, token string, err error) {
 	if fs.NArg() > 0 {
 		return "", "", "", fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
+	if lan && strings.TrimSpace(addr) == "" {
+		addr = "0.0.0.0:8080"
+		if s, serr := config.Resolve(config.Load()); serr == nil && strings.TrimSpace(s.Addr) != "" {
+			if _, port, perr := splitHostPortSafe(s.Addr); perr == nil && port != "" {
+				addr = "0.0.0.0:" + port
+			}
+		}
+	}
 	return root, addr, token, nil
+}
+
+func splitHostPortSafe(addr string) (host, port string, err error) {
+	if i := strings.LastIndex(addr, ":"); i >= 0 && !strings.Contains(addr[i+1:], "]") {
+		return strings.Trim(addr[:i], "[]"), addr[i+1:], nil
+	}
+	return "", "", errors.New("missing port")
 }
 
 func runServerOrDie(args []string) {

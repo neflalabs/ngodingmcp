@@ -264,10 +264,22 @@ func cmdInstall(ctx context.Context, m serviceManager, opts service.InstallOptio
 	defer statusCancel()
 	st := m.Status(statusCtx)
 	printAddresses(out, res.Addr, st)
-	if config.Load().NeedsOnboarding() {
-		fmt.Fprintf(out, "  setup:     %s/onboarding\n", strings.TrimRight(service.UIURL(res.Addr), "/"))
-		if opts.LAN {
-			fmt.Fprintln(out, "  note:      remote onboarding needs the ?bootstrap=... link from `ngodingmcp logs`")
+	if config.Load().NeedsOnboarding() || res.PairingPIN != "" {
+		if res.PairingPIN != "" {
+			if lanURLs := service.LANURLs(res.Addr); len(lanURLs) > 0 {
+				fmt.Fprintf(out, "  setup:     %s/onboarding\n", lanURLs[0])
+				for _, u := range lanURLs[1:] {
+					fmt.Fprintf(out, "             %s/onboarding\n", u)
+				}
+			} else {
+				fmt.Fprintf(out, "  setup:     %s/onboarding\n", strings.TrimRight(service.UIURL(res.Addr), "/"))
+			}
+			fmt.Fprintf(out, "  pair PIN:  %s  (expires in 30m)\n", res.PairingPIN)
+		} else {
+			fmt.Fprintf(out, "  setup:     %s/onboarding\n", strings.TrimRight(service.UIURL(res.Addr), "/"))
+			if opts.LAN {
+				fmt.Fprintln(out, "  note:      re-run `ngodingmcp -d --lan` to generate a fresh 6-digit pairing PIN")
+			}
 		}
 	}
 	if opts.LAN {

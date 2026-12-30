@@ -22,6 +22,8 @@ const (
 	onboardingBootstrapTTL    = 30 * time.Minute
 	onboardingBootstrapCookie = "ngodingmcp_bootstrap"
 	onboardingMinCustomToken  = 12
+	onboardingPairMaxFailures = 5
+	onboardingPairLockout     = 5 * time.Minute
 )
 
 // SetEnvFile configures the systemd env file path so onboarding keeps
@@ -53,11 +55,28 @@ func (u *UI) EnsureBootstrapToken() (string, error) {
 	return u.bootstrapToken, nil
 }
 
+func (u *UI) pairingPINDir() string {
+	if u.envFile != "" {
+		return filepath.Dir(u.envFile)
+	}
+	if p, err := config.Path(); err == nil {
+		return filepath.Dir(p)
+	}
+	return ""
+}
+
+func (u *UI) hasPairingPIN() bool {
+	return config.HasValidOnboardingPIN(u.pairingPINDir())
+}
+
 func (u *UI) clearBootstrapToken() {
 	u.bootstrapMu.Lock()
 	u.bootstrapToken = ""
 	u.bootstrapExpiry = time.Time{}
+	u.pairFailures = 0
+	u.pairLockUntil = time.Time{}
 	u.bootstrapMu.Unlock()
+	config.ClearOnboardingPIN(u.pairingPINDir())
 }
 
 func (u *UI) matchBootstrapToken(got string) bool {
@@ -131,6 +150,7 @@ func sameOrigin(r *http.Request) bool {
 func (u *UI) RegisterOnboardingRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /onboarding", u.OnboardingPage)
 	mux.HandleFunc("GET /api/onboarding/status", u.handleOnboardingStatus)
+	mux.HandleFunc("POST /api/onboarding/pair", u.handleOnboardingPair)
 	mux.HandleFunc("POST /api/onboarding/complete", u.handleOnboardingComplete)
 }
 
@@ -156,7 +176,7 @@ func (u *UI) OnboardingPage(w http.ResponseWriter, r *http.Request) {
 			MaxAge:   int(onboardingBootstrapTTL.Seconds()),
 		})
 	}
-	if !u.onboardingAuthorized(r) {
+	if !u.onboardingAuthorized(r) && !u.hasPairingPIN() {
 		http.Error(w, "onboarding is only accessible from localhost or with a valid bootstrap token", http.StatusForbidden)
 		return
 	}
@@ -176,6 +196,7 @@ type onboardingStatusResponse struct {
 	LockScripts     bool     `json:"lockScripts"`
 	HasRestarter    bool     `json:"hasRestarter"`
 	Authorized      bool     `json:"authorized"`
+	PairingRequired bool     `json:"pairingRequired,omitempty"`
 }
 
 func (u *UI) handleOnboardingStatus(w http.ResponseWriter, r *http.Request) {
@@ -189,6 +210,9 @@ func (u *UI) handleOnboardingStatus(w http.ResponseWriter, r *http.Request) {
 	if needs {
 		authOK := u.onboardingAuthorized(r)
 		resp.Authorized = authOK
+		if !authOK {
+			resp.PairingRequired = u.hasPairingPIN()
+		}
 		if authOK {
 			resp.GeneratedToken = strings.TrimSpace(cfg.Token)
 			resp.DefaultRoot = strings.TrimSpace(cfg.Root)
@@ -204,6 +228,91 @@ func (u *UI) handleOnboardingStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+type onboardingPairRequest struct {
+	PIN string `json:"pin"`
+}
+
+func (u *UI) handleOnboardingPair(w http.ResponseWriter, r *http.Request) {
+	if !u.NeedsOnboarding() {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "onboarding already completed"})
+		return
+	}
+	if !sameOrigin(r) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-origin pairing request blocked"})
+		return
+	}
+	if !jsonContentType(r) {
+		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": errWrongContentType.Error()})
+		return
+	}
+
+	u.bootstrapMu.Lock()
+	lockedUntil := u.pairLockUntil
+	u.bootstrapMu.Unlock()
+	if !lockedUntil.IsZero() && time.Now().Before(lockedUntil) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many invalid PIN attempts; wait a few minutes or re-run with --lan"})
+		return
+	}
+
+	var req onboardingPairRequest
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4*1024))
+	if err := dec.Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+	pin := strings.TrimSpace(req.PIN)
+	if !config.IsValidOnboardingPIN(pin) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enter the 6-digit numeric pairing PIN"})
+		return
+	}
+
+	expected, _, ok := config.LoadOnboardingPIN(u.pairingPINDir())
+	if !ok {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "no active pairing PIN; re-run `ngodingmcp -d --lan` to generate one"})
+		return
+	}
+	if subtle.ConstantTimeCompare([]byte(pin), []byte(expected)) != 1 {
+		u.bootstrapMu.Lock()
+		u.pairFailures++
+		remaining := onboardingPairMaxFailures - u.pairFailures
+		locked := false
+		if u.pairFailures >= onboardingPairMaxFailures {
+			u.pairLockUntil = time.Now().Add(onboardingPairLockout)
+			u.pairFailures = 0
+			locked = true
+		}
+		u.bootstrapMu.Unlock()
+		if locked {
+			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many invalid PIN attempts; wait a few minutes or re-run with --lan"})
+			return
+		}
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": fmt.Sprintf("invalid pairing PIN (%d attempts left)", remaining)})
+		return
+	}
+
+	bt, err := u.EnsureBootstrapToken()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to start setup session"})
+		return
+	}
+	u.bootstrapMu.Lock()
+	u.pairFailures = 0
+	u.pairLockUntil = time.Time{}
+	u.bootstrapMu.Unlock()
+
+	secure := r.TLS != nil || (strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") && u.peerTrusted(r))
+	http.SetCookie(w, &http.Cookie{
+		Name:     onboardingBootstrapCookie,
+		Value:    bt,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   secure,
+		MaxAge:   int(onboardingBootstrapTTL.Seconds()),
+	})
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 type onboardingCompleteRequest struct {

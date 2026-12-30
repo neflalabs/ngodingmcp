@@ -54,6 +54,8 @@ type UI struct {
 	bootstrapMu            sync.Mutex
 	bootstrapToken         string
 	bootstrapExpiry        time.Time
+	pairFailures           int
+	pairLockUntil          time.Time
 
 	// uploadMax caps each uploaded file; logger receives upload activity.
 	uploadMax int64

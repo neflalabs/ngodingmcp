@@ -28,7 +28,7 @@ const (
 
 var labels = [fieldCount]string{
 	"Workspace root",
-	"Listen address",
+	"Listen address (0.0.0.0:8080 for LAN)",
 	"Public URL (empty = local only)",
 	"Auth token (empty = generate)",
 	"Enable run_command & processes (space to toggle)",

@@ -248,3 +248,120 @@ func TestOnboardingCompleteValidationAndAtomicFlow(t *testing.T) {
 		t.Fatalf("second complete = %d, want 403", second.Code)
 	}
 }
+
+func TestOnboardingPairingPINFlow(t *testing.T) {
+	ui, wsDir, envPath := setupOnboardingEnv(t, config.Config{Token: "secret-install-token-999", Onboarded: boolPtr(false)})
+	pinDir := filepath.Dir(envPath)
+	pin, err := config.GenerateOnboardingPIN(pinDir)
+	if err != nil {
+		t.Fatalf("GenerateOnboardingPIN: %v", err)
+	}
+
+	// Remote GET /onboarding serves HTML (200) when a valid pairing PIN exists.
+	req := httptest.NewRequest(http.MethodGet, "/onboarding", nil)
+	req.RemoteAddr = "10.0.12.50:55000"
+	rec := httptest.NewRecorder()
+	ui.OnboardingPage(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("remote /onboarding with active PIN = %d, want 200", rec.Code)
+	}
+
+	// Status reports pairingRequired=true and leaks no secrets.
+	req = httptest.NewRequest(http.MethodGet, "/api/onboarding/status", nil)
+	req.RemoteAddr = "10.0.12.50:55000"
+	rec = httptest.NewRecorder()
+	ui.handleOnboardingStatus(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	var st onboardingStatusResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Authorized || !st.PairingRequired || st.GeneratedToken != "" {
+		t.Fatalf("unexpected unauthorized status: %+v", st)
+	}
+
+	doPair := func(body string, origin string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/api/onboarding/pair", bytes.NewBufferString(body))
+		r.RemoteAddr = "10.0.12.50:55000"
+		r.Host = "10.0.12.18:8080"
+		r.Header.Set("Origin", origin)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		ui.handleOnboardingPair(w, r)
+		return w
+	}
+
+	// Cross-origin blocked.
+	if w := doPair(`{"pin":"`+pin+`"}`, "https://evil.example"); w.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin pair = %d, want 403", w.Code)
+	}
+	// Invalid format rejected with 400.
+	if w := doPair(`{"pin":"abc"}`, "http://10.0.12.18:8080"); w.Code != http.StatusBadRequest {
+		t.Fatalf("malformed PIN = %d, want 400", w.Code)
+	}
+
+	// Wrong PIN fails 4 times with 401, 5th locks out with 429.
+	wrong := "000000"
+	if wrong == pin {
+		wrong = "111111"
+	}
+	for i := 1; i <= onboardingPairMaxFailures-1; i++ {
+		if w := doPair(`{"pin":"`+wrong+`"}`, "http://10.0.12.18:8080"); w.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d = %d, want 401", i, w.Code)
+		}
+	}
+	if w := doPair(`{"pin":"`+wrong+`"}`, "http://10.0.12.18:8080"); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("lockout attempt = %d, want 429", w.Code)
+	}
+	// Even the valid PIN is rejected while locked out.
+	if w := doPair(`{"pin":"`+pin+`"}`, "http://10.0.12.18:8080"); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("valid PIN during lockout = %d, want 429", w.Code)
+	}
+
+	// Simulate fresh process / cleared lockout, then pair with valid PIN.
+	ui.bootstrapMu.Lock()
+	ui.pairFailures = 0
+	ui.pairLockUntil = ui.pairLockUntil.Add(-onboardingPairLockout * 2)
+	ui.bootstrapMu.Unlock()
+
+	pairRec := doPair(`{"pin":"`+pin+`"}`, "http://10.0.12.18:8080")
+	if pairRec.Code != http.StatusOK {
+		t.Fatalf("valid pair = %d, body=%s", pairRec.Code, pairRec.Body.String())
+	}
+	cookies := pairRec.Result().Cookies()
+	if len(cookies) == 0 || cookies[0].Name != onboardingBootstrapCookie || !cookies[0].HttpOnly {
+		t.Fatalf("expected HttpOnly %s cookie, got %+v", onboardingBootstrapCookie, cookies)
+	}
+
+	// Cookie unlocks /api/onboarding/status.
+	req = httptest.NewRequest(http.MethodGet, "/api/onboarding/status", nil)
+	req.RemoteAddr = "10.0.12.50:55000"
+	req.AddCookie(cookies[0])
+	rec = httptest.NewRecorder()
+	ui.handleOnboardingStatus(rec, req)
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	if !st.Authorized || st.GeneratedToken != "secret-install-token-999" {
+		t.Fatalf("paired status = %+v, want authorized with token", st)
+	}
+
+	// Completing onboarding clears the pairing PIN file.
+	payload, _ := json.Marshal(map[string]any{"tokenMode": "keep", "root": wsDir})
+	comp := httptest.NewRequest(http.MethodPost, "/api/onboarding/complete", bytes.NewReader(payload))
+	comp.RemoteAddr = "10.0.12.50:55000"
+	comp.Host = "10.0.12.18:8080"
+	comp.Header.Set("Origin", "http://10.0.12.18:8080")
+	comp.Header.Set("Content-Type", "application/json")
+	comp.AddCookie(cookies[0])
+	compRec := httptest.NewRecorder()
+	ui.handleOnboardingComplete(compRec, comp)
+	if compRec.Code != http.StatusOK {
+		t.Fatalf("complete with paired cookie = %d, body=%s", compRec.Code, compRec.Body.String())
+	}
+	if config.HasValidOnboardingPIN(pinDir) {
+		t.Fatalf("expected pairing PIN cleared after onboarding complete")
+	}
+}
