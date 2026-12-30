@@ -37,7 +37,24 @@ func DefaultDir() (string, error) {
 	return filepath.Join(dir, "ngodingmcp", "skills"), nil
 }
 
-const maxSkillFileBytes = 1 << 20
+const (
+	maxSkillFileBytes   = 1 << 20
+	maxFrontmatterBytes = 8 << 10
+)
+
+func readSkillFrontmatterLimited(path string) (name, description string, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", "", err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxFrontmatterBytes))
+	if err != nil {
+		return "", "", err
+	}
+	name, description, _ = parseFrontmatter(string(data))
+	return name, description, nil
+}
 
 func readSkillFileLimited(path string) ([]byte, error) {
 	f, err := os.Open(path)
@@ -91,11 +108,10 @@ func ListFromDir(root string) ([]Skill, error) {
 		if ensureContained(skillDir, skillPath) != nil {
 			continue
 		}
-		data, err := readSkillFileLimited(skillPath)
+		metaName, desc, err := readSkillFrontmatterLimited(skillPath)
 		if err != nil {
 			continue
 		}
-		metaName, desc, body := parseFrontmatter(string(data))
 		if metaName == "" {
 			metaName = name
 		}
@@ -104,7 +120,6 @@ func ListFromDir(root string) ([]Skill, error) {
 			Description: desc,
 			Dir:         skillDir,
 			SkillPath:   skillPath,
-			Body:        body,
 		})
 	}
 
@@ -230,6 +245,11 @@ func WriteFile(root, name, relPath, content string) (string, error) {
 		return "", err
 	}
 	tmpPath := tmp.Name()
+	if err := ensureContained(skillDir, tmpPath); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
 	if _, err := tmp.WriteString(content); err != nil {
 		_ = tmp.Close()
 		_ = os.Remove(tmpPath)
@@ -242,6 +262,16 @@ func WriteFile(root, name, relPath, content string) (string, error) {
 	if err := os.Chmod(tmpPath, 0o644); err != nil {
 		_ = os.Remove(tmpPath)
 		return "", err
+	}
+	// Re-verify parent containment and target symlink status right before Rename
+	// to narrow the TOCTOU window after CreateTemp.
+	if err := ensureContained(root, parentDir); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	if info, err := os.Lstat(target); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		_ = os.Remove(tmpPath)
+		return "", ErrInvalidSkill
 	}
 	if err := os.Rename(tmpPath, target); err != nil {
 		_ = os.Remove(tmpPath)
