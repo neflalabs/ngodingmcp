@@ -10,8 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"golang.org/x/sys/unix"
-
 	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/config"
 )
@@ -127,24 +125,4 @@ func readPasswordLine(r io.Reader) (string, error) {
 	line = strings.TrimSuffix(line, "\n")
 	line = strings.TrimSuffix(line, "\r")
 	return line, nil
-}
-
-func promptPasswordNoEcho(in *os.File, promptOut io.Writer, prompt string) (string, error) {
-	fd := int(in.Fd())
-	termios, err := unix.IoctlGetTermios(fd, unix.TCGETS)
-	if err != nil {
-		return "", fmt.Errorf("input is not a terminal (use --stdin): %w", err)
-	}
-	oldState := *termios
-	termios.Lflag &^= unix.ECHO
-	if err := unix.IoctlSetTermios(fd, unix.TCSETS, termios); err != nil {
-		return "", err
-	}
-	defer func() {
-		_ = unix.IoctlSetTermios(fd, unix.TCSETS, &oldState)
-		fmt.Fprintln(promptOut)
-	}()
-
-	fmt.Fprint(promptOut, prompt)
-	return readPasswordLine(in)
 }
