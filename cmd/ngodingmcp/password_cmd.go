@@ -22,7 +22,7 @@ Manage the dedicated Web UI Admin Password (stored as PBKDF2-HMAC-SHA256 hash
 in config.json). Machine access (/mcp) uses API keys or client tokens instead.
 
 Subcommands:
-  set [--stdin]    Set or replace the admin password (12-128 characters, spaces allowed)
+  set [--stdin]    Set or replace the admin password (8-128 characters, spaces allowed)
   reset [--stdin]  Reset the admin password and revoke all saved Web UI sessions
 `
 

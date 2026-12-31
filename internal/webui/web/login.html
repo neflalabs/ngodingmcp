@@ -45,7 +45,7 @@
     <div class="login-field">
       <label for="token">Admin password</label>
       <div class="login-input-wrap">
-        <input type="password" name="token" id="token" placeholder="Enter password or legacy token" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" autofocus required>
+        <input type="password" name="token" id="token" placeholder="Enter password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false" autofocus required>
         <button type="button" class="ghost login-toggle" id="btnToggleToken" title="Show password" aria-label="Show password" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
       </div>
     </div>
@@ -53,7 +53,7 @@
       <input type="checkbox" name="remember" value="1" checked>
       <span>Remember me (7 days)</span>
     </label>
-    <p class="error" id="error" role="alert" aria-live="polite">Invalid password or token. Try again.</p>
+    <p class="error" id="error" role="alert" aria-live="polite">Invalid password. Try again.</p>
     <button class="primary" type="submit" id="btnSignIn">Sign in</button>
     <div class="login-version" id="loginVersion" title="built {{BUILT}}">{{VERSION}} · NeflaLabs</div>
   </form>

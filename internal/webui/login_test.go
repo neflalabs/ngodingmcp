@@ -16,7 +16,13 @@ func TestLoginSubmitWrongTokenThrottles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ui := New(ws, auth.New("tok", "session"), "test")
+	authn := auth.New("tok", "session")
+	pwHash, err := auth.HashPassword("admin-pass")
+	if err != nil {
+		t.Fatal(err)
+	}
+	authn.SetAdminPasswordHash(pwHash)
+	ui := New(ws, authn, "test")
 
 	post := func(ip, token string) *httptest.ResponseRecorder {
 		body := url.Values{"token": {token}}.Encode()
@@ -46,13 +52,13 @@ func TestLoginSubmitWrongTokenThrottles(t *testing.T) {
 		t.Fatalf("throttled status = %d, want %d", rec.Code, http.StatusTooManyRequests)
 	}
 
-	// Even the correct token from the throttled IP must be rejected with 429.
-	if rec := post(ip, "tok"); rec.Code != http.StatusTooManyRequests {
-		t.Fatalf("throttled valid token status = %d, want %d", rec.Code, http.StatusTooManyRequests)
+	// Even the correct password from the throttled IP must be rejected with 429.
+	if rec := post(ip, "admin-pass"); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("throttled valid password status = %d, want %d", rec.Code, http.StatusTooManyRequests)
 	}
 
-	// A correct token from another address still works and sets a cookie.
-	rec := post("203.0.113.8", "tok")
+	// A correct password from another address still works and sets a cookie.
+	rec := post("203.0.113.8", "admin-pass")
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("valid login: status = %d, want %d", rec.Code, http.StatusSeeOther)
 	}

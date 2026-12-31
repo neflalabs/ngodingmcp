@@ -11,22 +11,22 @@ func TestWebLoginSeparationAndEmptyTokenSafety(t *testing.T) {
 	a := New(legacy, "ngodingmcp_session")
 	a.SetClientTokens([]ClientToken{{Label: "c1", Token: client}})
 
-	// Before admin password hash is set, legacy token works for web login, client token does not.
-	if !a.ValidateWebLogin(legacy) {
-		t.Fatal("legacy token should work for web login before adminPasswordHash is set")
+	// Legacy token and client token are NEVER accepted for Web UI login.
+	if a.ValidateWebLogin(legacy) {
+		t.Fatal("legacy token must never work for web login")
 	}
 	if a.ValidateWebLogin(client) {
 		t.Fatal("client token must never work for web login")
 	}
 
-	hash, err := hashPasswordWithIter("kopi hitam 1", minPBKDF2Iter)
+	hash, err := hashPasswordWithIter("kopi hi1", minPBKDF2Iter)
 	if err != nil {
 		t.Fatal(err)
 	}
 	a.SetAdminPasswordHash(hash)
 
 	// Once hash is set, only admin password works for web login.
-	if !a.ValidateWebLogin("kopi hitam 1") {
+	if !a.ValidateWebLogin("kopi hi1") {
 		t.Fatal("admin password must verify for web login")
 	}
 	if a.ValidateWebLogin(legacy) {
@@ -36,7 +36,7 @@ func TestWebLoginSeparationAndEmptyTokenSafety(t *testing.T) {
 		t.Fatal("client token must be rejected for web login once adminPasswordHash is set")
 	}
 	// Human password must be rejected on /mcp.
-	if _, _, ok := a.MatchToken("kopi hitam 1"); ok {
+	if _, _, ok := a.MatchToken("kopi hi1"); ok {
 		t.Fatal("human admin password must be rejected by MatchToken")
 	}
 	// Empty token safety when cfg.Token is empty and hash is active.

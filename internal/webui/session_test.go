@@ -16,7 +16,13 @@ func TestLoginCreatesOpaqueSessionAndLogoutRevokes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ui := New(ws, auth.New("test-token-0123456789abcdef012345", "ngodingmcp_session"), "test")
+	authn := auth.New("test-token-0123456789abcdef012345", "ngodingmcp_session")
+	pwHash, err := auth.HashPassword("test-token-0123456789abcdef012345")
+	if err != nil {
+		t.Fatal(err)
+	}
+	authn.SetAdminPasswordHash(pwHash)
+	ui := New(ws, authn, "test")
 
 	post := func(path string, form url.Values, cookie *http.Cookie) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080"+path,

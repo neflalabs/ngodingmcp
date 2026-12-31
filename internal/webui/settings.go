@@ -559,7 +559,7 @@ func (u *UI) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	curCfg := config.LoadForRead()
-	needsCurrent := strings.TrimSpace(curCfg.AdminPasswordHash) != "" || strings.TrimSpace(curCfg.Token) != ""
+	needsCurrent := strings.TrimSpace(curCfg.AdminPasswordHash) != ""
 	if needsCurrent {
 		switch u.verifyTokenWithThrottle(key, in.CurrentPassword) {
 		case tokenCheckThrottled:

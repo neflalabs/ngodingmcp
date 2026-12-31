@@ -114,12 +114,8 @@ func (u *UI) handleEnableYolo(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed attempts; try again in a minute"})
 		return
 	case tokenCheckInvalid:
-		u.recordYoloAudit("yolo_enabled", r, "error", "invalid credential")
-		msg := "invalid auth token"
-		if u.auth != nil && u.auth.HasAdminPassword() {
-			msg = "invalid admin password"
-		}
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": msg})
+		u.recordYoloAudit("yolo_enabled", r, "error", "invalid admin password")
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid admin password"})
 		return
 	}
 

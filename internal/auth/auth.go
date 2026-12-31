@@ -143,9 +143,9 @@ func (a *Authenticator) HasAdminPassword() bool {
 	return has
 }
 
-// ValidateWebLogin verifies a human credential for Web UI login, OAuth consent,
-// and YOLO re-authentication. Once adminPasswordHash is set, only that hash is
-// accepted (legacy token, client tokens, and API keys are rejected).
+// ValidateWebLogin verifies a human Admin Password for Web UI login, OAuth
+// consent, and YOLO re-authentication. Legacy shared tokens, client tokens,
+// and API keys are always rejected.
 func (a *Authenticator) ValidateWebLogin(secret string) bool {
 	if a == nil || secret == "" {
 		return false
@@ -153,10 +153,10 @@ func (a *Authenticator) ValidateWebLogin(secret string) bool {
 	a.mu.RLock()
 	hash := a.adminPasswordHash
 	a.mu.RUnlock()
-	if hash != "" {
-		return VerifyPassword(hash, secret)
+	if hash == "" {
+		return false
 	}
-	return a.equal(secret)
+	return VerifyPassword(hash, secret)
 }
 
 // Validate reports whether the given token is correct.

@@ -52,7 +52,13 @@ func TestBatch1LoginSubmitTrustedProxyForSecureCookie(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ui := New(ws, auth.New("secret-tok", "session"), "test")
+	authn := auth.New("secret-tok", "session")
+	pwHash, err := auth.HashPassword("secret-tok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	authn.SetAdminPasswordHash(pwHash)
+	ui := New(ws, authn, "test")
 	if err := ui.SetTrustedProxies([]string{"10.0.0.1/32"}); err != nil {
 		t.Fatal(err)
 	}

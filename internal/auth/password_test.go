@@ -12,11 +12,11 @@ func TestValidatePassword(t *testing.T) {
 		input   string
 		wantErr bool
 	}{
-		{"too short", "short123456", true},
-		{"exact min 12 ascii", "123456789012", false},
-		{"passphrase with spaces", "kopi hitam 1", false},
-		{"leading and trailing spaces count", "  abcdefgh  ", false},
-		{"unicode 12 runes", "áéíóúáéíóúáé", false},
+		{"too short", "short12", true},
+		{"exact min 8 ascii", "12345678", false},
+		{"passphrase with spaces", "kopi hi1", false},
+		{"leading and trailing spaces count", "  abcd  ", false},
+		{"unicode 8 runes", "áéíóúáéí", false},
 		{"exact max 128", strings.Repeat("a", 128), false},
 		{"over max 129", strings.Repeat("a", 129), true},
 		{"invalid utf8", string([]byte{0xff, 0xfe, 0xfd}) + "123456789012", true},

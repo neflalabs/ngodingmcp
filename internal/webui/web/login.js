@@ -105,7 +105,7 @@
                 ? "Server error. Try again."
                 : res.status === 400
                 ? "Invalid request. Reload and try again."
-                : "Invalid password or token. Try again.";
+                : "Invalid password. Try again.";
             errorEl.classList.remove("visible");
             void errorEl.offsetWidth;
             errorEl.classList.add("visible");

@@ -131,7 +131,7 @@ async function submitEnableYolo(e) {
 
   if (!token) {
     if (errEl) {
-      errEl.textContent = "Admin password or token is required.";
+      errEl.textContent = "Admin password is required.";
       errEl.classList.remove("hidden");
     }
     return;

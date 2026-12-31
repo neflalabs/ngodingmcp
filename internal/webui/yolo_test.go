@@ -30,6 +30,11 @@ func TestYoloEndpointsAuthThrottleAndAudit(t *testing.T) {
 	auditPath := filepath.Join(t.TempDir(), "audit.jsonl")
 	aud := audit.New(auditPath)
 	a := auth.New("secret-token", "session")
+	pwHash, err := auth.HashPassword("secret-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.SetAdminPasswordHash(pwHash)
 	ui := New(ws, a, "test")
 	ui.SetRunner(r)
 	ui.SetAudit(aud)

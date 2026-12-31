@@ -25,7 +25,7 @@ const (
 
 	// MinPasswordRunes and MaxPasswordRunes bound human admin passwords in UTF-8
 	// runes. Leading, trailing, and internal spaces are preserved verbatim.
-	MinPasswordRunes = 12
+	MinPasswordRunes = 8
 	MaxPasswordRunes = 128
 
 	passwordHashAlgo = "pbkdf2-sha256"

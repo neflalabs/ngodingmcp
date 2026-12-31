@@ -1183,8 +1183,8 @@ if ($("btnSaveAdminPassword")) {
     const currentPassword = $("settingsCurrentPassword")?.value || "";
     const newPassword = $("settingsNewPassword")?.value || "";
     const confirmPassword = $("settingsNewPasswordConfirm")?.value || "";
-    if ([...newPassword].length < 12 || [...newPassword].length > 128) {
-      await uiAlert("New password must be between 12 and 128 characters.", { title: "Admin password" });
+    if ([...newPassword].length < 8 || [...newPassword].length > 128) {
+      await uiAlert("New password must be between 8 and 128 characters.", { title: "Admin password" });
       return;
     }
     if (newPassword !== confirmPassword) {

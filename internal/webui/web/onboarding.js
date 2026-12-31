@@ -99,7 +99,7 @@
   function validateStep(step) {
     if (step === 2 && state.tokenMode === "custom") {
       const tok = state.customToken;
-      if ([...tok].length < 12) return "Admin password must be at least 12 characters.";
+      if ([...tok].length < 8) return "Admin password must be at least 8 characters.";
       if ([...tok].length > 128) return "Admin password must be at most 128 characters.";
       if (tok !== state.customTokenConfirm) return "Password confirmation does not match.";
     }
