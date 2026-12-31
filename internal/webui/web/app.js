@@ -747,16 +747,10 @@ function bindSettingsUI() {
 }
 
 const MASKED_TOKEN = "••••••••";
-let settingsRevealedToken = null;
 let settingsInitialSnapshot = "";
 let settingsDirtyModalPending = false;
 
 function getSettingsSnapshot() {
-  const rawToken = $("settingsToken") ? $("settingsToken").value.trim() : "";
-  const token =
-    settingsRevealedToken !== null && rawToken === settingsRevealedToken
-      ? MASKED_TOKEN
-      : rawToken;
   const disableTools = Array.from(
     document.querySelectorAll('input[name="settingsDisableTools"]:checked'),
     (el) => el.value,
@@ -767,7 +761,6 @@ function getSettingsSnapshot() {
     .filter(Boolean);
   return JSON.stringify({
     addr: $("settingsAddr")?.value.trim() || "",
-    token,
     clientTokens: settingsClientTokens.map((ct) => ({
       label: ct.label || "",
       token: ct.token || "",
@@ -870,10 +863,6 @@ async function requestCloseSettings() {
   modal.close();
 }
 
-function setSettingsTokenVisible(visible) {
-  setTokenInputVisible("settingsToken", "btnToggleSettingsToken", visible);
-}
-
 let settingsOpening = false;
 
 async function openSettingsModal() {
@@ -882,10 +871,7 @@ async function openSettingsModal() {
   try {
     const s = await api("/settings");
     $("settingsAddr").value = s.addr || "";
-    $("settingsToken").value = s.token || "";
-    settingsRevealedToken = null;
-    setSettingsTokenVisible(false);
-    updateAdminPasswordUI(!!s.hasAdminPassword, !!s.legacyTokenActive);
+    updateAdminPasswordUI(!!s.hasAdminPassword);
     if ($("settingsCurrentPassword")) $("settingsCurrentPassword").value = "";
     if ($("settingsNewPassword")) $("settingsNewPassword").value = "";
     if ($("settingsNewPasswordConfirm")) $("settingsNewPasswordConfirm").value = "";
@@ -989,7 +975,6 @@ async function saveSettings() {
     .filter(Boolean);
   const oauth = $("settingsOAuth").checked;
   const addr = $("settingsAddr").value.trim();
-  const token = $("settingsToken").value.trim();
   if ($("settingsLoginFlashbang")) {
     try {
       localStorage.setItem("ngodingmcp-login-flashbang", $("settingsLoginFlashbang").checked ? "1" : "0");
@@ -1020,7 +1005,6 @@ async function saveSettings() {
         oauth,
         trustedProxies,
         addr,
-        token,
         clientTokens: settingsClientTokens,
         runEnabled,
         runTier: settingsPreviewTier,
@@ -1124,58 +1108,14 @@ if ($("btnExternalDismiss")) {
 }
 
 $("btnSettings").addEventListener("click", openSettingsModal);
-$("btnToggleSettingsToken").addEventListener("click", async () => {
-  const input = $("settingsToken");
-  const show = input.type === "password";
-  if (show && input.value === MASKED_TOKEN) {
-    try {
-      const res = await api("/settings/reveal-token", { method: "POST" });
-      if (res && typeof res.token === "string") {
-        settingsRevealedToken = res.token;
-        input.value = res.token;
-      }
-    } catch (err) {
-      setStatus("reveal token: " + err.message, true);
-      return;
-    }
-  } else if (!show && settingsRevealedToken !== null && input.value === settingsRevealedToken) {
-    input.value = MASKED_TOKEN;
-    settingsRevealedToken = null;
-  }
-  setSettingsTokenVisible(show);
-});
-if ($("btnCopySettingsToken")) {
-  $("btnCopySettingsToken").addEventListener("click", async () => {
-    try {
-      let tokenToCopy = $("settingsToken").value.trim();
-      if (tokenToCopy === MASKED_TOKEN) {
-        const res = await api("/settings/reveal-token", { method: "POST" });
-        if (!res || typeof res.token !== "string" || !res.token) {
-          throw new Error("empty token response");
-        }
-        tokenToCopy = res.token;
-      }
-      if (!tokenToCopy) {
-        setStatus("no auth token set", true);
-        return;
-      }
-      await copyToClipboard(tokenToCopy);
-      setStatus("auth token copied");
-    } catch (err) {
-      setStatus(err && err.message ? "copy failed: " + err.message : "copy failed", true);
-    }
-  });
-}
 if ($("btnToggleNewClientToken")) {
   $("btnToggleNewClientToken").addEventListener("click", () => {
     setTokenInputVisible("settingsNewClientToken", "btnToggleNewClientToken", $("settingsNewClientToken").type === "password");
   });
 }
-function updateAdminPasswordUI(hasAdminPassword, legacyTokenActive) {
+function updateAdminPasswordUI(hasAdminPassword) {
   const badge = $("settingsAdminPasswordStatus");
   if (badge) badge.textContent = hasAdminPassword ? "Active" : "Not set";
-  const rmBtn = $("btnRemoveLegacyToken");
-  if (rmBtn) rmBtn.classList.toggle("hidden", !(hasAdminPassword && legacyTokenActive));
 }
 
 if ($("btnSaveAdminPassword")) {
@@ -1201,31 +1141,12 @@ if ($("btnSaveAdminPassword")) {
       if ($("settingsCurrentPassword")) $("settingsCurrentPassword").value = "";
       if ($("settingsNewPassword")) $("settingsNewPassword").value = "";
       if ($("settingsNewPasswordConfirm")) $("settingsNewPasswordConfirm").value = "";
-      updateAdminPasswordUI(!!res.hasAdminPassword, !!res.legacyTokenActive);
+      updateAdminPasswordUI(!!res.hasAdminPassword);
       setStatus("Admin password updated");
     } catch (err) {
       await uiAlert(err.message || "Failed to update admin password.", { title: "Admin password" });
     } finally {
       btn.disabled = false;
-    }
-  });
-}
-if ($("btnRemoveLegacyToken")) {
-  $("btnRemoveLegacyToken").addEventListener("click", async () => {
-    const ok = await uiConfirm("Remove the legacy shared token? AI clients must use API keys or client tokens for /mcp.", { title: "Remove legacy token" });
-    if (!ok) return;
-    try {
-      const res = await api("/settings", {
-        method: "PUT",
-        body: JSON.stringify({ token: "" }),
-      });
-      $("settingsToken").value = "";
-      settingsRevealedToken = null;
-      updateAdminPasswordUI(!!res.hasAdminPassword, !!res.legacyTokenActive);
-      settingsInitialSnapshot = getSettingsSnapshot();
-      setStatus("Legacy token removed");
-    } catch (err) {
-      await uiAlert(err.message || "Failed to remove legacy token.", { title: "Legacy token" });
     }
   });
 }

@@ -185,15 +185,6 @@ func (u *UI) recordSettingsAudit(r *http.Request, tool, result string) {
 	_ = u.audit.Record(entry)
 }
 
-// handleRevealSettingsToken returns the plaintext auth token on explicit user
-// request (eye toggle) so GET /api/settings can keep returning the masked
-// placeholder by default.
-func (u *UI) handleRevealSettingsToken(w http.ResponseWriter, r *http.Request) {
-	u.recordSettingsAudit(r, "settings_reveal_token", "ok")
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]string{"token": config.LoadForRead().Token})
-}
-
 type revealClientTokenRequest struct {
 	Label string `json:"label"`
 }
