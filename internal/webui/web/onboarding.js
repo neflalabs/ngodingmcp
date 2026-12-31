@@ -1,5 +1,5 @@
 (() => {
-  const STEPS = ["Welcome", "Server Token", "Workspace", "Domain & Security", "Review"];
+  const STEPS = ["Welcome", "Admin Password", "Workspace", "Domain & Security", "Review"];
   const MASCOT_SRC = "/static/ngodingmcp-mascot.svg";
 
   // Remove one-time bootstrap token from the browser address bar immediately.
@@ -13,12 +13,9 @@
   const state = {
     step: 1,
     version: "",
-    tokenMode: "keep",
-    generatedToken: "",
-    customToken: "",
-    customTokenConfirm: "",
-    showCustomToken: false,
-    revealReviewToken: false,
+    adminPassword: "",
+    adminPasswordConfirm: "",
+    showPassword: false,
     root: "",
     createRootIfMissing: true,
     wsRootInput: "",
@@ -72,36 +69,28 @@
     ta.remove();
   }
 
-  function activeToken() {
-    return state.tokenMode === "keep" ? state.generatedToken : state.customToken;
-  }
-
-  function maskToken(tok) {
-    if (!tok) return "(generated on save)";
-    if (tok.length <= 10) return "•".repeat(tok.length);
-    return tok.slice(0, 6) + "••••••••••••" + tok.slice(-4);
-  }
-
-  function tokenStrength(tok) {
+  function passwordStrength(pw) {
     let score = 0;
-    if (tok.length >= 12) score++;
-    if (tok.length >= 20) score++;
-    if (/[a-z]/.test(tok) && /[A-Z]/.test(tok)) score++;
-    if (/[0-9]/.test(tok)) score++;
-    if (/[^a-zA-Z0-9]/.test(tok)) score++;
+    const len = [...pw].length;
+    if (len >= 8) score++;
+    if (len >= 12) score++;
+    if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) score++;
+    if (/[0-9]/.test(pw)) score++;
+    if (/[^a-zA-Z0-9]/.test(pw)) score++;
     const pct = Math.min(100, Math.round((score / 5) * 100));
-    if (tok.length < 12) return { pct: Math.max(12, pct), color: "var(--danger)", label: "Too short (min 12)" };
+    if (len < 8) return { pct: Math.max(12, pct), color: "var(--danger)", label: "Too short (min 8)" };
+    if (len > 128) return { pct: 100, color: "var(--danger)", label: "Too long (max 128)" };
     if (score <= 2) return { pct, color: "var(--warning)", label: "Fair" };
     if (score <= 3) return { pct, color: "var(--accent-2)", label: "Good" };
     return { pct, color: "var(--success)", label: "Strong" };
   }
 
   function validateStep(step) {
-    if (step === 2 && state.tokenMode === "custom") {
-      const tok = state.customToken;
-      if ([...tok].length < 8) return "Admin password must be at least 8 characters.";
-      if ([...tok].length > 128) return "Admin password must be at most 128 characters.";
-      if (tok !== state.customTokenConfirm) return "Password confirmation does not match.";
+    if (step === 2) {
+      const len = [...state.adminPassword].length;
+      if (len < 8) return "Admin password must be at least 8 characters.";
+      if (len > 128) return "Admin password must be at most 128 characters.";
+      if (state.adminPassword !== state.adminPasswordConfirm) return "Password confirmation does not match.";
     }
     if (step === 3 && !state.root.trim()) {
       return "Workspace root directory is required.";
@@ -178,7 +167,7 @@
         <div class="ob-welcome">
           <img class="ob-mascot-hero" src="${MASCOT_SRC}" alt="NgodingMCP Mascot" width="168" height="168">
           <h1>Welcome to NgodingMCP</h1>
-          <p>Set your token, workspace folder, optional URL, and security defaults.</p>
+          <p>Set your admin password, workspace folder, optional URL, and security defaults.</p>
         </div>
       `;
       foot.innerHTML = `
@@ -194,84 +183,50 @@
 
     if (state.step === 2) {
       const errHtml = state.error ? `<div class="ob-banner err">${esc(state.error)}</div>` : "";
-      const tokStr = tokenStrength(state.customToken);
+      const pwStr = passwordStrength(state.adminPassword);
       body.innerHTML = `
         <div class="ob-intro">
           <img class="ob-mascot-avatar" src="${MASCOT_SRC}" alt="NgodingMCP Mascot" width="54" height="54">
           <div>
-            <h2>Server Login Token</h2>
-            <p>Used to sign into this Web UI and authenticate MCP clients.</p>
+            <h2>Admin Password</h2>
+            <p>Used to sign into this Web UI. MCP clients use API keys or client tokens created in Settings.</p>
           </div>
         </div>
         ${errHtml}
-        <div class="ob-choices">
-          <button type="button" class="ob-choice ${state.tokenMode === "keep" ? "selected" : ""}" data-tokmode="keep">
-            <span class="ob-radio"></span>
-            <div>
-              <div class="ob-choice-title">Keep generated token <span class="ob-rec">Recommended</span></div>
-              <div class="ob-choice-desc">Created on first install.</div>
-            </div>
-          </button>
-          <button type="button" class="ob-choice ${state.tokenMode === "custom" ? "selected" : ""}" data-tokmode="custom">
-            <span class="ob-radio"></span>
-            <div>
-              <div class="ob-choice-title">Set a custom token</div>
-              <div class="ob-choice-desc">12+ characters, no spaces.</div>
-            </div>
-          </button>
+        <div class="ob-field">
+          <label for="obAdminPw">New password</label>
+          <div class="ob-row">
+            <input id="obAdminPw" type="${state.showPassword ? "text" : "password"}" placeholder="8–128 chars, spaces allowed" value="${esc(state.adminPassword)}" autocomplete="new-password">
+            <button type="button" id="obToggleShow">${state.showPassword ? "Hide" : "Show"}</button>
+          </div>
+          <div class="ob-strength">
+            <div class="ob-strength-track"><div class="ob-strength-fill" id="obStrFill"></div></div>
+            <span id="obStrLabel">${state.adminPassword ? pwStr.label : "Min 8 chars"}</span>
+          </div>
         </div>
-        ${state.tokenMode === "keep" ? `
-          <div class="ob-field">
-            <label>Generated token</label>
-            <div class="ob-token-box">
-              <div class="ob-token-val">${esc(state.generatedToken || "Will be generated on save")}</div>
-              ${state.generatedToken ? `<button type="button" id="obCopyTok">Copy</button>` : ""}
-            </div>
-            <div class="ob-hint">Save this token. You can rotate it in Settings.</div>
-          </div>
-        ` : `
-          <div class="ob-field">
-            <label for="obCustomTok">Custom token</label>
-            <div class="ob-row">
-              <input id="obCustomTok" type="${state.showCustomToken ? "text" : "password"}" placeholder="" value="${esc(state.customToken)}" autocomplete="new-password">
-              <button type="button" id="obToggleShow">${state.showCustomToken ? "Hide" : "Show"}</button>
-            </div>
-            <div class="ob-strength">
-              <div class="ob-strength-track"><div class="ob-strength-fill" id="obStrFill"></div></div>
-              <span id="obStrLabel">${state.customToken ? tokStr.label : "Min 12 chars"}</span>
-            </div>
-          </div>
-          <div class="ob-field">
-            <label for="obCustomTokConf">Confirm token</label>
-            <input id="obCustomTokConf" type="${state.showCustomToken ? "text" : "password"}" placeholder="" value="${esc(state.customTokenConfirm)}" autocomplete="new-password">
-          </div>
-        `}
+        <div class="ob-field">
+          <label for="obAdminPwConf">Confirm password</label>
+          <input id="obAdminPwConf" type="${state.showPassword ? "text" : "password"}" placeholder="Repeat your password" value="${esc(state.adminPasswordConfirm)}" autocomplete="new-password">
+          <div class="ob-hint">Stored as a PBKDF2-SHA256 hash in <code>config.json</code>.</div>
+        </div>
       `;
-      body.querySelectorAll("[data-tokmode]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          state.tokenMode = btn.dataset.tokmode;
-          state.error = "";
-          render();
-        });
-      });
-      if ($("obCopyTok")) $("obCopyTok").addEventListener("click", () => copyText(state.generatedToken));
       if ($("obToggleShow")) $("obToggleShow").addEventListener("click", () => {
-        state.showCustomToken = !state.showCustomToken;
+        state.showPassword = !state.showPassword;
         render();
       });
       if ($("obStrFill")) {
-        $("obStrFill").style.width = (state.customToken ? tokStr.pct : 0) + "%";
-        $("obStrFill").style.background = tokStr.color;
+        $("obStrFill").style.width = (state.adminPassword ? pwStr.pct : 0) + "%";
+        $("obStrFill").style.background = pwStr.color;
       }
-      if ($("obCustomTok")) $("obCustomTok").addEventListener("input", (e) => {
-        state.customToken = e.target.value;
-        const s = tokenStrength(state.customToken);
-        $("obStrFill").style.width = (state.customToken ? s.pct : 0) + "%";
+      if ($("obAdminPw")) $("obAdminPw").addEventListener("input", (e) => {
+        state.adminPassword = e.target.value;
+        const s = passwordStrength(state.adminPassword);
+        $("obStrFill").style.width = (state.adminPassword ? s.pct : 0) + "%";
         $("obStrFill").style.background = s.color;
-        $("obStrLabel").textContent = state.customToken ? s.label : "Min 12 chars";
+        $("obStrLabel").textContent = state.adminPassword ? s.label : "Min 8 chars";
       });
-      if ($("obCustomTokConf")) $("obCustomTokConf").addEventListener("input", (e) => {
-        state.customTokenConfirm = e.target.value;
+      if ($("obAdminPwConf")) $("obAdminPwConf").addEventListener("input", (e) => {
+        state.adminPasswordConfirm = e.target.value;
       });
       renderNavFoot();
       return;
@@ -386,7 +341,6 @@
 
     if (state.step === 5) {
       const errHtml = state.error ? `<div class="ob-banner err">${esc(state.error)}</div>` : "";
-      const tok = activeToken();
       const pub = state.publicURL.trim() || "Local only";
       const wsExtra = state.workspaceRoots.length ? ` (+${state.workspaceRoots.length} discovery)` : "";
       body.innerHTML = `
@@ -400,11 +354,8 @@
         ${errHtml}
         <div class="ob-review">
           <div class="ob-review-row">
-            <span class="ob-review-k">Server Token</span>
-            <span class="ob-review-v">
-              <span>${esc(state.revealReviewToken ? tok : maskToken(tok))}</span>
-              ${tok ? `<button type="button" id="obRevTok">${state.revealReviewToken ? "Hide" : "Show"}</button>` : ""}
-            </span>
+            <span class="ob-review-k">Admin Password</span>
+            <span class="ob-review-v"><span class="badge">Set (${[...state.adminPassword].length} chars)</span></span>
           </div>
           <div class="ob-review-row">
             <span class="ob-review-k">Workspace Root</span>
@@ -429,10 +380,6 @@
         </div>
         ${!state.hasRestarter ? `<div class="ob-banner warn ob-banner-bottom">No systemd. Restart manually for root, OAuth, or URL changes.</div>` : ""}
       `;
-      if ($("obRevTok")) $("obRevTok").addEventListener("click", () => {
-        state.revealReviewToken = !state.revealReviewToken;
-        render();
-      });
       foot.innerHTML = `
         <button type="button" id="obBack">Back</button>
         <button type="button" class="primary" id="obSave">Save &amp; Open Web UI</button>
@@ -506,8 +453,7 @@
         method: "POST",
         headers,
         body: JSON.stringify({
-          tokenMode: state.tokenMode,
-          customToken: state.tokenMode === "custom" ? state.customToken.trim() : "",
+          adminPassword: state.adminPassword,
           root: state.root.trim(),
           createRootIfMissing: state.createRootIfMissing,
           workspaceRoots: state.workspaceRoots,
@@ -639,7 +585,6 @@
         $("obBody").innerHTML = `<div class="ob-banner err">Open from localhost or with a valid bootstrap token.</div>`;
         return;
       }
-      state.generatedToken = data.generatedToken || "";
       state.root = data.defaultRoot || "";
       state.workspaceRoots = Array.isArray(data.workspaceRoots) ? data.workspaceRoots : [];
       state.publicURL = data.publicUrl || "";
