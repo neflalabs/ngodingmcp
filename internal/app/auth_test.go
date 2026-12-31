@@ -8,19 +8,50 @@ import (
 	"testing"
 	"time"
 
+	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/config"
 )
 
 func TestMCPRejectsUISessionCookieWhenOAuthDisabled(t *testing.T) {
-	base := liveServer(t)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	const adminPassword = "admin-password-test"
+	adminHash, err := auth.HashPassword(adminPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.Update(func(c *config.Config) {
+		c.AdminPasswordHash = adminHash
+	}); err != nil {
+		t.Fatal(err)
+	}
+	srv, err := New(Config{
+		Root:              t.TempDir(),
+		Addr:              "127.0.0.1:0",
+		Version:           "test",
+		Token:             testToken,
+		AdminPasswordHash: adminHash,
+		OAuthDisabled:     true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(ctx)
+	})
+	base := srv.BaseURL()
 	client := &http.Client{
-		Timeout: 2 * time.Second,
+		Timeout: 15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
 	}
 
-	form := url.Values{"token": {testToken}}
+	form := url.Values{"token": {adminPassword}}
 	req, err := http.NewRequest(http.MethodPost, base+"/login", strings.NewReader(form.Encode()))
 	if err != nil {
 		t.Fatal(err)
