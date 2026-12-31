@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/config"
 )
 
@@ -328,6 +329,7 @@ func (u *UI) handleOnboardingPair(w http.ResponseWriter, r *http.Request) {
 type onboardingCompleteRequest struct {
 	TokenMode           string   `json:"tokenMode"` // "keep" | "custom"
 	CustomToken         string   `json:"customToken"`
+	AdminPassword       string   `json:"adminPassword"`
 	Root                string   `json:"root"`
 	CreateRootIfMissing bool     `json:"createRootIfMissing"`
 	WorkspaceRoots      []string `json:"workspaceRoots"`
@@ -372,31 +374,52 @@ func (u *UI) handleOnboardingComplete(w http.ResponseWriter, r *http.Request) {
 	prev := config.LoadForRead()
 
 	var finalToken string
-	switch strings.ToLower(strings.TrimSpace(req.TokenMode)) {
-	case "", "keep", "generated":
+	var adminPasswordHash string
+	isCustomHumanPassword := false
+	if req.AdminPassword != "" {
+		if err := auth.ValidatePassword(req.AdminPassword); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		h, err := auth.HashPassword(req.AdminPassword)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to hash admin password"})
+			return
+		}
+		adminPasswordHash = h
+		isCustomHumanPassword = true
 		finalToken = strings.TrimSpace(prev.Token)
-		if finalToken == "" {
-			tok, err := generateOnboardingToken(24)
-			if err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to generate token"})
+	} else {
+		switch strings.ToLower(strings.TrimSpace(req.TokenMode)) {
+		case "", "keep", "generated":
+			finalToken = strings.TrimSpace(prev.Token)
+			if finalToken == "" {
+				tok, err := generateOnboardingToken(24)
+				if err != nil {
+					writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to generate token"})
+					return
+				}
+				finalToken = tok
+			}
+		case "custom":
+			// Treat custom onboarding secrets as human passphrases: hash into
+			// adminPasswordHash and NEVER write plaintext into the systemd env file.
+			if err := auth.ValidatePassword(req.CustomToken); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 				return
 			}
-			finalToken = tok
-		}
-	case "custom":
-		tok := strings.TrimSpace(req.CustomToken)
-		if len(tok) < onboardingMinCustomToken {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("custom token must be at least %d characters", onboardingMinCustomToken)})
+			h, err := auth.HashPassword(req.CustomToken)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to hash admin password"})
+				return
+			}
+			adminPasswordHash = h
+			isCustomHumanPassword = true
+			finalToken = strings.TrimSpace(prev.Token)
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid tokenMode"})
 			return
 		}
-		if strings.ContainsAny(tok, " \t\r\n") {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "custom token cannot contain whitespace"})
-			return
-		}
-		finalToken = tok
-	default:
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid tokenMode"})
-		return
 	}
 
 	root := strings.TrimSpace(req.Root)
@@ -448,7 +471,7 @@ func (u *UI) handleOnboardingComplete(w http.ResponseWriter, r *http.Request) {
 		wsRoots = append(wsRoots, p)
 	}
 
-	tokenChanged := finalToken != strings.TrimSpace(prev.Token)
+	tokenChanged := !isCustomHumanPassword && finalToken != strings.TrimSpace(prev.Token)
 	var prevEnvBytes []byte
 	envUpdated := false
 	if tokenChanged && u.envFile != "" {
@@ -465,7 +488,12 @@ func (u *UI) handleOnboardingComplete(w http.ResponseWriter, r *http.Request) {
 	oauthEnabled := req.OAuth
 	if err := config.Update(func(c *config.Config) {
 		c.Onboarded = &onboarded
-		c.Token = finalToken
+		if adminPasswordHash != "" {
+			c.AdminPasswordHash = adminPasswordHash
+		}
+		if !isCustomHumanPassword {
+			c.Token = finalToken
+		}
 		c.Root = absRoot
 		c.WorkspaceRoots = wsRoots
 		c.PublicURL = pubURL
@@ -481,7 +509,12 @@ func (u *UI) handleOnboardingComplete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Update live in-memory state immediately.
-	u.auth.SetToken(finalToken)
+	if adminPasswordHash != "" {
+		u.auth.SetAdminPasswordHash(adminPasswordHash)
+	}
+	if !isCustomHumanPassword {
+		u.auth.SetToken(finalToken)
+	}
 	if u.onAllowSensitive != nil {
 		u.onAllowSensitive(req.AllowSensitive)
 	}

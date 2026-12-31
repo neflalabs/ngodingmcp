@@ -210,8 +210,11 @@ func TestOnboardingCompleteValidationAndAtomicFlow(t *testing.T) {
 	if cfg.NeedsOnboarding() {
 		t.Fatalf("expected NeedsOnboarding() == false after complete")
 	}
-	if cfg.Token != "my-super-secret-token-2026" {
-		t.Fatalf("config token = %q, want custom token", cfg.Token)
+	if !strings.HasPrefix(cfg.AdminPasswordHash, "$pbkdf2-sha256$") {
+		t.Fatalf("adminPasswordHash = %q, want pbkdf2 hash", cfg.AdminPasswordHash)
+	}
+	if cfg.Token == "my-super-secret-token-2026" {
+		t.Fatalf("config token must not store plaintext custom password")
 	}
 	if cfg.PublicURL != "https://mcp.example.com" {
 		t.Fatalf("publicUrl = %q, want trimmed URL", cfg.PublicURL)
@@ -223,24 +226,28 @@ func TestOnboardingCompleteValidationAndAtomicFlow(t *testing.T) {
 		t.Fatalf("unexpected security toggles: oauth=%v lock=%v", cfg.OAuth, cfg.LockScripts)
 	}
 
-	// Env file synced atomically with mode 0600.
+	// Env file must NOT contain the plaintext human password.
 	envBytes, err := os.ReadFile(envPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(envBytes), "NGODINGMCP_TOKEN=my-super-secret-token-2026") {
-		t.Fatalf("env file not synced: %q", string(envBytes))
+	if strings.Contains(string(envBytes), "my-super-secret-token-2026") {
+		t.Fatalf("env file must not contain plaintext human password: %q", string(envBytes))
 	}
 	if info, err := os.Stat(envPath); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("env file mode = %v, err = %v; want 0600", info.Mode().Perm(), err)
 	}
 
-	// Live authenticator updated immediately.
-	if !ui.auth.Validate("my-super-secret-token-2026") {
-		t.Fatalf("live authenticator did not accept new token")
+	// Live authenticator updated immediately: Web UI accepts the password hash
+	// and rejects the legacy token, while /mcp rejects the human password.
+	if !ui.auth.ValidateWebLogin("my-super-secret-token-2026") {
+		t.Fatalf("live authenticator did not accept new admin password")
 	}
-	if ui.auth.Validate("initial-generated-tok") {
-		t.Fatalf("live authenticator still accepted old token")
+	if ui.auth.ValidateWebLogin("initial-generated-tok") {
+		t.Fatalf("live authenticator still accepted old token for Web UI login")
+	}
+	if _, _, ok := ui.auth.MatchToken("my-super-secret-token-2026"); ok {
+		t.Fatalf("machine auth must reject human admin password")
 	}
 
 	// Second call to /api/onboarding/complete must return 403.

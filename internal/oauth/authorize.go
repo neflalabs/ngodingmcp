@@ -333,6 +333,11 @@ func (s *Server) handleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		clientSession, _, ok := s.auth.MatchToken(token)
+		if !ok && csrfToken == "" {
+			// Also accept the dedicated Web UI Admin Password when no session
+			// cookie is present on the consent POST.
+			ok = s.auth.ValidateWebLogin(r.PostForm.Get("token"))
+		}
 		if !ok {
 			if s.auth.RecordHeaderFailure(r) {
 				http.Error(w, "too many failed token attempts; try again later", http.StatusTooManyRequests)
@@ -399,14 +404,15 @@ func (s *Server) handleAuthorizeSubmit(w http.ResponseWriter, r *http.Request) {
 	s.renderRedirect(w, u.String(), "Authorization complete. Returning to the application…")
 }
 
-// hasSession reports whether the request carries a valid admin login session.
-// Read-only sessions or read-only API keys cannot approve OAuth consent grants.
+// hasSession reports whether the request carries a valid interactive UI admin
+// session cookie. Machine credentials and read-only sessions cannot approve
+// OAuth consent grants via session bypass.
 func (s *Server) hasSession(r *http.Request) bool {
 	if s.auth == nil {
 		return false
 	}
 	p, ok := s.auth.AuthenticateRequest(r)
-	return ok && p.Has(auth.ScopeAdmin)
+	return ok && p.Method == "ui_session" && p.Has(auth.ScopeAdmin)
 }
 
 // consentCSP builds the Content-Security-Policy for the consent page.

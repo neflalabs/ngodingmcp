@@ -4,24 +4,12 @@
 
   const token = document.getElementById("token");
   const toggle = document.getElementById("btnToggleToken");
-  const useTextSecurity =
-    typeof CSS !== "undefined" &&
-    typeof CSS.supports === "function" &&
-    CSS.supports("-webkit-text-security", "disc");
-
   let revealed = false;
   function applyMask() {
     if (!token) return;
-    if (revealed) {
-      token.type = "text";
-      token.classList.remove("is-masked");
-    } else if (useTextSecurity) {
-      token.type = "text";
-      token.classList.add("is-masked");
-    } else {
-      token.type = "password";
-      token.classList.remove("is-masked");
-    }
+    // Keep type="password" when masked so password managers autofill reliably.
+    token.type = revealed ? "text" : "password";
+    token.classList.remove("is-masked");
   }
 
   applyMask();
@@ -43,7 +31,7 @@
       applyMask();
       const use = toggle.querySelector("use");
       if (use) use.setAttribute("href", revealed ? "#i-eyeOff" : "#i-eye");
-      const label = revealed ? "Hide token" : "Show token";
+      const label = revealed ? "Hide password" : "Show password";
       toggle.title = label;
       toggle.setAttribute("aria-label", label);
       toggle.setAttribute("aria-pressed", String(revealed));
@@ -117,7 +105,7 @@
                 ? "Server error. Try again."
                 : res.status === 400
                 ? "Invalid request. Reload and try again."
-                : "Invalid token. Try again.";
+                : "Invalid password or token. Try again.";
             errorEl.classList.remove("visible");
             void errorEl.offsetWidth;
             errorEl.classList.add("visible");

@@ -23,8 +23,8 @@ func renderUnitWithPath(exe, envRef, pathEnv string) string {
 		envLine = "Environment=" + quoteExecArg("PATH="+pathEnv) + "\n"
 	}
 	return `# Managed by "ngodingmcp -d": running it again rewrites this file, for
-# example after the binary moved. Put the token and other settings in the
-# environment file below, not here.
+# example after the binary moved. Put optional settings in the environment
+# file below, not here.
 [Unit]
 Description=NgodingMCP (sandboxed MCP server and Web UI)
 After=network.target
@@ -144,7 +144,8 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 const envHeader = `# NgodingMCP background service settings (read by systemd, see "ngodingmcp -d").
 # After editing, apply with: ngodingmcp restart
 #
-# NGODINGMCP_TOKEN is the shared token for the Web UI and for MCP clients.
+# NGODINGMCP_TOKEN is the optional legacy shared token for MCP clients (and
+# Web UI login only when no adminPasswordHash is set in config.json).
 # Other optional settings, for example:
 #   NGODINGMCP_ADDR=127.0.0.1:8080
 #   NGODINGMCP_ALLOW_RUN=true

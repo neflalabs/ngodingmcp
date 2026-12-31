@@ -421,15 +421,31 @@
       <section class="settings-panel is-active" id="settingsPanelGeneral" role="tabpanel" aria-labelledby="settingsTabGeneral" data-settings-panel="general">
         <div class="form-group">
           <div class="settings-field-head">
-            <label for="settingsToken">Auth token</label>
+            <label for="settingsNewPassword">Admin password (Web UI login)</label>
+            <span class="settings-effect-badge is-live" id="settingsAdminPasswordStatus">Not set</span>
+          </div>
+          <div class="client-token-add">
+            <input id="settingsCurrentPassword" type="password" placeholder="Current password or legacy token" autocomplete="current-password" spellcheck="false">
+            <input id="settingsNewPassword" type="password" placeholder="New password (12–128 chars, spaces allowed)" autocomplete="new-password" spellcheck="false">
+            <input id="settingsNewPasswordConfirm" type="password" placeholder="Confirm new password" autocomplete="new-password" spellcheck="false">
+            <div class="client-token-add-actions">
+              <button type="button" id="btnSaveAdminPassword" class="ghost">Update password</button>
+            </div>
+          </div>
+          <div class="upload-hint">Stored as a PBKDF2-SHA256 hash. Updating revokes other Web UI sessions.</div>
+        </div>
+        <div class="form-group" id="settingsLegacyTokenGroup">
+          <div class="settings-field-head">
+            <label for="settingsToken">Legacy shared token</label>
             <span class="settings-effect-badge is-restart">Restart</span>
           </div>
           <div class="password-input-row">
             <input id="settingsToken" type="password" placeholder="Leave empty to auto-generate" autocomplete="off" spellcheck="false">
             <button type="button" id="btnToggleSettingsToken" class="ghost icon-btn" title="Show token" aria-label="Show token" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg></button>
             <button type="button" id="btnCopySettingsToken" class="ghost icon-btn" title="Copy token" aria-label="Copy token"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button>
+            <button type="button" id="btnRemoveLegacyToken" class="ghost hidden" title="Remove legacy token">Remove</button>
           </div>
-          <div class="upload-hint">Web UI &amp; <code>/mcp</code>.</div>
+          <div class="upload-hint">Used for <code>/mcp</code> and legacy Web UI login when no admin password is set.</div>
         </div>
         <div class="form-group">
           <div class="settings-field-head">

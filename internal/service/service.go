@@ -519,14 +519,16 @@ func (m *Manager) ensureEnvFile() (bool, error) {
 		return false, err
 	}
 
-	token := strings.TrimSpace(config.LoadForRead().Token)
-	if token == "" {
+	curCfg := config.LoadForRead()
+	token := strings.TrimSpace(curCfg.Token)
+	hasAdminPassword := strings.TrimSpace(curCfg.AdminPasswordHash) != ""
+	if token == "" && !hasAdminPassword {
 		var err error
 		if token, err = m.NewToken(); err != nil {
 			return false, fmt.Errorf("generate token: %w", err)
 		}
 		if err := config.Update(func(c *config.Config) {
-			if strings.TrimSpace(c.Token) == "" {
+			if strings.TrimSpace(c.Token) == "" && strings.TrimSpace(c.AdminPasswordHash) == "" {
 				c.Token = token
 				if c.Onboarded == nil {
 					notYet := false
@@ -546,7 +548,11 @@ func (m *Manager) ensureEnvFile() (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("create %s: %w", m.EnvPath, err)
 	}
-	if _, err := f.WriteString(envHeader + "\n" + envLine("NGODINGMCP_TOKEN", token)); err != nil {
+	content := envHeader
+	if token != "" {
+		content += "\n" + envLine("NGODINGMCP_TOKEN", token)
+	}
+	if _, err := f.WriteString(content); err != nil {
 		_ = f.Close()
 		_ = os.Remove(m.EnvPath)
 		return false, fmt.Errorf("write %s: %w", m.EnvPath, err)
@@ -759,8 +765,8 @@ func (m *Manager) Status(ctx context.Context) *Status {
 		st.Workspace = strings.TrimSpace(env["NGODINGMCP_ROOT"])
 	}
 	if tok, saved := strings.TrimSpace(env["NGODINGMCP_TOKEN"]), strings.TrimSpace(cfg.Token); tok != "" && saved != "" && tok != saved {
-		st.Warnings = append(st.Warnings, "the token in "+m.EnvPath+
-			" differs from the one saved by the control panel; the service uses the env file")
+		st.Warnings = append(st.Warnings, "the legacy NGODINGMCP_TOKEN in "+m.EnvPath+
+			" differs from the token saved in config.json; the service uses the env file")
 	}
 	if st.Running() && !st.Listening {
 		st.Warnings = append(st.Warnings, st.Addr+" does not answer; check `ngodingmcp logs`")

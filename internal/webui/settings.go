@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"encoding/json"
 	"net"
 	"net/http"
 	"strconv"
@@ -39,25 +40,27 @@ type settingsRequest struct {
 }
 
 type settingsResponse struct {
-	PublicURL       string               `json:"publicUrl"`
-	OAuth           bool                 `json:"oauth"`
-	TrustedProxies  []string             `json:"trustedProxies"`
-	Addr            string               `json:"addr"`
-	Token           string               `json:"token"`
-	ClientTokens    []config.ClientToken `json:"clientTokens"`
-	RunEnabled      bool                 `json:"runEnabled"`
-	RunTier         string               `json:"runTier"`
-	RunCustomAllow  []string             `json:"runCustomAllow"`
-	RunCustomDeny   []string             `json:"runCustomDeny"`
-	RunTierLocked   bool                 `json:"runTierLocked"`
-	RunOverridden   bool                 `json:"runOverriddenByAllowlist"`
-	AllowSensitive  bool                 `json:"allowSensitive"`
-	LockScripts     bool                 `json:"lockScripts"`
-	AllowDownload   bool                 `json:"allowDownload"`
-	DisableTools    []string             `json:"disableTools"`
-	RTK             rtkSettingsResponse  `json:"rtk"`
-	RTKStats        mcpserver.RTKStats   `json:"rtkStats"`
-	RestartRequired bool                 `json:"restartRequired"`
+	PublicURL         string               `json:"publicUrl"`
+	OAuth             bool                 `json:"oauth"`
+	TrustedProxies    []string             `json:"trustedProxies"`
+	Addr              string               `json:"addr"`
+	Token             string               `json:"token"`
+	HasAdminPassword  bool                 `json:"hasAdminPassword"`
+	LegacyTokenActive bool                 `json:"legacyTokenActive"`
+	ClientTokens      []config.ClientToken `json:"clientTokens"`
+	RunEnabled        bool                 `json:"runEnabled"`
+	RunTier           string               `json:"runTier"`
+	RunCustomAllow    []string             `json:"runCustomAllow"`
+	RunCustomDeny     []string             `json:"runCustomDeny"`
+	RunTierLocked     bool                 `json:"runTierLocked"`
+	RunOverridden     bool                 `json:"runOverriddenByAllowlist"`
+	AllowSensitive    bool                 `json:"allowSensitive"`
+	LockScripts       bool                 `json:"lockScripts"`
+	AllowDownload     bool                 `json:"allowDownload"`
+	DisableTools      []string             `json:"disableTools"`
+	RTK               rtkSettingsResponse  `json:"rtk"`
+	RTKStats          mcpserver.RTKStats   `json:"rtkStats"`
+	RestartRequired   bool                 `json:"restartRequired"`
 }
 
 type rtkSettingsResponse struct {
@@ -126,22 +129,24 @@ func (u *UI) settingsResponse(c config.Config) settingsResponse {
 		rtkTail = 40
 	}
 	return settingsResponse{
-		PublicURL:      c.PublicURL,
-		OAuth:          oauthEnabled,
-		TrustedProxies: proxies,
-		Addr:           c.Addr,
-		Token:          maskToken(c.Token),
-		ClientTokens:   clientTokens,
-		RunEnabled:     c.Run.Enabled,
-		RunTier:        runTier,
-		RunCustomAllow: customAllow,
-		RunCustomDeny:  customDeny,
-		RunTierLocked:  u.runTierLocked,
-		RunOverridden:  u.runOverriddenAllowlist,
-		AllowSensitive: c.AllowSensitive,
-		LockScripts:    c.LockScripts,
-		AllowDownload:  c.AllowDownload,
-		DisableTools:   disabled,
+		PublicURL:         c.PublicURL,
+		OAuth:             oauthEnabled,
+		TrustedProxies:    proxies,
+		Addr:              c.Addr,
+		Token:             maskToken(c.Token),
+		HasAdminPassword:  strings.TrimSpace(c.AdminPasswordHash) != "",
+		LegacyTokenActive: strings.TrimSpace(c.Token) != "",
+		ClientTokens:      clientTokens,
+		RunEnabled:        c.Run.Enabled,
+		RunTier:           runTier,
+		RunCustomAllow:    customAllow,
+		RunCustomDeny:     customDeny,
+		RunTierLocked:     u.runTierLocked,
+		RunOverridden:     u.runOverriddenAllowlist,
+		AllowSensitive:    c.AllowSensitive,
+		LockScripts:       c.LockScripts,
+		AllowDownload:     c.AllowDownload,
+		DisableTools:      disabled,
 		RTK: rtkSettingsResponse{
 			Enabled:        rtkEnabled,
 			Mode:           rtkMode,
@@ -155,6 +160,7 @@ func (u *UI) settingsResponse(c config.Config) settingsResponse {
 }
 
 func (u *UI) handleGetSettings(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, u.settingsResponse(config.LoadForRead()))
 }
 
@@ -383,6 +389,10 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	var valErr error
 	err := config.Update(func(c *config.Config) {
 		if in.Token != nil && *in.Token != c.Token {
+			if *in.Token == "" && strings.TrimSpace(c.AdminPasswordHash) == "" {
+				valErr = errStr("cannot remove legacy token before setting an admin password")
+				return
+			}
 			if verr := validateToken(*in.Token); verr != nil {
 				valErr = verr
 				return
@@ -506,8 +516,97 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			u.onTrustedProxies(liveTrustedProxies)
 		}
 	}
+	if in.Token != nil && u.auth != nil {
+		u.auth.SetToken(saved.Token)
+	}
 	u.recordSettingsAudit(r, "settings_update", "ok")
+	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, u.settingsResponse(saved))
+}
+
+type changePasswordRequest struct {
+	CurrentPassword string `json:"currentPassword"`
+	NewPassword     string `json:"newPassword"`
+}
+
+// handleChangePassword sets or updates the dedicated Web UI Admin Password.
+// Only an interactive ui_session (never an API key or client token) may call
+// this endpoint.
+func (u *UI) handleChangePassword(w http.ResponseWriter, r *http.Request) {
+	p, ok := auth.PrincipalFrom(r.Context())
+	if !ok || p.Method != "ui_session" {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "changing the admin password requires an active Web UI session"})
+		return
+	}
+	if !sameOrigin(r) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-origin password change blocked"})
+		return
+	}
+	if !jsonContentType(r) {
+		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": errWrongContentType.Error()})
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	var in changePasswordRequest
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+
+	key := throttleKey(u.clientIP(r))
+	if u.loginThrottled(key) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed attempts; try again in a minute"})
+		return
+	}
+	curCfg := config.LoadForRead()
+	needsCurrent := strings.TrimSpace(curCfg.AdminPasswordHash) != "" || strings.TrimSpace(curCfg.Token) != ""
+	if needsCurrent {
+		switch u.verifyTokenWithThrottle(key, in.CurrentPassword) {
+		case tokenCheckThrottled:
+			writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too many failed attempts; try again in a minute"})
+			return
+		case tokenCheckInvalid:
+			u.recordSettingsAudit(r, "settings_change_password", "error")
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "current password is incorrect"})
+			return
+		}
+	}
+
+	if err := auth.ValidatePassword(in.NewPassword); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	hash, err := auth.HashPassword(in.NewPassword)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to hash password"})
+		return
+	}
+	var saved config.Config
+	if err := config.Update(func(c *config.Config) {
+		c.AdminPasswordHash = hash
+		saved = *c
+	}); err != nil {
+		if u.logger != nil {
+			u.logger.Error("save admin password failed", "err", err)
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save admin password"})
+		return
+	}
+	if u.auth != nil {
+		u.auth.SetAdminPasswordHash(hash)
+		keepID := ""
+		if c, err := r.Cookie(u.auth.CookieName()); err == nil {
+			keepID = c.Value
+		}
+		u.auth.Sessions().RevokeAllExcept(keepID)
+	}
+	u.recordSettingsAudit(r, "settings_change_password", "ok")
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":                true,
+		"hasAdminPassword":  true,
+		"legacyTokenActive": strings.TrimSpace(saved.Token) != "",
+	})
 }
 
 func splitCSV(s string) []string {

@@ -73,7 +73,7 @@
   }
 
   function activeToken() {
-    return state.tokenMode === "keep" ? state.generatedToken : state.customToken.trim();
+    return state.tokenMode === "keep" ? state.generatedToken : state.customToken;
   }
 
   function maskToken(tok) {
@@ -98,10 +98,10 @@
 
   function validateStep(step) {
     if (step === 2 && state.tokenMode === "custom") {
-      const tok = state.customToken.trim();
-      if (tok.length < 12) return "Custom token must be at least 12 characters.";
-      if (/\s/.test(tok)) return "Custom token cannot contain whitespace.";
-      if (tok !== state.customTokenConfirm.trim()) return "Token confirmation does not match.";
+      const tok = state.customToken;
+      if ([...tok].length < 12) return "Admin password must be at least 12 characters.";
+      if ([...tok].length > 128) return "Admin password must be at most 128 characters.";
+      if (tok !== state.customTokenConfirm) return "Password confirmation does not match.";
     }
     if (step === 3 && !state.root.trim()) {
       return "Workspace root directory is required.";

@@ -35,12 +35,13 @@ const sessionCookie = "ngodingmcp_session"
 
 // Config controls a Server instance.
 type Config struct {
-	Addr         string
-	Root         string
-	Token        string
-	MaxFileBytes int64
-	Version      string
-	Logger       *slog.Logger
+	Addr              string
+	Root              string
+	Token             string
+	AdminPasswordHash string
+	MaxFileBytes      int64
+	Version           string
+	Logger            *slog.Logger
 	// AllowRun enables the opt-in run_command MCP tool. RunAllowlist must list
 	// at least one command prefix, e.g. "go test" or "git diff"; RunExactAllowlist
 	// lists complete argv values that must match exactly.
@@ -127,18 +128,22 @@ func New(cfg Config) (*Server, error) {
 	logger, ws := core.Logger, core.Workspace
 
 	token := strings.TrimSpace(cfg.Token)
+	adminHash := strings.TrimSpace(cfg.AdminPasswordHash)
 	generated := false
-	if token == "" {
+	if token == "" && adminHash == "" {
 		token, err = randomToken()
 		if err != nil {
 			return nil, fmt.Errorf("generate token: %w", err)
 		}
 		generated = true
-	} else if len(token) < 32 {
+	} else if token != "" && len(token) < 32 {
 		logger.Warn("custom auth token is shorter than 32 characters; consider using a longer secret", "length", len(token))
 	}
 
 	authn := auth.New(token, sessionCookie)
+	if adminHash != "" {
+		authn.SetAdminPasswordHash(adminHash)
+	}
 	authn.SetAuthMode(cfg.AuthMode)
 	authn.SetUIReadOnly(cfg.UIReadOnly)
 	trustedInput := cfg.TrustedProxies
@@ -171,11 +176,15 @@ func New(cfg Config) (*Server, error) {
 	}
 	var lastSyncMu sync.Mutex
 	var lastSyncedTokens []config.ClientToken
+	var lastSyncedAdminHash string
 	var lastSyncedValid bool
 	syncClientTokens := func() {
 		persisted, err := config.LoadReadOnly()
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
+				// Only clear per-client machine tokens when config.json is absent;
+				// keep adminPasswordHash fail-closed so a temporarily missing config
+				// never downgrades Web UI login to no-password mode.
 				lastSyncMu.Lock()
 				unchanged := lastSyncedValid && len(lastSyncedTokens) == 0
 				if !unchanged {
@@ -189,28 +198,36 @@ func New(cfg Config) (*Server, error) {
 			}
 			return
 		}
+		newHash := strings.TrimSpace(persisted.AdminPasswordHash)
 		lastSyncMu.Lock()
-		if lastSyncedValid && len(lastSyncedTokens) == len(persisted.ClientTokens) {
-			same := true
+		tokensSame := lastSyncedValid && len(lastSyncedTokens) == len(persisted.ClientTokens)
+		if tokensSame {
 			for i, ct := range persisted.ClientTokens {
 				if ct != lastSyncedTokens[i] {
-					same = false
+					tokensSame = false
 					break
 				}
 			}
-			if same {
-				lastSyncMu.Unlock()
-				return
-			}
+		}
+		hashSame := lastSyncedValid && newHash == lastSyncedAdminHash
+		if tokensSame && hashSame {
+			lastSyncMu.Unlock()
+			return
 		}
 		lastSyncedTokens = append([]config.ClientToken(nil), persisted.ClientTokens...)
+		lastSyncedAdminHash = newHash
 		lastSyncedValid = true
 		lastSyncMu.Unlock()
-		tokens := make([]auth.ClientToken, 0, len(persisted.ClientTokens))
-		for _, ct := range persisted.ClientTokens {
-			tokens = append(tokens, auth.ClientToken{Label: ct.Label, Token: ct.Token})
+		if !tokensSame {
+			tokens := make([]auth.ClientToken, 0, len(persisted.ClientTokens))
+			for _, ct := range persisted.ClientTokens {
+				tokens = append(tokens, auth.ClientToken{Label: ct.Label, Token: ct.Token})
+			}
+			authn.SetClientTokens(tokens)
 		}
-		authn.SetClientTokens(tokens)
+		if !hashSame && (newHash != "" || adminHash == "") {
+			authn.SetAdminPasswordHash(newHash)
+		}
 	}
 	syncClientTokens()
 	ui := webui.New(ws, authn, cfg.Version)
@@ -303,8 +320,14 @@ func New(cfg Config) (*Server, error) {
 			logger.Info("first-run onboarding requires bootstrap token for non-loopback access", "setup_path", "/onboarding?bootstrap="+bt, "ttl", "30m")
 		}
 	}
-	mux.Handle("GET /login", http.HandlerFunc(ui.LoginPage))
-	mux.Handle("POST /login", http.HandlerFunc(ui.LoginSubmit))
+	syncBeforeLogin := func(next http.HandlerFunc) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			syncClientTokens()
+			next.ServeHTTP(w, r)
+		})
+	}
+	mux.Handle("GET /login", syncBeforeLogin(ui.LoginPage))
+	mux.Handle("POST /login", syncBeforeLogin(ui.LoginSubmit))
 	mux.Handle("POST /logout", http.HandlerFunc(ui.Logout))
 	mux.Handle("GET /static/", ui.Static())
 	ui.RegisterPWARoutes(mux)

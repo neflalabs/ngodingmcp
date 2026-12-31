@@ -300,6 +300,7 @@ func (m *Model) start() {
 		DownloadMaxBytes:   m.settings.DownloadMaxBytes,
 		UploadMaxBytes:     m.settings.UploadMaxBytes,
 		PublicURL:          strings.TrimSpace(m.inputs[fieldPublicURL].Value()),
+		AdminPasswordHash:  config.LoadForRead().AdminPasswordHash,
 		OAuthDisabled:      !m.settings.OAuth,
 		TrustedProxies:     config.SplitList(m.settings.TrustedProxies),
 		DisableTools:       config.SplitList(m.settings.DisableTools),
@@ -340,7 +341,9 @@ func (m *Model) start() {
 		c.Root = srv.Root()
 		c.Addr = addr
 		c.PublicURL = publicURL
-		c.Token = srv.Token()
+		if srv.Token() != "" || strings.TrimSpace(c.AdminPasswordHash) == "" {
+			c.Token = srv.Token()
+		}
 		c.Run.Enabled = m.runEnabled
 		c.AllowSensitive = m.allowSensitive
 		c.AllowDownload = m.allowDownload

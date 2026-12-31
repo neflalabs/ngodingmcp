@@ -24,15 +24,16 @@ type ClientToken struct {
 // Authenticator validates a shared secret for both UI and machine endpoints,
 // plus optional per-client machine tokens and API keys for /mcp.
 type Authenticator struct {
-	token          string
-	cookieName     string
-	sessions       *SessionStore
-	mu             sync.RWMutex
-	clients        []clientTokenEntry
-	keys           *KeyStore
-	uiReadOnly     bool
-	authMode       string // "mixed" (default), "token", "apikey", "oauth"
-	trustedProxies []*net.IPNet
+	token             string
+	adminPasswordHash string
+	cookieName        string
+	sessions          *SessionStore
+	mu                sync.RWMutex
+	clients           []clientTokenEntry
+	keys              *KeyStore
+	uiReadOnly        bool
+	authMode          string // "mixed" (default), "token", "apikey", "oauth"
+	trustedProxies    []*net.IPNet
 
 	failMu    sync.Mutex
 	failures  map[string]*authAttempts
@@ -120,6 +121,42 @@ func (a *Authenticator) allowsAPIKey() bool {
 	m := a.authMode
 	a.mu.RUnlock()
 	return m == "" || m == "mixed" || m == "apikey"
+}
+
+// SetAdminPasswordHash replaces the PBKDF2 hash used for Web UI login.
+// Passing an empty string clears the admin password hash and restores legacy
+// token fallback for Web UI login only when Token is non-empty.
+func (a *Authenticator) SetAdminPasswordHash(hash string) {
+	a.mu.Lock()
+	a.adminPasswordHash = strings.TrimSpace(hash)
+	a.mu.Unlock()
+}
+
+// HasAdminPassword reports whether a dedicated admin password hash is active.
+func (a *Authenticator) HasAdminPassword() bool {
+	if a == nil {
+		return false
+	}
+	a.mu.RLock()
+	has := a.adminPasswordHash != ""
+	a.mu.RUnlock()
+	return has
+}
+
+// ValidateWebLogin verifies a human credential for Web UI login, OAuth consent,
+// and YOLO re-authentication. Once adminPasswordHash is set, only that hash is
+// accepted (legacy token, client tokens, and API keys are rejected).
+func (a *Authenticator) ValidateWebLogin(secret string) bool {
+	if a == nil || secret == "" {
+		return false
+	}
+	a.mu.RLock()
+	hash := a.adminPasswordHash
+	a.mu.RUnlock()
+	if hash != "" {
+		return VerifyPassword(hash, secret)
+	}
+	return a.equal(secret)
 }
 
 // Validate reports whether the given token is correct.

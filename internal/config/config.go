@@ -16,11 +16,12 @@ import (
 
 // Config holds the fields remembered between TUI runs.
 type Config struct {
-	Root         string        `json:"root"`
-	Addr         string        `json:"addr"`
-	Token        string        `json:"token"`
-	ClientTokens []ClientToken `json:"clientTokens,omitempty"`
-	Run          RunConfig     `json:"run,omitempty"`
+	Root              string        `json:"root"`
+	Addr              string        `json:"addr"`
+	Token             string        `json:"token"`
+	AdminPasswordHash string        `json:"adminPasswordHash,omitempty"`
+	ClientTokens      []ClientToken `json:"clientTokens,omitempty"`
+	Run               RunConfig     `json:"run,omitempty"`
 	// AllowSensitive turns off the sensitive-file guard (.env, private keys,
 	// .git internals). False (guarded) when missing from older config files.
 	AllowSensitive bool `json:"allowSensitive,omitempty"`
@@ -69,7 +70,7 @@ func (c Config) NeedsOnboarding() bool {
 	if c.Onboarded != nil {
 		return !*c.Onboarded
 	}
-	return strings.TrimSpace(c.Token) == ""
+	return strings.TrimSpace(c.Token) == "" && strings.TrimSpace(c.AdminPasswordHash) == ""
 }
 
 // RTKConfig configures command-aware output compaction (RTK-style).

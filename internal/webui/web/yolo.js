@@ -127,11 +127,11 @@ async function submitEnableYolo(e) {
   const errEl = $("yoloModalError");
   const submitBtn = $("btnYoloEnableSubmit");
   const durationMinutes = Number(durEl?.value || 5);
-  const token = (tokEl?.value || "").trim();
+  const token = tokEl?.value || "";
 
   if (!token) {
     if (errEl) {
-      errEl.textContent = "Auth token is required.";
+      errEl.textContent = "Admin password or token is required.";
       errEl.classList.remove("hidden");
     }
     return;

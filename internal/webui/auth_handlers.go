@@ -153,11 +153,16 @@ const (
 	tokenCheckThrottled
 )
 
-func (u *UI) verifyTokenWithThrottle(key, token string) tokenCheckResult {
+func (u *UI) verifyTokenWithThrottle(key, secret string) tokenCheckResult {
 	if u.loginThrottled(key) {
 		return tokenCheckThrottled
 	}
-	if u.auth.Validate(strings.TrimSpace(token)) {
+	// Do NOT TrimSpace human passphrases when verifying an admin password hash.
+	candidate := secret
+	if !u.auth.HasAdminPassword() {
+		candidate = strings.TrimSpace(secret)
+	}
+	if u.auth.ValidateWebLogin(candidate) {
 		u.clearLoginFailures(key)
 		return tokenCheckOK
 	}

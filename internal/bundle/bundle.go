@@ -98,7 +98,7 @@ type ImportOptions struct {
 	ArchivePath      string
 	DryRun           bool
 	NewIdentity      bool // skip oauth.json for cloned machines
-	KeepLocalAuth    bool // preserve local token and clientTokens
+	KeepLocalAuth    bool // preserve local token, adminPasswordHash, and clientTokens
 	KeepLocalNetwork bool // preserve local addr, publicUrl, trustedProxies
 	// ServerRunning, when non-nil and returning true, aborts Import before touching disk.
 	ServerRunning func() bool
@@ -591,6 +591,9 @@ func Import(opts ImportOptions) (ImportReport, error) {
 		e := entries[name]
 		if name == "env" {
 			filtered, envSkipped, envWarnings := config.FilterPortableEnv(string(e.data))
+			if opts.KeepLocalAuth {
+				filtered, envSkipped = stripEnvKey(filtered, "NGODINGMCP_TOKEN", envSkipped)
+			}
 			report.Skipped = append(report.Skipped, envSkipped...)
 			report.Warnings = append(report.Warnings, envWarnings...)
 			plans = append(plans, filePlan{rel: name, dest: filepath.Join(cfgDir, name), data: []byte(filtered), mode: 0o600})
@@ -705,4 +708,18 @@ func Import(opts ImportOptions) (ImportReport, error) {
 	}
 	report.BackupDir = backupDir
 	return report, nil
+}
+
+func stripEnvKey(raw, target string, skipped []string) (string, []string) {
+	lines := strings.Split(raw, "\n")
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, target+"=") {
+			skipped = append(skipped, "env:"+target+" (--keep-local-auth)")
+			continue
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n"), skipped
 }

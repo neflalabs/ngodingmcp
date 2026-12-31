@@ -243,6 +243,39 @@ func (s *SessionStore) Revoke(id string) {
 	}
 }
 
+// RevokeAllExcept invalidates every session other than keepID and immediately
+// flushes persisted state when any remembered session was removed.
+func (s *SessionStore) RevokeAllExcept(keepID string) {
+	s.mu.Lock()
+	removedRemembered := false
+	for id, rec := range s.m {
+		if keepID != "" && id == keepID {
+			continue
+		}
+		if rec.Remember {
+			removedRemembered = true
+		}
+		delete(s.m, id)
+	}
+	var savePath string
+	var saveData []byte
+	var saveSeq uint64
+	var shouldSave bool
+	if removedRemembered {
+		savePath, saveData, saveSeq, shouldSave = s.snapshotLocked()
+	}
+	s.mu.Unlock()
+	if shouldSave {
+		s.writeSnapshot(savePath, saveData, saveSeq)
+	}
+}
+
+// RevokeAll invalidates every session and immediately flushes persisted state
+// when any remembered session was removed.
+func (s *SessionStore) RevokeAll() {
+	s.RevokeAllExcept("")
+}
+
 // Len returns the number of live sessions.
 func (s *SessionStore) Len() int {
 	s.mu.Lock()

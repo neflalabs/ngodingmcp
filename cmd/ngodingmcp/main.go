@@ -33,6 +33,7 @@ Usage:
 App commands:
   serve [flags]      Start the HTTP server in the foreground
   tui [flags]        Open the terminal control panel (--root, --addr, --token, --lan)
+  password <cmd>     Set or reset the Web UI admin password (set, reset)
   key [subcommand]   Manage API keys
   export [--out f]   Export portable config bundle (no workspaces)
   import [flags] f   Import portable config bundle (dry-run supported)
@@ -67,6 +68,8 @@ func main() {
 		runServerOrDie(args[1:])
 	case "tui":
 		runTUIOrDie(args[1:])
+	case "password":
+		os.Exit(runPasswordCommand(args[1:], os.Stdin, os.Stdout, os.Stderr))
 	case "key":
 		os.Exit(runKeyCommand(args[1:], os.Stdout, os.Stderr))
 	case "export":
@@ -271,6 +274,7 @@ func runServer(opts *serverOptions) error {
 		Addr:               opts.addr,
 		Root:               opts.root,
 		Token:              opts.token,
+		AdminPasswordHash:  config.LoadForRead().AdminPasswordHash,
 		MaxFileBytes:       opts.maxFileBytes,
 		AllowRun:           opts.allowRun,
 		RunTier:            opts.runTier,
@@ -345,6 +349,8 @@ func printBanner(srv *app.Server) {
 	}
 	if srv.TokenGenerated() {
 		fmt.Fprintf(os.Stderr, "  token:     %s  (generated for this run)\n", srv.Token())
+	} else if srv.Token() == "" {
+		fmt.Fprintf(os.Stderr, "  auth:      admin password active (use API keys or client tokens for /mcp)\n")
 	} else {
 		fmt.Fprintf(os.Stderr, "  token:     (from flag/env)\n")
 	}

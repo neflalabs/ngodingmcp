@@ -39,7 +39,7 @@ func runExportCommand(args []string, stdout, stderr io.Writer) int {
 	for _, w := range rep.Warnings {
 		fmt.Fprintf(stderr, "warning: %s\n", w)
 	}
-	fmt.Fprintln(stdout, "Note: bundle contains sensitive credentials (token, OAuth keys, env). Store it safely.")
+	fmt.Fprintln(stdout, "Note: bundle contains sensitive credentials (token, adminPasswordHash, OAuth keys, env). Store it safely.")
 	return 0
 }
 
@@ -50,7 +50,7 @@ func runImportCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 	yes := fs.Bool("yes", false, "skip confirmation prompt")
 	shortY := fs.Bool("y", false, "alias for --yes")
 	newIdentity := fs.Bool("new-identity", false, "skip oauth.json (use when cloning to a second live machine)")
-	keepAuth := fs.Bool("keep-local-auth", false, "preserve local token and clientTokens")
+	keepAuth := fs.Bool("keep-local-auth", false, "preserve local token, adminPasswordHash, and clientTokens")
 	keepNet := fs.Bool("keep-local-network", false, "preserve local addr, publicUrl, and trustedProxies")
 	if err := fs.Parse(args); err != nil {
 		return 2

@@ -885,6 +885,10 @@ async function openSettingsModal() {
     $("settingsToken").value = s.token || "";
     settingsRevealedToken = null;
     setSettingsTokenVisible(false);
+    updateAdminPasswordUI(!!s.hasAdminPassword, !!s.legacyTokenActive);
+    if ($("settingsCurrentPassword")) $("settingsCurrentPassword").value = "";
+    if ($("settingsNewPassword")) $("settingsNewPassword").value = "";
+    if ($("settingsNewPasswordConfirm")) $("settingsNewPasswordConfirm").value = "";
     settingsClientTokens = Array.isArray(s.clientTokens)
       ? s.clientTokens.map((ct) => ({ label: ct.label || "", token: ct.token || "" }))
       : [];
@@ -1165,6 +1169,64 @@ if ($("btnCopySettingsToken")) {
 if ($("btnToggleNewClientToken")) {
   $("btnToggleNewClientToken").addEventListener("click", () => {
     setTokenInputVisible("settingsNewClientToken", "btnToggleNewClientToken", $("settingsNewClientToken").type === "password");
+  });
+}
+function updateAdminPasswordUI(hasAdminPassword, legacyTokenActive) {
+  const badge = $("settingsAdminPasswordStatus");
+  if (badge) badge.textContent = hasAdminPassword ? "Active" : "Not set";
+  const rmBtn = $("btnRemoveLegacyToken");
+  if (rmBtn) rmBtn.classList.toggle("hidden", !(hasAdminPassword && legacyTokenActive));
+}
+
+if ($("btnSaveAdminPassword")) {
+  $("btnSaveAdminPassword").addEventListener("click", async () => {
+    const currentPassword = $("settingsCurrentPassword")?.value || "";
+    const newPassword = $("settingsNewPassword")?.value || "";
+    const confirmPassword = $("settingsNewPasswordConfirm")?.value || "";
+    if ([...newPassword].length < 12 || [...newPassword].length > 128) {
+      await uiAlert("New password must be between 12 and 128 characters.", { title: "Admin password" });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      await uiAlert("Password confirmation does not match.", { title: "Admin password" });
+      return;
+    }
+    const btn = $("btnSaveAdminPassword");
+    btn.disabled = true;
+    try {
+      const res = await api("/settings/password", {
+        method: "POST",
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      if ($("settingsCurrentPassword")) $("settingsCurrentPassword").value = "";
+      if ($("settingsNewPassword")) $("settingsNewPassword").value = "";
+      if ($("settingsNewPasswordConfirm")) $("settingsNewPasswordConfirm").value = "";
+      updateAdminPasswordUI(!!res.hasAdminPassword, !!res.legacyTokenActive);
+      setStatus("Admin password updated");
+    } catch (err) {
+      await uiAlert(err.message || "Failed to update admin password.", { title: "Admin password" });
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
+if ($("btnRemoveLegacyToken")) {
+  $("btnRemoveLegacyToken").addEventListener("click", async () => {
+    const ok = await uiConfirm("Remove the legacy shared token? AI clients must use API keys or client tokens for /mcp.", { title: "Remove legacy token" });
+    if (!ok) return;
+    try {
+      const res = await api("/settings", {
+        method: "PUT",
+        body: JSON.stringify({ token: "" }),
+      });
+      $("settingsToken").value = "";
+      settingsRevealedToken = null;
+      updateAdminPasswordUI(!!res.hasAdminPassword, !!res.legacyTokenActive);
+      settingsInitialSnapshot = getSettingsSnapshot();
+      setStatus("Legacy token removed");
+    } catch (err) {
+      await uiAlert(err.message || "Failed to remove legacy token.", { title: "Legacy token" });
+    }
   });
 }
 if ($("btnGenClientToken")) {

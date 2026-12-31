@@ -5,7 +5,7 @@ import "strings"
 // MergeOptions controls which machine-specific fields are preserved from the
 // local config when importing a portable config bundle.
 type MergeOptions struct {
-	// KeepLocalAuth preserves Token and ClientTokens from the local config.
+	// KeepLocalAuth preserves Token, AdminPasswordHash, and ClientTokens from the local config.
 	KeepLocalAuth bool
 	// KeepLocalNetwork preserves Addr, PublicURL, and TrustedProxies from the
 	// local config.
@@ -36,6 +36,7 @@ func MergePortable(local, portable Config, opts MergeOptions) Config {
 
 	if opts.KeepLocalAuth {
 		out.Token = loc.Token
+		out.AdminPasswordHash = loc.AdminPasswordHash
 		out.ClientTokens = loc.ClientTokens
 	}
 	if opts.KeepLocalNetwork {
