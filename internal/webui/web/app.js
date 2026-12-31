@@ -809,7 +809,6 @@ function updateSettingsDirtyUI() {
       const cur = JSON.parse(getSettingsSnapshot());
       const init = JSON.parse(settingsInitialSnapshot);
       tabDirty.general =
-        cur.token !== init.token ||
         JSON.stringify(cur.clientTokens) !== JSON.stringify(init.clientTokens) ||
         cur.newClientLabel !== init.newClientLabel ||
         cur.newClientToken !== init.newClientToken;
@@ -1198,13 +1197,13 @@ if (btnExportBundle) {
     );
     if (!ok) return;
     const statusEl = $("configBundleStatus");
-    const setStatus = (msg) => {
+    const setBundleStatus = (msg) => {
       if (!statusEl) return;
       statusEl.textContent = msg;
       statusEl.classList.remove("hidden");
     };
     btnExportBundle.disabled = true;
-    setStatus("Generating portable bundle…");
+    setBundleStatus("Generating portable bundle…");
     try {
       const res = await fetch("/api/config/export", {
         method: "POST",
@@ -1234,9 +1233,9 @@ if (btnExportBundle) {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setStatus("Exported " + filename);
+      setBundleStatus("Exported " + filename);
     } catch (err) {
-      setStatus("Export failed: " + err.message);
+      setBundleStatus("Export failed: " + err.message);
       await uiAlert("Export failed: " + err.message, { title: "Portable config" });
     } finally {
       btnExportBundle.disabled = false;
