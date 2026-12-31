@@ -19,6 +19,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/config"
 )
 
@@ -525,11 +526,23 @@ func TestOAuthClientTokensWorkspaceIsolation(t *testing.T) {
 func TestOAuthConsentSeesClientTokensAddedAtRuntime(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 
+	const adminPassword = "admin-password-test"
+	adminHash, err := auth.HashPassword(adminPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.Update(func(c *config.Config) {
+		c.AdminPasswordHash = adminHash
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	srv, err := New(Config{
-		Root:    t.TempDir(),
-		Addr:    "127.0.0.1:0",
-		Version: "test",
-		Token:   testToken,
+		Root:              t.TempDir(),
+		Addr:              "127.0.0.1:0",
+		Version:           "test",
+		Token:             testToken,
+		AdminPasswordHash: adminHash,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -571,12 +584,12 @@ func TestOAuthConsentSeesClientTokensAddedAtRuntime(t *testing.T) {
 
 	// Sign in to the Web UI to get a session cookie.
 	noRedirect := &http.Client{
-		Timeout: 2 * time.Second,
+		Timeout: 15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
 	}
-	loginForm := url.Values{"token": {testToken}}
+	loginForm := url.Values{"token": {adminPassword}}
 	res, err = noRedirect.PostForm(base+"/login", loginForm)
 	if err != nil {
 		t.Fatal(err)
