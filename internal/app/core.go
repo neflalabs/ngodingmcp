@@ -408,23 +408,11 @@ func NewCore(cfg Config) (*Core, error) {
 	}
 
 	var auditLogger *audit.Logger
-	if cfg.AuditFile != "off" && cfg.AuditFile != "none" {
-		if dbStore != nil && cfg.AuditFile == "" {
-			if p, aerr := audit.DefaultAuditPath(); aerr == nil {
-				importLegacyAudit(dbStore, p, logger)
-			}
-			auditLogger = audit.NewWithSink(newStoreAuditSink(dbStore))
-		} else {
-			auditPath := cfg.AuditFile
-			if auditPath == "" {
-				if p, aerr := audit.DefaultAuditPath(); aerr == nil {
-					auditPath = p
-				}
-			}
-			if auditPath != "" {
-				auditLogger = audit.New(auditPath)
-			}
+	if cfg.AuditFile != "off" && cfg.AuditFile != "none" && dbStore != nil {
+		if p, aerr := audit.DefaultAuditPath(); aerr == nil {
+			importLegacyAudit(dbStore, p, logger)
 		}
+		auditLogger = audit.NewWithSink(newStoreAuditSink(dbStore))
 	}
 	var handoffStore *handoff.Store
 	if hdir, herr := handoff.DefaultDir(); herr == nil && hdir != "" {

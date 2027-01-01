@@ -2,11 +2,9 @@ package mcpserver_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -17,6 +15,22 @@ import (
 	"ngodingmcp/internal/workspace"
 )
 
+type scopeMemAuditSink struct {
+	mu      sync.Mutex
+	entries []audit.Entry
+}
+
+func (s *scopeMemAuditSink) RecordAuditEvent(e audit.Entry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.entries = append(s.entries, e)
+	return nil
+}
+
+func (s *scopeMemAuditSink) LatestMutatingEvent(context.Context, string, []string) (*audit.Entry, error) {
+	return nil, nil
+}
+
 func TestScopeAndAuditMiddleware(t *testing.T) {
 	root := t.TempDir()
 	ws, err := workspace.New(root, 1<<20)
@@ -26,8 +40,8 @@ func TestScopeAndAuditMiddleware(t *testing.T) {
 	if _, _, err := ws.WriteFile("hello.txt", "world\n"); err != nil {
 		t.Fatal(err)
 	}
-	auditPath := filepath.Join(t.TempDir(), "audit.jsonl")
-	aud := audit.New(auditPath)
+	sink := &scopeMemAuditSink{}
+	aud := audit.NewWithSink(sink)
 
 	s := mcpserver.NewWithOptions(ws, "test", mcpserver.Options{Audit: aud})
 	serverT, clientT := mcp.NewInMemoryTransports()
@@ -62,19 +76,14 @@ func TestScopeAndAuditMiddleware(t *testing.T) {
 	}
 	_ = errors.Is(err, auth.ErrInsufficientScope)
 
-	// Audit file has entries with principal_id and auth_method.
-	raw, err := os.ReadFile(auditPath)
-	if err != nil {
-		t.Fatalf("ReadFile audit: %v", err)
+	// Audit sink has entries with principal_id and auth_method.
+	sink.mu.Lock()
+	entries := append([]audit.Entry(nil), sink.entries...)
+	sink.mu.Unlock()
+	if len(entries) < 2 {
+		t.Fatalf("expected >= 2 audit entries, got %d: %+v", len(entries), entries)
 	}
-	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
-	if len(lines) < 2 {
-		t.Fatalf("expected >= 2 audit lines, got %d:\n%s", len(lines), string(raw))
-	}
-	var e audit.Entry
-	if err := json.Unmarshal([]byte(lines[0]), &e); err != nil {
-		t.Fatal(err)
-	}
+	e := entries[0]
 	if e.PrincipalID != "key:ro1" || e.AuthMethod != "api_key" || e.Tool != "read_file" || e.Result != "ok" {
 		t.Fatalf("unexpected audit entry: %+v", e)
 	}

@@ -2,12 +2,11 @@ package webui
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
-	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +15,33 @@ import (
 	"ngodingmcp/internal/runner"
 	"ngodingmcp/internal/workspace"
 )
+
+type yoloMemAuditSink struct {
+	mu      sync.Mutex
+	entries []audit.Entry
+}
+
+func (s *yoloMemAuditSink) RecordAuditEvent(e audit.Entry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.entries = append(s.entries, e)
+	return nil
+}
+
+func (s *yoloMemAuditSink) LatestMutatingEvent(context.Context, string, []string) (*audit.Entry, error) {
+	return nil, nil
+}
+
+func (s *yoloMemAuditSink) hasTool(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.entries {
+		if e.Tool == name {
+			return true
+		}
+	}
+	return false
+}
 
 func TestYoloEndpointsAuthThrottleAndAudit(t *testing.T) {
 	root := t.TempDir()
@@ -27,8 +53,8 @@ func TestYoloEndpointsAuthThrottleAndAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	auditPath := filepath.Join(t.TempDir(), "audit.jsonl")
-	aud := audit.New(auditPath)
+	sink := &yoloMemAuditSink{}
+	aud := audit.NewWithSink(sink)
 	a := auth.New("secret-token", "session")
 	pwHash := mustHashPasswordForTest(t, "secret-token")
 	a.SetAdminPasswordHash(pwHash)
@@ -114,14 +140,9 @@ func TestYoloEndpointsAuthThrottleAndAudit(t *testing.T) {
 	_ = doReq(ui.handleGetYolo, http.MethodGet, "/api/yolo", "")
 
 	// Verify audit trail recorded enable, disable, and expired events.
-	raw, err := os.ReadFile(auditPath)
-	if err != nil {
-		t.Fatalf("read audit.jsonl: %v", err)
-	}
-	s := string(raw)
-	for _, want := range []string{`"tool":"yolo_enabled"`, `"tool":"yolo_disabled"`, `"tool":"yolo_expired"`} {
-		if !strings.Contains(s, want) {
-			t.Fatalf("audit.jsonl missing %s:\n%s", want, s)
+	for _, want := range []string{"yolo_enabled", "yolo_disabled", "yolo_expired"} {
+		if !sink.hasTool(want) {
+			t.Fatalf("audit sink missing %s: %+v", want, sink.entries)
 		}
 	}
 }

@@ -2,7 +2,6 @@ package handoff
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -71,7 +70,7 @@ func TestLastActivityFromLoggerUsesSink(t *testing.T) {
 	}
 
 	// Logger without SQLite sink returns nil (no JSONL tail fallback).
-	noSinkLogger := audit.New(filepath.Join(t.TempDir(), "audit.jsonl"))
+	noSinkLogger := &audit.Logger{}
 	if got := LastActivityFromLogger(context.Background(), noSinkLogger, root); got != nil {
 		t.Fatalf("expected nil without sink, got %+v", got)
 	}

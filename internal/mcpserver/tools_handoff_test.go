@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -289,7 +290,7 @@ func TestHandoffLastActivityEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	store := handoff.NewStore(t.TempDir())
-	auditLogger := audit.New(filepath.Join(t.TempDir(), "audit.jsonl"))
+	auditLogger := audit.NewWithSink(&handoffTestAuditSink{})
 
 	srv := NewWithOptions(ws, "test", Options{
 		Handoff: store,
@@ -350,4 +351,33 @@ func TestHandoffLastActivityEndToEnd(t *testing.T) {
 	if snap.LastActivity.Tool != "write_file" || snap.LastActivity.Target != "note.txt" || snap.LastActivity.Result != "ok" {
 		t.Fatalf("unexpected LastActivity: %+v", snap.LastActivity)
 	}
+}
+
+type handoffTestAuditSink struct {
+	mu      sync.Mutex
+	entries []audit.Entry
+}
+
+func (s *handoffTestAuditSink) RecordAuditEvent(e audit.Entry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.entries = append(s.entries, e)
+	return nil
+}
+
+func (s *handoffTestAuditSink) LatestMutatingEvent(_ context.Context, rootKey string, tools []string) (*audit.Entry, error) {
+	allowed := make(map[string]bool, len(tools))
+	for _, t := range tools {
+		allowed[t] = true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := len(s.entries) - 1; i >= 0; i-- {
+		e := s.entries[i]
+		if !e.DryRun && e.RootKey == rootKey && allowed[e.Tool] {
+			cp := e
+			return &cp, nil
+		}
+	}
+	return nil, nil
 }
