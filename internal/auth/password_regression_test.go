@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"path/filepath"
 	"testing"
 )
 
@@ -47,13 +46,10 @@ func TestWebLoginSeparationAndEmptyTokenSafety(t *testing.T) {
 }
 
 func TestSessionRevokeAllExceptFlushesRemembered(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "ui-sessions.json")
+	sink := newMemSessionSink()
 
 	s := NewSessionStore()
-	if err := s.EnablePersistence(path); err != nil {
-		t.Fatal(err)
-	}
+	s.EnableSink(sink)
 	keepID, err := s.CreateWithRemember(true)
 	if err != nil {
 		t.Fatal(err)
@@ -71,24 +67,20 @@ func TestSessionRevokeAllExceptFlushesRemembered(t *testing.T) {
 		t.Fatal("other session should be revoked")
 	}
 
-	// Reload from disk to confirm immediate flush.
+	// Reload via fresh SessionStore sharing sink to confirm atomic revoke.
 	reloaded := NewSessionStore()
-	if err := reloaded.EnablePersistence(path); err != nil {
-		t.Fatal(err)
-	}
+	reloaded.EnableSink(sink)
 	if !reloaded.Valid(keepID) {
-		t.Fatal("kept remembered session missing after reload")
+		t.Fatal("kept remembered session missing from sink")
 	}
 	if reloaded.Valid(otherID) {
-		t.Fatal("revoked remembered session reappeared after reload")
+		t.Fatal("revoked remembered session reappeared from sink")
 	}
 
 	reloaded.RevokeAll()
 	afterAll := NewSessionStore()
-	if err := afterAll.EnablePersistence(path); err != nil {
-		t.Fatal(err)
-	}
+	afterAll.EnableSink(sink)
 	if afterAll.Valid(keepID) {
-		t.Fatal("RevokeAll should flush empty state to disk")
+		t.Fatal("RevokeAll should delete all sessions from sink")
 	}
 }

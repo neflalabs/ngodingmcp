@@ -1,10 +1,55 @@
 package auth
 
 import (
-	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 )
+
+type memSessionSink struct {
+	mu   sync.Mutex
+	rows map[string]sessionRecord
+}
+
+func newMemSessionSink() *memSessionSink {
+	return &memSessionSink{rows: make(map[string]sessionRecord)}
+}
+
+func (m *memSessionSink) Put(idHash string, expiresAt time.Time, remember bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.rows[idHash] = sessionRecord{Exp: expiresAt, Remember: remember}
+	return nil
+}
+
+func (m *memSessionSink) Get(idHash string) (time.Time, bool, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec, ok := m.rows[idHash]
+	if !ok {
+		return time.Time{}, false, false, nil
+	}
+	return rec.Exp, rec.Remember, true, nil
+}
+
+func (m *memSessionSink) Delete(idHash string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.rows, idHash)
+	return nil
+}
+
+func (m *memSessionSink) DeleteAllExcept(keepIDHash string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k := range m.rows {
+		if keepIDHash != "" && k == keepIDHash {
+			continue
+		}
+		delete(m.rows, k)
+	}
+	return nil
+}
 
 func TestSessionStoreLifecycle(t *testing.T) {
 	s := NewSessionStore()
@@ -67,37 +112,21 @@ func TestSessionStoreBound(t *testing.T) {
 	}
 }
 
-func TestSessionStoreSkipsOutOfOrderStaleSnapshot(t *testing.T) {
-	storePath := filepath.Join(t.TempDir(), "sessions.json")
+func TestSessionStoreSinkAtomicRevoke(t *testing.T) {
+	sink := newMemSessionSink()
 	s := NewSessionStore()
-	if err := s.EnablePersistence(storePath); err != nil {
-		t.Fatal(err)
-	}
+	s.EnableSink(sink)
+
 	id, err := s.CreateWithRemember(true)
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	// Capture an older snapshot containing the remembered session.
-	s.mu.Lock()
-	stalePath, staleData, staleSeq, ok := s.snapshotLocked()
-	s.mu.Unlock()
-	if !ok {
-		t.Fatal("expected stale snapshot to be captured")
-	}
-
-	// Revoke writes a newer snapshot without id.
 	s.Revoke(id)
 
-	// Late write of the older snapshot must be skipped.
-	s.writeSnapshot(stalePath, staleData, staleSeq)
-
-	// Reload from disk: revoked session must remain invalid.
+	// Fresh SessionStore sharing the same sink must see revoked session as invalid.
 	reloaded := NewSessionStore()
-	if err := reloaded.EnablePersistence(storePath); err != nil {
-		t.Fatal(err)
-	}
+	reloaded.EnableSink(sink)
 	if reloaded.Valid(id) {
-		t.Fatal("revoked remembered session came back after out-of-order stale snapshot write")
+		t.Fatal("revoked remembered session remained valid in sink")
 	}
 }

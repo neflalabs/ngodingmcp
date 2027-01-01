@@ -36,7 +36,6 @@ func HashSessionID(rawID string) string {
 func (s *SessionStore) EnableSink(sink SessionSink) {
 	s.mu.Lock()
 	s.sink = sink
-	s.path = ""
 	s.mu.Unlock()
 }
 
