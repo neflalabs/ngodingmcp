@@ -525,6 +525,8 @@ func TestOAuthClientTokensWorkspaceIsolation(t *testing.T) {
 
 func TestOAuthConsentSeesClientTokensAddedAtRuntime(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	config.SetBackend(nil)
+	t.Cleanup(func() { config.SetBackend(nil) })
 
 	const adminPassword = "admin-password-test"
 	adminHash, err := auth.HashPassword(adminPassword)

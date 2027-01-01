@@ -7,12 +7,17 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"ngodingmcp/internal/config"
 )
 
 const testToken = "test-token-0123456789abcdef012345"
 
 func liveServer(t *testing.T) string {
 	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	config.SetBackend(nil)
+	t.Cleanup(func() { config.SetBackend(nil) })
 	srv, err := New(Config{Root: t.TempDir(), Addr: "127.0.0.1:0", Version: "test", Token: testToken, OAuthDisabled: true})
 	if err != nil {
 		t.Fatal(err)
