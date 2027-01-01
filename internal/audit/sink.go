@@ -86,29 +86,3 @@ func LoadJSONLFiles(basePath string, maxRotations int) ([]Entry, error) {
 	}
 	return entries, nil
 }
-
-// ImportJSONLFiles reads basePath and rotated siblings (basePath.<maxRotations>
-// down to basePath.1, oldest first) and passes decoded entries to insert.
-// Source files are never deleted so rollback/downgrade remains safe.
-func ImportJSONLFiles(basePath string, maxRotations int, insert func([]Entry) error) (int, error) {
-	if basePath == "" || insert == nil {
-		return 0, nil
-	}
-	entries, err := LoadJSONLFiles(basePath, maxRotations)
-	if err != nil {
-		return 0, err
-	}
-	const batchCap = 500
-	total := 0
-	for start := 0; start < len(entries); start += batchCap {
-		end := start + batchCap
-		if end > len(entries) {
-			end = len(entries)
-		}
-		if err := insert(entries[start:end]); err != nil {
-			return total, err
-		}
-		total += end - start
-	}
-	return total, nil
-}

@@ -82,3 +82,13 @@ func LoadJSONLFile(path string) ([]Change, error) {
 	}
 	return out, nil
 }
+
+// HasSink reports whether b persists changes to a database Sink instead of JSONL.
+func (b *Buffer) HasSink() bool {
+	if b == nil {
+		return false
+	}
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	return b.sink != nil
+}
