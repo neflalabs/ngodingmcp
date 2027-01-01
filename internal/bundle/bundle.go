@@ -7,6 +7,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -21,8 +22,10 @@ import (
 	"strings"
 	"time"
 
+	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/buildinfo"
 	"ngodingmcp/internal/config"
+	"ngodingmcp/internal/store"
 )
 
 const (
@@ -205,8 +208,16 @@ func Export(opts ExportOptions) (ExportReport, error) {
 	portableJSON = append(portableJSON, '\n')
 	entries = append(entries, archiveEntry{name: PortableConfigFile, data: portableJSON, mode: 0o600})
 
-	// Optional root files: keys.json, oauth.json.
+	// Optional root files: keys.json (prefer SQLite api_keys when present), oauth.json.
 	for _, name := range []string{"keys.json", "oauth.json"} {
+		if name == "keys.json" {
+			if data, ok, kerr := exportKeysFromStore(cfgDir); kerr != nil {
+				return ExportReport{}, fmt.Errorf("read keys from store: %w", kerr)
+			} else if ok {
+				entries = append(entries, archiveEntry{name: name, data: data, mode: 0o600})
+				continue
+			}
+		}
 		data, err := os.ReadFile(filepath.Join(cfgDir, name))
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
@@ -706,8 +717,100 @@ func Import(opts ImportOptions) (ImportReport, error) {
 		}
 		applied++
 	}
+	if e, hasKeys := entries["keys.json"]; hasKeys {
+		if err := importKeysIntoStore(cfgDir, e.data); err != nil {
+			report.Warnings = append(report.Warnings, fmt.Sprintf("sync keys.json to SQLite failed: %v", err))
+		}
+	}
 	report.BackupDir = backupDir
 	return report, nil
+}
+
+func exportKeysFromStore(cfgDir string) ([]byte, bool, error) {
+	dbPath := filepath.Join(cfgDir, store.DefaultDBFile)
+	if _, err := os.Stat(dbPath); err != nil {
+		return nil, false, nil
+	}
+	st, err := store.Open(dbPath)
+	if err != nil {
+		return nil, false, err
+	}
+	defer st.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	recs, err := st.ListAPIKeys(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(recs) == 0 {
+		done, _ := st.HasImportMarker(ctx, "legacy_keys_json")
+		if !done {
+			return nil, false, nil
+		}
+	}
+	keys := make([]auth.APIKey, len(recs))
+	for i, r := range recs {
+		scopes := make([]auth.Scope, len(r.Scopes))
+		for j, sc := range r.Scopes {
+			scopes[j] = auth.Scope(sc)
+		}
+		keys[i] = auth.APIKey{
+			ID:        r.ID,
+			Name:      r.Name,
+			Prefix:    r.Prefix,
+			Hash:      r.KeyHash,
+			Scopes:    scopes,
+			CreatedAt: r.CreatedAt,
+			ExpiresAt: r.ExpiresAt,
+			RevokedAt: r.RevokedAt,
+		}
+	}
+	payload := struct {
+		Keys []auth.APIKey `json:"keys"`
+	}{Keys: keys}
+	b, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		return nil, false, err
+	}
+	return append(b, '\n'), true, nil
+}
+
+func importKeysIntoStore(cfgDir string, raw []byte) error {
+	dbPath := filepath.Join(cfgDir, store.DefaultDBFile)
+	if _, err := os.Stat(dbPath); err != nil {
+		return nil
+	}
+	var kf struct {
+		Keys []auth.APIKey `json:"keys"`
+	}
+	if err := json.Unmarshal(raw, &kf); err != nil {
+		return err
+	}
+	st, err := store.Open(dbPath)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	recs := make([]store.APIKeyRecord, len(kf.Keys))
+	for i, k := range kf.Keys {
+		scopes := make([]string, len(k.Scopes))
+		for j, sc := range k.Scopes {
+			scopes[j] = string(sc)
+		}
+		recs[i] = store.APIKeyRecord{
+			ID:        k.ID,
+			Name:      k.Name,
+			Prefix:    k.Prefix,
+			KeyHash:   k.Hash,
+			Scopes:    scopes,
+			CreatedAt: k.CreatedAt,
+			ExpiresAt: k.ExpiresAt,
+			RevokedAt: k.RevokedAt,
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return st.ReplaceAPIKeysAtomic(ctx, recs)
 }
 
 func stripEnvKey(raw, target string, skipped []string) (string, []string) {

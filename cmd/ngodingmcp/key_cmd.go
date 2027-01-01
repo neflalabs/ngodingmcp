@@ -1,14 +1,17 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
 	"ngodingmcp/internal/auth"
+	"ngodingmcp/internal/store"
 )
 
 func runKeyCommand(args []string, out, errOut io.Writer) int {
@@ -38,6 +41,116 @@ func resolveKeysPath(flagPath string) (string, error) {
 	return auth.DefaultKeysPath()
 }
 
+type cliStoreKeySink struct {
+	db *store.Store
+}
+
+func (s *cliStoreKeySink) Insert(rec auth.APIKey) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	scopes := make([]string, len(rec.Scopes))
+	for i, sc := range rec.Scopes {
+		scopes[i] = string(sc)
+	}
+	return s.db.InsertAPIKey(ctx, store.APIKeyRecord{
+		ID:        rec.ID,
+		Name:      rec.Name,
+		Prefix:    rec.Prefix,
+		KeyHash:   rec.Hash,
+		Scopes:    scopes,
+		CreatedAt: rec.CreatedAt,
+		ExpiresAt: rec.ExpiresAt,
+		RevokedAt: rec.RevokedAt,
+	})
+}
+
+func (s *cliStoreKeySink) List() ([]auth.APIKey, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	recs, err := s.db.ListAPIKeys(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]auth.APIKey, len(recs))
+	for i, r := range recs {
+		scopes := make([]auth.Scope, len(r.Scopes))
+		for j, sc := range r.Scopes {
+			scopes[j] = auth.Scope(sc)
+		}
+		out[i] = auth.APIKey{
+			ID:        r.ID,
+			Name:      r.Name,
+			Prefix:    r.Prefix,
+			Hash:      r.KeyHash,
+			Scopes:    scopes,
+			CreatedAt: r.CreatedAt,
+			ExpiresAt: r.ExpiresAt,
+			RevokedAt: r.RevokedAt,
+		}
+	}
+	return out, nil
+}
+
+func (s *cliStoreKeySink) Revoke(idOrPrefix string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return s.db.RevokeAPIKey(ctx, idOrPrefix)
+}
+
+func openCLIKeyStore(flagPath string) (*auth.KeyStore, func(), error) {
+	if strings.TrimSpace(flagPath) == "" && !strings.EqualFold(strings.TrimSpace(os.Getenv("NGODINGMCP_DB_PATH")), "off") {
+		dbPath := strings.TrimSpace(os.Getenv("NGODINGMCP_DB_PATH"))
+		if dbPath == "" {
+			if p, err := store.DefaultDBPath(); err == nil {
+				dbPath = p
+			}
+		}
+		if dbPath != "" {
+			st, err := store.Open(dbPath)
+			if err != nil {
+				return nil, func() {}, err
+			}
+			// One-shot idempotent import of legacy keys.json if not yet migrated.
+			if kp, kerr := auth.DefaultKeysPath(); kerr == nil {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				if done, derr := st.HasImportMarker(ctx, "legacy_keys_json"); derr == nil && !done {
+					if legacy, lerr := auth.LoadLegacyKeysFile(kp); lerr == nil {
+						recs := make([]store.APIKeyRecord, len(legacy))
+						for i, k := range legacy {
+							scopes := make([]string, len(k.Scopes))
+							for j, sc := range k.Scopes {
+								scopes[j] = string(sc)
+							}
+							recs[i] = store.APIKeyRecord{
+								ID:        k.ID,
+								Name:      k.Name,
+								Prefix:    k.Prefix,
+								KeyHash:   k.Hash,
+								Scopes:    scopes,
+								CreatedAt: k.CreatedAt,
+								ExpiresAt: k.ExpiresAt,
+								RevokedAt: k.RevokedAt,
+							}
+						}
+						_ = st.ImportAPIKeysAtomic(ctx, "legacy_keys_json", recs)
+					}
+				}
+				cancel()
+			}
+			return auth.NewKeyStoreWithSink(&cliStoreKeySink{db: st}), func() { _ = st.Close() }, nil
+		}
+	}
+	p, err := resolveKeysPath(flagPath)
+	if err != nil {
+		return nil, func() {}, err
+	}
+	ks, err := auth.NewKeyStore(p)
+	if err != nil {
+		return nil, func() {}, err
+	}
+	return ks, func() {}, nil
+}
+
 func runKeyCreate(args []string, out, errOut io.Writer) int {
 	fs := flag.NewFlagSet("ngodingmcp key create", flag.ContinueOnError)
 	fs.SetOutput(errOut)
@@ -57,16 +170,12 @@ func runKeyCreate(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "error: --ttl must not be negative")
 		return 2
 	}
-	p, err := resolveKeysPath(keysFile)
+	ks, cleanup, err := openCLIKeyStore(keysFile)
 	if err != nil {
 		fmt.Fprintf(errOut, "error: %v\n", err)
 		return 1
 	}
-	ks, err := auth.NewKeyStore(p)
-	if err != nil {
-		fmt.Fprintf(errOut, "error: %v\n", err)
-		return 1
-	}
+	defer cleanup()
 	rawScopes := strings.FieldsFunc(scopesStr, func(r rune) bool {
 		return r == ',' || r == ' ' || r == '\t'
 	})
@@ -109,16 +218,12 @@ func runKeyList(args []string, out, errOut io.Writer) int {
 		}
 		return 2
 	}
-	p, err := resolveKeysPath(keysFile)
+	ks, cleanup, err := openCLIKeyStore(keysFile)
 	if err != nil {
 		fmt.Fprintf(errOut, "error: %v\n", err)
 		return 1
 	}
-	ks, err := auth.NewKeyStore(p)
-	if err != nil {
-		fmt.Fprintf(errOut, "error: %v\n", err)
-		return 1
-	}
+	defer cleanup()
 	keys := ks.List()
 	if len(keys) == 0 {
 		fmt.Fprintln(out, "no API keys")
@@ -151,16 +256,12 @@ func runKeyRevoke(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "usage: ngodingmcp key revoke [--keys-file path] <id-or-prefix>")
 		return 2
 	}
-	p, err := resolveKeysPath(keysFile)
+	ks, cleanup, err := openCLIKeyStore(keysFile)
 	if err != nil {
 		fmt.Fprintf(errOut, "error: %v\n", err)
 		return 1
 	}
-	ks, err := auth.NewKeyStore(p)
-	if err != nil {
-		fmt.Fprintf(errOut, "error: %v\n", err)
-		return 1
-	}
+	defer cleanup()
 	if err := ks.Revoke(fs.Arg(0)); err != nil {
 		fmt.Fprintf(errOut, "error: %v\n", err)
 		return 1

@@ -363,6 +363,22 @@ CREATE TABLE IF NOT EXISTS ui_sessions (
 CREATE INDEX IF NOT EXISTS idx_ui_sessions_exp ON ui_sessions(expires_at);
 `,
 	},
+	{
+		version: 4,
+		name:    "api_keys",
+		sql: `
+CREATE TABLE IF NOT EXISTS api_keys (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    prefix      TEXT NOT NULL,
+    key_hash    TEXT NOT NULL UNIQUE,
+    scopes_json TEXT NOT NULL,
+    created_at  INTEGER NOT NULL,
+    expires_at  INTEGER,
+    revoked_at  INTEGER
+);
+`,
+	},
 }
 
 func (s *Store) migrate(ctx context.Context) error {

@@ -41,6 +41,7 @@ type KeyStore struct {
 	size     int64
 	lastStat time.Time
 	statTTL  time.Duration
+	sink     KeySink
 }
 
 type keysFile struct {
@@ -237,6 +238,16 @@ func (ks *KeyStore) Create(name string, scopes []Scope, ttl time.Duration) (stri
 	}
 
 	ks.mu.Lock()
+	sink := ks.sink
+	ks.mu.Unlock()
+	if sink != nil {
+		if err := sink.Insert(rec); err != nil {
+			return "", APIKey{}, err
+		}
+		return secret, rec, nil
+	}
+
+	ks.mu.Lock()
 	defer ks.mu.Unlock()
 	ks.maybeReloadLocked()
 	ks.keys = append(ks.keys, rec)
@@ -249,6 +260,21 @@ func (ks *KeyStore) Create(name string, scopes []Scope, ttl time.Duration) (stri
 
 // List returns a snapshot of all stored API key records (hashes omitted).
 func (ks *KeyStore) List() []APIKey {
+	ks.mu.RLock()
+	sink := ks.sink
+	ks.mu.RUnlock()
+	if sink != nil {
+		keys, err := sink.List()
+		if err != nil {
+			slog.Default().Warn("list api keys from store failed", "err", err)
+			return nil
+		}
+		for i := range keys {
+			keys[i].Hash = ""
+		}
+		return keys
+	}
+
 	ks.maybeReload()
 	ks.mu.RLock()
 	defer ks.mu.RUnlock()
@@ -266,6 +292,13 @@ func (ks *KeyStore) Revoke(idOrPrefix string) error {
 	if idOrPrefix == "" {
 		return errors.New("key id is required")
 	}
+	ks.mu.RLock()
+	sink := ks.sink
+	ks.mu.RUnlock()
+	if sink != nil {
+		return sink.Revoke(idOrPrefix)
+	}
+
 	ks.mu.Lock()
 	defer ks.mu.Unlock()
 	ks.maybeReloadLocked()
@@ -312,10 +345,24 @@ func (ks *KeyStore) Authenticate(secret string) (Principal, bool) {
 	gotHash := hashSecret(secret)
 	now := time.Now().UTC()
 
-	ks.maybeReload()
 	ks.mu.RLock()
-	defer ks.mu.RUnlock()
-	for _, k := range ks.keys {
+	sink := ks.sink
+	ks.mu.RUnlock()
+	var keys []APIKey
+	if sink != nil {
+		loaded, err := sink.List()
+		if err != nil {
+			slog.Default().Warn("authenticate api key store read failed", "err", err)
+			return Principal{}, false
+		}
+		keys = loaded
+	} else {
+		ks.maybeReload()
+		ks.mu.RLock()
+		defer ks.mu.RUnlock()
+		keys = ks.keys
+	}
+	for _, k := range keys {
 		if subtle.ConstantTimeCompare([]byte(gotHash), []byte(k.Hash)) != 1 {
 			continue
 		}

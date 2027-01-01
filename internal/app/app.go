@@ -192,7 +192,12 @@ func New(cfg Config) (*Server, error) {
 			keysPath = p
 		}
 	}
-	if keysPath != "" {
+	if core.Store != nil && cfg.KeysFile == "" {
+		if keysPath != "" {
+			importLegacyAPIKeys(core.Store, keysPath, logger)
+		}
+		authn.SetKeyStore(auth.NewKeyStoreWithSink(newStoreKeySink(core.Store)))
+	} else if keysPath != "" {
 		if ks, kerr := auth.NewKeyStore(keysPath); kerr == nil {
 			authn.SetKeyStore(ks)
 		} else {
