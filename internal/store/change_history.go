@@ -120,6 +120,10 @@ func (s *Store) SetChangeHasSnapshot(ctx context.Context, id string, has bool) e
 
 // ListChangeHistory returns up to limit recent changes for workspaceKey in
 // reverse-chronological order (newest first) without loading change_diffs.
+func escapeLike(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+}
+
 func (s *Store) ListChangeHistory(ctx context.Context, workspaceKey string, limit int, opFilter, pathFilter string) ([]ChangeHistoryRecord, error) {
 	if limit <= 0 {
 		limit = 50
@@ -135,8 +139,8 @@ func (s *Store) ListChangeHistory(ctx context.Context, workspaceKey string, limi
 
 	pathFilter = strings.ToLower(strings.TrimSpace(pathFilter))
 	if pathFilter != "" {
-		like := "%" + pathFilter + "%"
-		clauses = append(clauses, "(LOWER(path) LIKE ? OR LOWER(COALESCE(old_path, '')) LIKE ?)")
+		like := "%" + escapeLike(pathFilter) + "%"
+		clauses = append(clauses, `(LOWER(path) LIKE ? ESCAPE '\' OR LOWER(COALESCE(old_path, '')) LIKE ? ESCAPE '\')`)
 		args = append(args, like, like)
 	}
 

@@ -561,6 +561,33 @@ func Import(opts ImportOptions) (ImportReport, error) {
 	if err := json.Unmarshal(entries[PortableConfigFile].data, &portableCfg); err != nil {
 		return ImportReport{}, fmt.Errorf("%w: parse %s: %v", ErrInvalidBundle, PortableConfigFile, err)
 	}
+	// Pre-validate keys.json and oauth.json before touching disk or SQLite.
+	var (
+		hasKeysPayload bool
+		apiKeyRecs     []store.APIKeyRecord
+	)
+	if e, ok := entries["keys.json"]; ok {
+		recs, perr := parseKeysPayload(e.data)
+		if perr != nil {
+			return ImportReport{}, fmt.Errorf("%w: parse keys.json: %v", ErrInvalidBundle, perr)
+		}
+		hasKeysPayload = true
+		apiKeyRecs = recs
+	}
+	var (
+		hasOAuthPayload bool
+		oauthLiveRecs   []store.OAuthRefreshTokenRecord
+		oauthConsRecs   []store.OAuthConsumedTokenRecord
+	)
+	if e, ok := entries["oauth.json"]; ok && !opts.NewIdentity {
+		live, cons, perr := parseOAuthTokensPayload(e.data)
+		if perr != nil {
+			return ImportReport{}, fmt.Errorf("%w: parse oauth.json: %v", ErrInvalidBundle, perr)
+		}
+		hasOAuthPayload = true
+		oauthLiveRecs = live
+		oauthConsRecs = cons
+	}
 	// Enforce workspace stripping even on manually crafted bundles.
 	portableCfg = config.StripWorkspaces(portableCfg)
 
@@ -712,6 +739,11 @@ func Import(opts ImportOptions) (ImportReport, error) {
 		staged[i].backup = bp
 	}
 
+	// Commit SQLite atomically BEFORE replacing files on disk so a DB failure
+	// leaves both SQLite and filesystem untouched.
+	if err := syncBundleToStore(cfgDir, merged, hasKeysPayload, apiKeyRecs, hasOAuthPayload, oauthLiveRecs, oauthConsRecs); err != nil {
+		return ImportReport{}, fmt.Errorf("sync bundle to SQLite: %w", err)
+	}
 	applied := 0
 	rollback := func() {
 		for i := applied - 1; i >= 0; i-- {
@@ -735,22 +767,6 @@ func Import(opts ImportOptions) (ImportReport, error) {
 		}
 		applied++
 	}
-	if err := saveConfigToStore(cfgDir, merged); err != nil {
-		rollback()
-		return ImportReport{}, fmt.Errorf("sync config to SQLite: %w", err)
-	}
-	if e, hasKeys := entries["keys.json"]; hasKeys {
-		if err := importKeysIntoStore(cfgDir, e.data); err != nil {
-			rollback()
-			return ImportReport{}, fmt.Errorf("sync keys to SQLite: %w", err)
-		}
-	}
-	if e, hasOAuth := entries["oauth.json"]; hasOAuth && !opts.NewIdentity {
-		if err := importOAuthTokensIntoStore(cfgDir, e.data); err != nil {
-			rollback()
-			return ImportReport{}, fmt.Errorf("sync oauth tokens to SQLite: %w", err)
-		}
-	}
 	report.BackupDir = backupDir
 	return report, nil
 }
@@ -758,7 +774,10 @@ func Import(opts ImportOptions) (ImportReport, error) {
 func exportKeysFromStore(cfgDir string) ([]byte, bool, error) {
 	dbPath := filepath.Join(cfgDir, store.DefaultDBFile)
 	if _, err := os.Stat(dbPath); err != nil {
-		return nil, false, nil
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, false, nil
+		}
+		return nil, false, fmt.Errorf("stat %s: %w", dbPath, err)
 	}
 	st, err := store.Open(dbPath)
 	if err != nil {
@@ -772,7 +791,10 @@ func exportKeysFromStore(cfgDir string) ([]byte, bool, error) {
 		return nil, false, err
 	}
 	if len(recs) == 0 {
-		done, _ := st.HasImportMarker(ctx, "legacy_keys_json")
+		done, merr := st.HasImportMarker(ctx, "legacy_keys_json")
+		if merr != nil {
+			return nil, false, fmt.Errorf("check import marker legacy_keys_json: %w", merr)
+		}
 		if !done {
 			return nil, false, nil
 		}
@@ -804,22 +826,13 @@ func exportKeysFromStore(cfgDir string) ([]byte, bool, error) {
 	return append(b, '\n'), true, nil
 }
 
-func importKeysIntoStore(cfgDir string, raw []byte) error {
-	dbPath := filepath.Join(cfgDir, store.DefaultDBFile)
-	if _, err := os.Stat(dbPath); err != nil {
-		return nil
-	}
+func parseKeysPayload(raw []byte) ([]store.APIKeyRecord, error) {
 	var kf struct {
 		Keys []auth.APIKey `json:"keys"`
 	}
 	if err := json.Unmarshal(raw, &kf); err != nil {
-		return err
+		return nil, err
 	}
-	st, err := store.Open(dbPath)
-	if err != nil {
-		return err
-	}
-	defer st.Close()
 	recs := make([]store.APIKeyRecord, len(kf.Keys))
 	for i, k := range kf.Keys {
 		scopes := make([]string, len(k.Scopes))
@@ -837,15 +850,16 @@ func importKeysIntoStore(cfgDir string, raw []byte) error {
 			RevokedAt: k.RevokedAt,
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	return st.ReplaceAPIKeysAtomic(ctx, recs)
+	return recs, nil
 }
 
 func overlayOAuthTokensFromStore(cfgDir string, raw []byte) ([]byte, error) {
 	dbPath := filepath.Join(cfgDir, store.DefaultDBFile)
 	if _, err := os.Stat(dbPath); err != nil {
-		return raw, nil
+		if errors.Is(err, os.ErrNotExist) {
+			return raw, nil
+		}
+		return nil, fmt.Errorf("stat %s: %w", dbPath, err)
 	}
 	st, err := store.Open(dbPath)
 	if err != nil {
@@ -860,7 +874,10 @@ func overlayOAuthTokensFromStore(cfgDir string, raw []byte) ([]byte, error) {
 		return nil, err
 	}
 	if len(liveRecs) == 0 && len(consRecs) == 0 {
-		done, _ := st.HasImportMarker(ctx, "legacy_oauth_tokens")
+		done, merr := st.HasImportMarker(ctx, "legacy_oauth_tokens")
+		if merr != nil {
+			return nil, fmt.Errorf("check import marker legacy_oauth_tokens: %w", merr)
+		}
 		if !done {
 			return raw, nil
 		}
@@ -868,7 +885,7 @@ func overlayOAuthTokensFromStore(cfgDir string, raw []byte) ([]byte, error) {
 
 	var doc map[string]any
 	if err := json.Unmarshal(raw, &doc); err != nil {
-		return raw, nil
+		return nil, fmt.Errorf("parse oauth.json: %w", err)
 	}
 	live := make([]oauth.PersistedRefreshToken, len(liveRecs))
 	for i, r := range liveRecs {
@@ -906,23 +923,14 @@ func overlayOAuthTokensFromStore(cfgDir string, raw []byte) ([]byte, error) {
 	return append(b, '\n'), nil
 }
 
-func importOAuthTokensIntoStore(cfgDir string, raw []byte) error {
-	dbPath := filepath.Join(cfgDir, store.DefaultDBFile)
-	if _, err := os.Stat(dbPath); err != nil {
-		return nil
-	}
+func parseOAuthTokensPayload(raw []byte) ([]store.OAuthRefreshTokenRecord, []store.OAuthConsumedTokenRecord, error) {
 	var payload struct {
 		RefreshTokens         []oauth.PersistedRefreshToken  `json:"refreshTokens"`
 		ConsumedRefreshTokens []oauth.PersistedConsumedToken `json:"consumedRefreshTokens"`
 	}
 	if err := json.Unmarshal(raw, &payload); err != nil {
-		return err
+		return nil, nil, err
 	}
-	st, err := store.Open(dbPath)
-	if err != nil {
-		return err
-	}
-	defer st.Close()
 	liveRecs := make([]store.OAuthRefreshTokenRecord, len(payload.RefreshTokens))
 	for i, r := range payload.RefreshTokens {
 		liveRecs[i] = store.OAuthRefreshTokenRecord{
@@ -942,9 +950,7 @@ func importOAuthTokensIntoStore(cfgDir string, raw []byte) error {
 			ExpiresAt: time.Unix(r.ExpiresAt, 0).UTC(),
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	return st.ReplaceOAuthTokensAtomic(ctx, liveRecs, consRecs, time.Now().UTC())
+	return liveRecs, consRecs, nil
 }
 
 const (
@@ -963,7 +969,10 @@ type bundleWorkspaceExtra struct {
 func loadConfigFromStore(cfgDir string) (config.Config, bool, error) {
 	dbPath := filepath.Join(cfgDir, store.DefaultDBFile)
 	if _, err := os.Stat(dbPath); err != nil {
-		return config.Config{}, false, nil
+		if errors.Is(err, os.ErrNotExist) {
+			return config.Config{}, false, nil
+		}
+		return config.Config{}, false, fmt.Errorf("stat %s: %w", dbPath, err)
 	}
 	st, err := store.Open(dbPath)
 	if err != nil {
@@ -986,7 +995,10 @@ func loadConfigFromStore(cfgDir string) (config.Config, bool, error) {
 		return config.Config{}, false, err
 	}
 	if !ok && len(wsRecs) == 0 && len(tokRecs) == 0 {
-		done, _ := st.HasImportMarker(ctx, bundleConfigImportMarker)
+		done, merr := st.HasImportMarker(ctx, bundleConfigImportMarker)
+		if merr != nil {
+			return config.Config{}, false, fmt.Errorf("check import marker %s: %w", bundleConfigImportMarker, merr)
+		}
 		if !done {
 			return config.Config{}, false, nil
 		}
@@ -1001,13 +1013,14 @@ func loadConfigFromStore(cfgDir string) (config.Config, bool, error) {
 		sw := config.SavedWorkspace{Name: r.Name, Path: r.Path}
 		if r.SettingsJSON != "" {
 			var extra bundleWorkspaceExtra
-			if err := json.Unmarshal([]byte(r.SettingsJSON), &extra); err == nil {
-				sw.AllowSensitive = extra.AllowSensitive
-				sw.MaxFileBytes = extra.MaxFileBytes
-				sw.RunTier = extra.RunTier
-				sw.CustomAllow = extra.CustomAllow
-				sw.CustomDeny = extra.CustomDeny
+			if err := json.Unmarshal([]byte(r.SettingsJSON), &extra); err != nil {
+				return config.Config{}, false, fmt.Errorf("parse workspace %q settings_json: %w", r.Name, err)
 			}
+			sw.AllowSensitive = extra.AllowSensitive
+			sw.MaxFileBytes = extra.MaxFileBytes
+			sw.RunTier = extra.RunTier
+			sw.CustomAllow = extra.CustomAllow
+			sw.CustomDeny = extra.CustomDeny
 		}
 		c.Workspaces = append(c.Workspaces, sw)
 	}
@@ -1017,10 +1030,21 @@ func loadConfigFromStore(cfgDir string) (config.Config, bool, error) {
 	return c, true, nil
 }
 
-func saveConfigToStore(cfgDir string, c config.Config) error {
+func syncBundleToStore(
+	cfgDir string,
+	c config.Config,
+	replaceKeys bool,
+	apiKeys []store.APIKeyRecord,
+	replaceOAuth bool,
+	oauthLive []store.OAuthRefreshTokenRecord,
+	oauthCons []store.OAuthConsumedTokenRecord,
+) error {
 	dbPath := filepath.Join(cfgDir, store.DefaultDBFile)
 	if _, err := os.Stat(dbPath); err != nil {
-		return nil
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("stat %s: %w", dbPath, err)
 	}
 	st, err := store.Open(dbPath)
 	if err != nil {
@@ -1059,9 +1083,27 @@ func saveConfigToStore(cfgDir string, c config.Config) error {
 		}
 		tokRecs = append(tokRecs, store.ClientTokenRecord{Label: t.Label, TokenValue: t.Token})
 	}
+	markers := []string{bundleConfigImportMarker}
+	if replaceKeys {
+		markers = append(markers, "legacy_keys_json")
+	}
+	if replaceOAuth {
+		markers = append(markers, "legacy_oauth_tokens")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return st.SaveConfigAtomic(ctx, bundleConfigSettingKey, string(data), wsRecs, tokRecs)
+	return st.SyncBundleAtomic(ctx, store.BundleSyncInput{
+		ConfigKey:          bundleConfigSettingKey,
+		ConfigValueJSON:    string(data),
+		Workspaces:         wsRecs,
+		ClientTokens:       tokRecs,
+		ReplaceAPIKeys:     replaceKeys,
+		APIKeys:            apiKeys,
+		ReplaceOAuthTokens: replaceOAuth,
+		OAuthLive:          oauthLive,
+		OAuthConsumed:      oauthCons,
+		Markers:            markers,
+	}, time.Now().UTC())
 }
 
 func stripEnvKey(raw, target string, skipped []string) (string, []string) {

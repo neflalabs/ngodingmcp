@@ -92,6 +92,13 @@ type WorkspaceRootsEditor interface {
 	SaveRoots(roots []string) (WorkspaceList, error)
 }
 
+// WorkspaceRootsProvider is optionally implemented by Workspaces to expose
+// configured workspaceRoots and saved workspace paths without running discovery,
+// process listing, or session enumeration.
+type WorkspaceRootsProvider interface {
+	ConfiguredRootsAndSaved() (roots []string, savedPaths []string)
+}
+
 // WorkspaceInput is the body of a create or update request. Nil or zero
 // settings inherit the global defaults.
 type WorkspaceInput struct {
@@ -296,28 +303,40 @@ func (u *UI) resolveConfiguredRoots() ([]string, map[string]string) {
 	if u.workspaces == nil {
 		return nil, nil
 	}
-	list, err := u.workspaces.List()
-	if err != nil {
-		return nil, nil
+	var rawRoots []string
+	reg := make(map[string]string)
+	if rp, ok := u.workspaces.(WorkspaceRootsProvider); ok {
+		var savedPaths []string
+		rawRoots, savedPaths = rp.ConfiguredRootsAndSaved()
+		for _, p := range savedPaths {
+			if resolved, err := workspace.ResolveRoot(p); err == nil {
+				reg[resolved] = "saved"
+			}
+		}
+	} else {
+		list, err := u.workspaces.List()
+		if err != nil {
+			return nil, nil
+		}
+		rawRoots = list.WorkspaceRoots
+		for _, w := range list.Workspaces {
+			if resolved, err := workspace.ResolveRoot(w.Path); err == nil {
+				if w.Discovered {
+					if _, exists := reg[resolved]; !exists {
+						reg[resolved] = "discovered"
+					}
+				} else {
+					reg[resolved] = "saved"
+				}
+			}
+		}
 	}
 	var roots []string
-	seen := make(map[string]bool, len(list.WorkspaceRoots))
-	for _, r := range list.WorkspaceRoots {
+	seen := make(map[string]bool, len(rawRoots))
+	for _, r := range rawRoots {
 		if resolved, err := workspace.ResolveRoot(r); err == nil && !seen[resolved] {
 			seen[resolved] = true
 			roots = append(roots, resolved)
-		}
-	}
-	reg := make(map[string]string, len(list.Workspaces))
-	for _, w := range list.Workspaces {
-		if resolved, err := workspace.ResolveRoot(w.Path); err == nil {
-			if w.Discovered {
-				if _, exists := reg[resolved]; !exists {
-					reg[resolved] = "discovered"
-				}
-			} else {
-				reg[resolved] = "saved"
-			}
 		}
 	}
 	return roots, reg
@@ -512,8 +531,9 @@ func (u *UI) handleCreateWorkspaceDir(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scope := strings.ToLower(strings.TrimSpace(in.Scope))
+	var roots []string
 	if scope == "roots" {
-		roots, _ := u.resolveConfiguredRoots()
+		roots, _ = u.resolveConfiguredRoots()
 		if len(roots) > 0 && !isInsideAnyRoot(roots, parent) {
 			writeErr(w, errStr("parent folder is outside configured workspaceRoots"))
 			return
@@ -527,12 +547,9 @@ func (u *UI) handleCreateWorkspaceDir(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, errStr("path exists and is not a valid folder"))
 				return
 			}
-			if scope == "roots" {
-				roots, _ := u.resolveConfiguredRoots()
-				if len(roots) > 0 && !isInsideAnyRoot(roots, resolved) {
-					writeErr(w, errStr("folder escapes configured workspaceRoots"))
-					return
-				}
+			if scope == "roots" && len(roots) > 0 && !isInsideAnyRoot(roots, resolved) {
+				writeErr(w, errStr("folder escapes configured workspaceRoots"))
+				return
 			}
 			writeJSON(w, http.StatusOK, map[string]string{"path": resolved})
 			return

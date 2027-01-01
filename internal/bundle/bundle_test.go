@@ -4,14 +4,22 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"ngodingmcp/internal/config"
+	"ngodingmcp/internal/store"
+
+	_ "modernc.org/sqlite"
 )
 
 func TestExportAndImportRoundTrip(t *testing.T) {
@@ -174,5 +182,131 @@ func TestRejectsTraversalAndSymlink(t *testing.T) {
 	}
 	if _, err := Inspect(makeArchive("processes.json", tar.TypeReg)); !errors.Is(err, ErrInvalidBundle) {
 		t.Fatalf("expected ErrInvalidBundle for disallowed file, got %v", err)
+	}
+}
+
+func makeValidBundle(t *testing.T, files map[string][]byte) string {
+	t.Helper()
+	sums := make(map[string]string, len(files))
+	for name, data := range files {
+		h := sha256.Sum256(data)
+		sums[name] = hex.EncodeToString(h[:])
+	}
+	manifest, err := json.MarshalIndent(Manifest{
+		Schema:    SchemaVersion,
+		CreatedAt: time.Now().UTC(),
+		Version:   "test",
+		Files:     sums,
+	}, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gw)
+	write := func(name string, data []byte) {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o600, Size: int64(len(data))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(ManifestFile, manifest)
+	for name, data := range files {
+		write(name, data)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "bundle.tar.gz")
+	if err := os.WriteFile(p, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestImportSQLiteRollbackOnKeysFailure(t *testing.T) {
+	cfgDir := t.TempDir()
+	dbPath := filepath.Join(cfgDir, store.DefaultDBFile)
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	oldCfg := `{"root":"/local/root","addr":"127.0.0.1:8080","token":"old-token","allowSensitive":false}`
+	if err := st.SaveConfigAtomic(ctx, bundleConfigSettingKey, oldCfg, nil, []store.ClientTokenRecord{{Label: "local", TokenValue: "tok-old"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReplaceAPIKeysAtomic(ctx, []store.APIKeyRecord{{ID: "k-old", Name: "old", Prefix: "p", KeyHash: "hash-old", Scopes: []string{"workspace:read"}}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+	if err := os.WriteFile(filepath.Join(cfgDir, "config.json"), []byte(oldCfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	archive := makeValidBundle(t, map[string][]byte{
+		PortableConfigFile: []byte(`{"allowSensitive":true,"token":"new-token","clientTokens":[{"label":"new","token":"tok-new"}]}`),
+		"keys.json":        []byte(`{invalid-json`),
+	})
+
+	if _, err := Import(ImportOptions{ConfigDir: cfgDir, ArchivePath: archive}); err == nil {
+		t.Fatal("expected Import to fail on invalid keys.json")
+	}
+
+	st, err = store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	rec, ok, err := st.GetSetting(ctx, bundleConfigSettingKey)
+	if err != nil || !ok {
+		t.Fatalf("GetSetting = (%v, %v, %v)", rec, ok, err)
+	}
+	if strings.Contains(rec.ValueJSON, "new-token") {
+		t.Fatalf("F-01 reproduced: SQLite settings committed despite failed Import: %s", rec.ValueJSON)
+	}
+	toks, err := st.ListClientTokens(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(toks) != 1 || toks[0].Label != "local" {
+		t.Fatalf("F-01 reproduced: SQLite client_tokens mutated despite failed Import: %+v", toks)
+	}
+}
+
+func TestExportSQLiteFailsClosedOnImportMarkerError(t *testing.T) {
+	cfgDir := t.TempDir()
+	dbPath := filepath.Join(cfgDir, store.DefaultDBFile)
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+
+	// Drop import_markers so HasImportMarker returns a SQLite error.
+	rawDB, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rawDB.Exec("DROP TABLE import_markers"); err != nil {
+		_ = rawDB.Close()
+		t.Fatal(err)
+	}
+	_ = rawDB.Close()
+
+	if err := os.WriteFile(filepath.Join(cfgDir, "config.json"), []byte(`{"token":"stale-disk"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfgDir, "keys.json"), []byte(`{"keys":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "export.tar.gz")
+	if _, err := Export(ExportOptions{ConfigDir: cfgDir, OutPath: out}); err == nil {
+		t.Fatal("F-02 reproduced: Export succeeded by silently swallowing HasImportMarker error")
 	}
 }

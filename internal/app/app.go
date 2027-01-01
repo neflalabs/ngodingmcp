@@ -126,12 +126,18 @@ type Server struct {
 
 // New prepares a Server. The workspace root is created if missing, and a random
 // token is generated when cfg.Token is empty.
-func New(cfg Config) (*Server, error) {
+func New(cfg Config) (_ *Server, retErr error) {
 	cfg = cfg.withDefaults()
 	core, err := NewCore(cfg)
 	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		if retErr != nil && core.Store != nil {
+			config.SetBackend(nil)
+			_ = core.Store.Close()
+		}
+	}()
 	logger, ws := core.Logger, core.Workspace
 
 	token := strings.TrimSpace(cfg.Token)

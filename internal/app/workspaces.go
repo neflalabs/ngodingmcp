@@ -388,6 +388,18 @@ func (m *workspaceManager) sessionInfoLocked(ctx context.Context, saved []config
 	}
 }
 
+func (m *workspaceManager) ConfiguredRootsAndSaved() ([]string, []string) {
+	cfg := m.store.Load()
+	roots := append([]string(nil), cfg.WorkspaceRoots...)
+	saved := make([]string, 0, len(cfg.Workspaces))
+	for _, w := range cfg.Workspaces {
+		if w.Path != "" {
+			saved = append(saved, w.Path)
+		}
+	}
+	return roots, saved
+}
+
 func (m *workspaceManager) List() (webui.WorkspaceList, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

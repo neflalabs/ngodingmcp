@@ -151,7 +151,7 @@ func (cfg Config) withDefaults() Config {
 
 // NewCore prepares an MCP runtime without starting a listener or wiring any
 // UI/auth layer. The caller can serve the returned MCPServer over any transport.
-func NewCore(cfg Config) (*Core, error) {
+func NewCore(cfg Config) (_ *Core, retErr error) {
 	cfg = cfg.withDefaults()
 
 	// The logger is now built by mayamcp's level-B helper; behaviour is the
@@ -224,6 +224,12 @@ func NewCore(cfg Config) (*Core, error) {
 				return dbStore.InsertSystemLogs(ctx, recs)
 			})
 			config.SetBackend(newStoreConfigBackend(dbStore))
+			defer func() {
+				if retErr != nil {
+					config.SetBackend(nil)
+					_ = dbStore.Close()
+				}
+			}()
 		}
 	}
 

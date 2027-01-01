@@ -20,7 +20,8 @@ import (
 const passwordUsage = `usage: ngodingmcp password <set|reset> [flags]
 
 Manage the dedicated Web UI Admin Password (stored as PBKDF2-HMAC-SHA256 hash
-in config.json). Machine access (/mcp) uses API keys or client tokens instead.
+in SQLite, or config.json when SQLite is disabled). Machine access (/mcp) uses
+API keys or client tokens instead.
 
 Subcommands:
   set [--stdin]    Set or replace the admin password (8-128 characters, spaces allowed)
