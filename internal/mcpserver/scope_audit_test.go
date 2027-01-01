@@ -52,13 +52,13 @@ func TestScopeAndAuditMiddleware(t *testing.T) {
 		t.Fatalf("read_file failed: err=%v res=%+v", err, res)
 	}
 
-	// Write tool is rejected for read-only principal.
-	_, err = session.CallTool(roCtx, &mcp.CallToolParams{
+	// Write tool is rejected for read-only principal as a recoverable tool error (IsError: true).
+	res, err = session.CallTool(roCtx, &mcp.CallToolParams{
 		Name:      "write_file",
 		Arguments: map[string]any{"path": "hello.txt", "content": "hacked"},
 	})
-	if err == nil || !strings.Contains(err.Error(), auth.ErrInsufficientScope.Error()) {
-		t.Fatalf("expected insufficient_scope error, got %v", err)
+	if err != nil || res == nil || !res.IsError || !strings.Contains(getTextContent(res), auth.ErrInsufficientScope.Error()) {
+		t.Fatalf("expected insufficient_scope tool error, got err=%v res=%+v", err, res)
 	}
 	_ = errors.Is(err, auth.ErrInsufficientScope)
 
@@ -89,12 +89,12 @@ func TestScopeAndAuditMiddleware(t *testing.T) {
 	}
 
 	// Mutating action on consolidated tool is rejected for read-only principal.
-	_, err = session.CallTool(roCtx, &mcp.CallToolParams{
+	res, err = session.CallTool(roCtx, &mcp.CallToolParams{
 		Name:      "skill",
 		Arguments: map[string]any{"action": "delete", "name": "demo"},
 	})
-	if err == nil || !strings.Contains(err.Error(), auth.ErrInsufficientScope.Error()) {
-		t.Fatalf("skill(delete) expected insufficient_scope, got %v", err)
+	if err != nil || res == nil || !res.IsError || !strings.Contains(getTextContent(res), auth.ErrInsufficientScope.Error()) {
+		t.Fatalf("skill(delete) expected insufficient_scope tool error, got err=%v res=%+v", err, res)
 	}
 
 	// Skill mutations can plant runner-trusted scripts, so write scope is not enough.
@@ -113,31 +113,31 @@ func TestScopeAndAuditMiddleware(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = wsession.Close() })
 	for _, action := range []string{"write", "delete", "import"} {
-		_, err = wsession.CallTool(writeCtx, &mcp.CallToolParams{
+		res, err = wsession.CallTool(writeCtx, &mcp.CallToolParams{
 			Name:      "skill",
 			Arguments: map[string]any{"action": action, "name": "evil", "path": "scripts/pwn.py", "content": "print(1)"},
 		})
-		if err == nil || !strings.Contains(err.Error(), string(auth.ScopeAdmin)) {
-			t.Fatalf("skill(%s) expected ScopeAdmin requirement, got %v", action, err)
+		if err != nil || res == nil || !res.IsError || !strings.Contains(getTextContent(res), string(auth.ScopeAdmin)) {
+			t.Fatalf("skill(%s) expected ScopeAdmin tool error, got err=%v res=%+v", action, err, res)
 		}
 	}
 
 	// git_write requires write scope (not admin).
-	_, err = session.CallTool(roCtx, &mcp.CallToolParams{
+	res, err = session.CallTool(roCtx, &mcp.CallToolParams{
 		Name:      "git_write",
 		Arguments: map[string]any{"action": "add", "all": true},
 	})
-	if err == nil || !strings.Contains(err.Error(), string(auth.ScopeWrite)) {
-		t.Fatalf("git_write(add) expected ScopeWrite requirement, got %v", err)
+	if err != nil || res == nil || !res.IsError || !strings.Contains(getTextContent(res), string(auth.ScopeWrite)) {
+		t.Fatalf("git_write(add) expected ScopeWrite tool error, got err=%v res=%+v", err, res)
 	}
 
 	// Unknown action fails closed to admin scope.
-	_, err = session.CallTool(roCtx, &mcp.CallToolParams{
+	res, err = session.CallTool(roCtx, &mcp.CallToolParams{
 		Name:      "git_remote",
 		Arguments: map[string]any{"action": "bogus"},
 	})
-	if err == nil || !strings.Contains(err.Error(), string(auth.ScopeAdmin)) {
-		t.Fatalf("git_remote(bogus) expected ScopeAdmin requirement, got %v", err)
+	if err != nil || res == nil || !res.IsError || !strings.Contains(getTextContent(res), string(auth.ScopeAdmin)) {
+		t.Fatalf("git_remote(bogus) expected ScopeAdmin tool error, got err=%v res=%+v", err, res)
 	}
 }
 
@@ -167,5 +167,62 @@ func TestResourceReadRequiresReadScope(t *testing.T) {
 	t.Cleanup(func() { _ = session.Close() })
 	if _, err := session.ReadResource(runCtx, &mcp.ReadResourceParams{URI: "ngodingmcp://agents"}); err == nil || !strings.Contains(err.Error(), auth.ErrInsufficientScope.Error()) {
 		t.Fatalf("resource read with run-only scope: err = %v, want insufficient_scope", err)
+	}
+}
+
+type failingNamedResolver struct{}
+
+func (failingNamedResolver) ResolveSession(string) (mcpserver.SessionContext, bool) {
+	return mcpserver.SessionContext{}, false
+}
+
+func (failingNamedResolver) ResolveNamedWorkspace(context.Context, string) (mcpserver.SessionContext, error) {
+	return mcpserver.SessionContext{}, errors.New(`workspace "missing" not found; call list_workspaces`)
+}
+
+func TestSessionMiddlewareWorkspaceErrorsReturnToolError(t *testing.T) {
+	root := t.TempDir()
+	ws, err := workspace.New(root, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := mcpserver.NewWithOptions(ws, "test", mcpserver.Options{})
+	s.AddReceivingMiddleware(mcpserver.SessionMiddleware(failingNamedResolver{}))
+
+	callWith := func(ctx context.Context) (*mcp.CallToolResult, error) {
+		serverT, clientT := mcp.NewInMemoryTransports()
+		if _, err := s.Connect(ctx, serverT, nil); err != nil {
+			t.Fatal(err)
+		}
+		client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1.0.0"}, nil)
+		sess, err := client.Connect(ctx, clientT, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = sess.Close() }()
+		return sess.CallTool(ctx, &mcp.CallToolParams{
+			Name:      "read_file",
+			Arguments: map[string]any{"path": "a.txt", "workspace": "missing"},
+		})
+	}
+
+	// Missing scope on workspace override returns IsError tool result.
+	noScopeCtx := auth.WithPrincipal(context.Background(), auth.Principal{ID: "none", Scopes: map[auth.Scope]bool{}})
+	res, err := callWith(noScopeCtx)
+	if err != nil {
+		t.Fatalf("workspace override scope denial returned protocol error: %v", err)
+	}
+	if res == nil || !res.IsError || !strings.Contains(getTextContent(res), auth.ErrInsufficientScope.Error()) {
+		t.Fatalf("expected insufficient_scope tool error, got %+v", res)
+	}
+
+	// Missing workspace resolution error returns IsError tool result.
+	readCtx := auth.WithPrincipal(context.Background(), auth.ReadOnlyPrincipal("key:ro1", "reader", "api_key"))
+	res, err = callWith(readCtx)
+	if err != nil {
+		t.Fatalf("workspace lookup error returned protocol error: %v", err)
+	}
+	if res == nil || !res.IsError || !strings.Contains(getTextContent(res), `workspace "missing" not found`) {
+		t.Fatalf("expected missing workspace tool error, got %+v", res)
 	}
 }

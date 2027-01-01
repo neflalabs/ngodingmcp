@@ -11,6 +11,16 @@ import (
 	"ngodingmcp/internal/auth"
 )
 
+// toolErrorResult packs an error into a CallToolResult with IsError set so
+// MCP clients treat rejected tool calls as recoverable tool errors instead of
+// JSON-RPC protocol errors.
+func toolErrorResult(err error) *mcp.CallToolResult {
+	return &mcp.CallToolResult{
+		IsError: true,
+		Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}},
+	}
+}
+
 func parseToolAction(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
@@ -157,7 +167,7 @@ func scopeMiddleware(requirePrincipal bool) mcp.Middleware {
 			}
 			needed := toolScopeForCall(r.Params.Name, r.Params.Arguments)
 			if !p.Has(needed) {
-				return nil, fmt.Errorf("%w: tool %q requires %s", auth.ErrInsufficientScope, r.Params.Name, needed)
+				return toolErrorResult(fmt.Errorf("%w: tool %q requires %s", auth.ErrInsufficientScope, r.Params.Name, needed)), nil
 			}
 			return next(ctx, method, req)
 		}

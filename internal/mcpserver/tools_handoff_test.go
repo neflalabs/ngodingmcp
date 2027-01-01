@@ -3,7 +3,6 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,7 +40,7 @@ func TestHandoffToolScope(t *testing.T) {
 	handler := mw(func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		return &mcp.CallToolResult{}, nil
 	})
-	call := func(p auth.Principal, args string) error {
+	call := func(p auth.Principal, args string) (*mcp.CallToolResult, error) {
 		ctx := auth.WithPrincipal(context.Background(), p)
 		req := &mcp.CallToolRequest{
 			Params: &mcp.CallToolParamsRaw{
@@ -49,34 +48,47 @@ func TestHandoffToolScope(t *testing.T) {
 				Arguments: json.RawMessage(args),
 			},
 		}
-		_, err := handler(ctx, "tools/call", req)
-		return err
+		res, err := handler(ctx, "tools/call", req)
+		if res == nil {
+			return nil, err
+		}
+		return res.(*mcp.CallToolResult), err
+	}
+	wantDenied := func(label string, res *mcp.CallToolResult, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: expected IsError tool result, got protocol err: %v", label, err)
+		}
+		if res == nil || !res.IsError || len(res.Content) == 0 {
+			t.Fatalf("%s: expected IsError tool result, got: %+v", label, res)
+		}
+		tc, ok := res.Content[0].(*mcp.TextContent)
+		if !ok || !strings.Contains(tc.Text, auth.ErrInsufficientScope.Error()) {
+			t.Fatalf("%s: expected insufficient_scope message, got: %+v", label, res.Content[0])
+		}
 	}
 
 	readP := auth.Principal{ID: "reader", Scopes: map[auth.Scope]bool{auth.ScopeRead: true}}
 	writeP := auth.Principal{ID: "writer", Scopes: map[auth.Scope]bool{auth.ScopeRead: true, auth.ScopeWrite: true}}
 	adminP := auth.Principal{ID: "admin", Scopes: map[auth.Scope]bool{auth.ScopeAdmin: true}}
 
-	if err := call(readP, `{"action":"get"}`); err != nil {
-		t.Fatalf("read principal should allow get: %v", err)
+	if res, err := call(readP, `{"action":"get"}`); err != nil || (res != nil && res.IsError) {
+		t.Fatalf("read principal should allow get: err=%v res=%+v", err, res)
 	}
-	if err := call(readP, `{"action":"save","summary":"x"}`); !errors.Is(err, auth.ErrInsufficientScope) {
-		t.Fatalf("read principal should deny save, got: %v", err)
+	res, err := call(readP, `{"action":"save","summary":"x"}`)
+	wantDenied("read principal should deny save", res, err)
+	res, err = call(readP, `{"action":"clear"}`)
+	wantDenied("read principal should deny clear", res, err)
+	if res, err := call(writeP, `{"action":"save","summary":"x"}`); err != nil || (res != nil && res.IsError) {
+		t.Fatalf("write principal should allow save: err=%v res=%+v", err, res)
 	}
-	if err := call(readP, `{"action":"clear"}`); !errors.Is(err, auth.ErrInsufficientScope) {
-		t.Fatalf("read principal should deny clear, got: %v", err)
+	if res, err := call(writeP, `{"action":"clear"}`); err != nil || (res != nil && res.IsError) {
+		t.Fatalf("write principal should allow clear: err=%v res=%+v", err, res)
 	}
-	if err := call(writeP, `{"action":"save","summary":"x"}`); err != nil {
-		t.Fatalf("write principal should allow save: %v", err)
-	}
-	if err := call(writeP, `{"action":"clear"}`); err != nil {
-		t.Fatalf("write principal should allow clear: %v", err)
-	}
-	if err := call(writeP, `{"action":"bogus"}`); !errors.Is(err, auth.ErrInsufficientScope) {
-		t.Fatalf("write principal should deny unknown action, got: %v", err)
-	}
-	if err := call(adminP, `{"action":"bogus"}`); err != nil {
-		t.Fatalf("admin principal should pass unknown action to handler: %v", err)
+	res, err = call(writeP, `{"action":"bogus"}`)
+	wantDenied("write principal should deny unknown action", res, err)
+	if res, err := call(adminP, `{"action":"bogus"}`); err != nil || (res != nil && res.IsError) {
+		t.Fatalf("admin principal should pass unknown action to handler: err=%v res=%+v", err, res)
 	}
 }
 

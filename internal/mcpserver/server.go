@@ -179,18 +179,23 @@ func NewWithOptions(ws Workspace, version string, opts Options) *mcp.Server {
 	RegisterResources(s, ws, opts)
 	RegisterTools(s, ws, opts)
 
-	// Middleware: scrub host absolute paths from every failed tool result,
-	// hold the workspace for the whole call (a Web UI switch waits for it),
-	// then (optionally) log one activity line per call.
-	s.AddReceivingMiddleware(scopeMiddleware(false))
-	s.AddReceivingMiddleware(holdWorkspaceMiddleware(ws))
-	s.AddReceivingMiddleware(safeErrorMiddleware(ws))
-	if opts.Logger != nil {
-		s.AddReceivingMiddleware(activityMiddleware(opts.Logger, namespace))
-	}
+	// Middleware is passed in a single variadic call so the first element runs
+	// outermost: audit and activity record calls rejected by scopeMiddleware,
+	// and holdWorkspaceMiddleware wraps safeErrorMiddleware so path scrubbing
+	// runs while the workspace is still held.
+	var mw []mcp.Middleware
 	if opts.Audit != nil {
-		s.AddReceivingMiddleware(auditMiddleware(opts.Audit, namespace, ws.Root()))
+		mw = append(mw, auditMiddleware(opts.Audit, namespace, ws.Root()))
 	}
+	if opts.Logger != nil {
+		mw = append(mw, activityMiddleware(opts.Logger, namespace))
+	}
+	mw = append(mw,
+		scopeMiddleware(false),
+		holdWorkspaceMiddleware(ws),
+		safeErrorMiddleware(ws),
+	)
+	s.AddReceivingMiddleware(mw...)
 
 	return s
 }

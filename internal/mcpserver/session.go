@@ -158,12 +158,12 @@ func SessionMiddleware(resolver SessionResolver) mcp.Middleware {
 							// before honoring a per-call workspace override; ResolveNamedWorkspace
 							// also receives ctx for any further ACL checks.
 							if p, hasP := auth.PrincipalFrom(ctx); hasP && !p.Has(auth.ScopeRead) && !p.Has(auth.ScopeWrite) && !p.Has(auth.ScopeAdmin) {
-								return nil, fmt.Errorf("%w: workspace override denied", auth.ErrInsufficientScope)
+								return toolErrorResult(fmt.Errorf("%w: workspace override denied", auth.ErrInsufficientScope)), nil
 							}
 							if nr, ok := resolver.(NamedWorkspaceResolver); ok {
 								target, err := nr.ResolveNamedWorkspace(ctx, wsName)
 								if err != nil {
-									return nil, err
+									return toolErrorResult(err), nil
 								}
 								target.ID = sid
 								ctx = WithSessionContext(ctx, &target)

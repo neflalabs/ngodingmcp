@@ -79,7 +79,9 @@
   },
   {
     "annotations": {
-      "idempotentHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
       "readOnlyHint": true
     },
     "description": "Estimate tokens (bytes/4) without returning contents; dependency/cache dirs are skipped.",
@@ -265,7 +267,9 @@
   },
   {
     "annotations": {
-      "idempotentHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
       "readOnlyHint": true
     },
     "description": "File or directory metadata: size, modified time, line count.",
@@ -314,7 +318,9 @@
   },
   {
     "annotations": {
-      "idempotentHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
       "readOnlyHint": true
     },
     "description": "Summarize changes with --stat by default; full=true or a path returns the patch. Sensitive files are excluded.",
@@ -348,7 +354,9 @@
   },
   {
     "annotations": {
-      "idempotentHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
       "readOnlyHint": true
     },
     "description": "Recent commits, one line each (default 10); body=true adds commit bodies. Optionally for one path.",
@@ -434,7 +442,9 @@
   },
   {
     "annotations": {
-      "idempotentHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
       "readOnlyHint": true
     },
     "description": "`git status --short --branch`; sensitive files are hidden.",
@@ -722,7 +732,9 @@
   },
   {
     "annotations": {
-      "idempotentHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
       "readOnlyHint": true
     },
     "description": "List files, one level or recursively; recursive caps at 300 entries (depth/max_entries tune it).",
@@ -752,7 +764,9 @@
   },
   {
     "annotations": {
-      "idempotentHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
       "readOnlyHint": true
     },
     "description": "List recent workspace file changes.",
@@ -774,7 +788,9 @@
   },
   {
     "annotations": {
-      "idempotentHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
       "readOnlyHint": true
     },
     "description": "List saved workspaces (name, active status for this session, missing status) and any running background processes. Host paths are not exposed.",
@@ -839,7 +855,9 @@
   },
   {
     "annotations": {
-      "idempotentHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
       "readOnlyHint": true
     },
     "description": "List top-level symbols with line ranges; Go AST plus a JS/TS fallback.",
@@ -953,7 +971,9 @@
   },
   {
     "annotations": {
-      "idempotentHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
       "readOnlyHint": true
     },
     "description": "Compact directory tree honoring .gitignore.",
@@ -979,7 +999,9 @@
   },
   {
     "annotations": {
-      "idempotentHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
       "readOnlyHint": true
     },
     "description": "Read text as numbered lines; offset/limit slice, if_changed_since skips unchanged.",
@@ -1012,7 +1034,9 @@
   },
   {
     "annotations": {
-      "idempotentHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
       "readOnlyHint": true
     },
     "description": "Read several files or ranges in one call; total content capped (default 64 KiB).",
@@ -1065,7 +1089,9 @@
   },
   {
     "annotations": {
-      "idempotentHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
       "readOnlyHint": true
     },
     "description": "Read one top-level function or type by name.",
@@ -1296,7 +1322,9 @@
   },
   {
     "annotations": {
-      "idempotentHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
       "readOnlyHint": true
     },
     "description": "Regex search over file contents, grouped by file (default 30 matches; dependency/cache dirs skipped).",
@@ -1337,7 +1365,9 @@
   },
   {
     "annotations": {
-      "idempotentHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
       "readOnlyHint": true
     },
     "description": "Identify this MCP session: short session ID, token label (if any), and active workspace name. Host paths are not exposed.",
@@ -1502,7 +1532,9 @@
   },
   {
     "annotations": {
-      "idempotentHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
       "readOnlyHint": true
     },
     "description": "Workspace totals: files, lines, bytes, per-extension breakdown, largest and newest files.",

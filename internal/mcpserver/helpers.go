@@ -22,8 +22,15 @@ func textResult(text string) *mcp.CallToolResult {
 func boolPtr(b bool) *bool { return &b }
 
 // readOnly marks a tool that never changes the workspace or any process.
+// Set all hint fields explicitly so clients do not fall back to MCP defaults
+// (destructiveHint=true, openWorldHint=true).
 func readOnly() *mcp.ToolAnnotations {
-	return &mcp.ToolAnnotations{ReadOnlyHint: true}
+	return &mcp.ToolAnnotations{
+		ReadOnlyHint:    true,
+		DestructiveHint: boolPtr(false),
+		IdempotentHint:  true,
+		OpenWorldHint:   boolPtr(false),
+	}
 }
 
 // destructive marks a tool that may overwrite or remove existing data.
