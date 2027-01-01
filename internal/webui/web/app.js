@@ -1136,6 +1136,7 @@ if ($("btnSaveAdminPassword")) {
       const res = await api("/settings/password", {
         method: "POST",
         body: JSON.stringify({ currentPassword, newPassword }),
+        redirectOn401: false,
       });
       if ($("settingsCurrentPassword")) $("settingsCurrentPassword").value = "";
       if ($("settingsNewPassword")) $("settingsNewPassword").value = "";
