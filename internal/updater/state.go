@@ -30,15 +30,29 @@ func DefaultStatePath() (string, error) {
 }
 
 func (m *Manager) loadState() {
-	if m.statePath == "" {
-		return
-	}
-	data, err := os.ReadFile(m.statePath)
-	if err != nil {
-		if !os.IsNotExist(err) {
+	var data []byte
+	var err error
+	if m.stateStore != nil {
+		var ok bool
+		data, ok, err = m.stateStore.Load()
+		if err != nil {
 			m.logger.Warn("load updater state failed", "err", err)
+			return
 		}
-		return
+		if !ok || len(data) == 0 {
+			return
+		}
+	} else {
+		if m.statePath == "" {
+			return
+		}
+		data, err = os.ReadFile(m.statePath)
+		if err != nil {
+			if !os.IsNotExist(err) {
+				m.logger.Warn("load updater state failed", "err", err)
+			}
+			return
+		}
 	}
 	var st persistedState
 	if err := json.Unmarshal(data, &st); err != nil {
@@ -65,7 +79,7 @@ func (m *Manager) loadState() {
 }
 
 func (m *Manager) saveState() {
-	if m.statePath == "" {
+	if m.stateStore == nil && m.statePath == "" {
 		return
 	}
 	m.mu.RLock()
@@ -84,6 +98,12 @@ func (m *Manager) saveState() {
 		return
 	}
 	data = append(data, '\n')
+	if m.stateStore != nil {
+		if err := m.stateStore.Save(data); err != nil {
+			m.logger.Warn("save updater state failed", "err", err)
+		}
+		return
+	}
 	dir := filepath.Dir(m.statePath)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		m.logger.Warn("create updater state dir failed", "err", err)

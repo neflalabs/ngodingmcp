@@ -323,7 +323,13 @@ func NewCore(cfg Config) (*Core, error) {
 
 	sessions := newSessionRegistry()
 	if cfgPath, err := config.Path(); err == nil {
-		sessions.setStorePath(filepath.Join(filepath.Dir(cfgPath), "mcp-sessions.json"))
+		legacySessionsPath := filepath.Join(filepath.Dir(cfgPath), "mcp-sessions.json")
+		if dbStore != nil {
+			importLegacyMCPSessions(dbStore, legacySessionsPath, logger)
+			sessions.setStore(&mcpSessionSink{db: dbStore})
+		} else {
+			sessions.setStorePath(legacySessionsPath)
+		}
 		if err := sessions.load(); err != nil && logger != nil {
 			logger.Warn("load sessions store", "err", err)
 		}
@@ -478,13 +484,24 @@ func NewCore(cfg Config) (*Core, error) {
 		toolCount = 0
 	}
 
-	statePath, stateErr := updater.DefaultStatePath()
-	if stateErr != nil {
-		logger.Warn("updater state disabled", "err", stateErr)
+	var statePath string
+	var stateStore updater.StateStore
+	if dbStore != nil {
+		if sp, serr := updater.DefaultStatePath(); serr == nil {
+			importLegacyUpdaterState(dbStore, sp, logger)
+		}
+		stateStore = &updaterStateSink{db: dbStore}
+	} else {
+		var stateErr error
+		statePath, stateErr = updater.DefaultStatePath()
+		if stateErr != nil {
+			logger.Warn("updater state disabled", "err", stateErr)
+		}
 	}
 	upd := updater.New(updater.Options{
-		Logger:    logger,
-		StatePath: statePath,
+		Logger:     logger,
+		StatePath:  statePath,
+		StateStore: stateStore,
 		InUnit:    func() bool { return selfrestart.InUnit("/proc/self/cgroup", selfrestart.Unit) },
 		Restart:   restarter.Schedule,
 		AutoCheck: func() bool {

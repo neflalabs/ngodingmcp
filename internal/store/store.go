@@ -429,6 +429,27 @@ CREATE TABLE IF NOT EXISTS client_tokens (
 );
 `,
 	},
+	{
+		version: 7,
+		name:    "runtime_state_tables",
+		sql: `
+CREATE TABLE IF NOT EXISTS updater_state (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    state_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS mcp_sessions (
+    session_id TEXT PRIMARY KEY,
+    root       TEXT NOT NULL,
+    name       TEXT,
+    label      TEXT,
+    explicit   INTEGER NOT NULL DEFAULT 0 CHECK (explicit IN (0,1)),
+    last_seen  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mcp_sessions_last_seen ON mcp_sessions(last_seen);
+`,
+	},
 }
 
 func (s *Store) migrate(ctx context.Context) error {

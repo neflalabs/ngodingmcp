@@ -59,6 +59,7 @@ type persistedSession struct {
 type sessionSnapshot struct {
 	seq      uint64
 	path     string
+	store    sessionStore
 	sessions map[string]persistedSession
 }
 
@@ -72,6 +73,7 @@ type sessionRegistry struct {
 	subs         map[chan struct{}]struct{}
 	now          func() time.Time
 	filePath     string
+	store        sessionStore
 }
 
 func newSessionRegistry() *sessionRegistry {
@@ -88,22 +90,36 @@ func (r *sessionRegistry) setStorePath(path string) {
 	r.filePath = path
 }
 
+func (r *sessionRegistry) setStore(s sessionStore) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.store = s
+}
+
 func (r *sessionRegistry) load() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.filePath == "" {
-		return nil
-	}
-	data, err := os.ReadFile(r.filePath)
-	if err != nil {
-		if os.IsNotExist(err) {
+	var saved map[string]persistedSession
+	if r.store != nil {
+		var err error
+		saved, err = r.store.Load()
+		if err != nil {
+			return err
+		}
+	} else {
+		if r.filePath == "" {
 			return nil
 		}
-		return err
-	}
-	var saved map[string]persistedSession
-	if err := json.Unmarshal(data, &saved); err != nil {
-		return err
+		data, err := os.ReadFile(r.filePath)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		if err := json.Unmarshal(data, &saved); err != nil {
+			return err
+		}
 	}
 	for id, s := range saved {
 		if id == "" || s.Root == "" {
@@ -124,7 +140,7 @@ func (r *sessionRegistry) load() error {
 // snapshotLocked copies the current session map for off-lock persistence.
 // Caller must hold r.mu.
 func (r *sessionRegistry) snapshotLocked() sessionSnapshot {
-	if r.filePath == "" {
+	if r.store == nil && r.filePath == "" {
 		return sessionSnapshot{}
 	}
 	out := make(map[string]persistedSession, len(r.sessions))
@@ -138,18 +154,25 @@ func (r *sessionRegistry) snapshotLocked() sessionSnapshot {
 		}
 	}
 	r.saveSeq++
-	return sessionSnapshot{seq: r.saveSeq, path: r.filePath, sessions: out}
+	return sessionSnapshot{seq: r.saveSeq, path: r.filePath, store: r.store, sessions: out}
 }
 
-// writeSnapshot atomically writes snap to disk without holding r.mu, skipping
+// writeSnapshot atomically persists snap without holding r.mu, skipping
 // snapshots older than lastSavedSeq.
 func (r *sessionRegistry) writeSnapshot(snap sessionSnapshot) error {
-	if snap.path == "" || snap.sessions == nil {
+	if (snap.store == nil && snap.path == "") || snap.sessions == nil {
 		return nil
 	}
 	r.saveMu.Lock()
 	defer r.saveMu.Unlock()
 	if snap.seq <= r.lastSavedSeq {
+		return nil
+	}
+	if snap.store != nil {
+		if err := snap.store.Save(snap.sessions); err != nil {
+			return err
+		}
+		r.lastSavedSeq = snap.seq
 		return nil
 	}
 	data, err := json.MarshalIndent(snap.sessions, "", "  ")

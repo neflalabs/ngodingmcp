@@ -561,6 +561,13 @@ func (s *Server) runRetentionPass(parent context.Context) {
 	} else if n > 0 && s.logger != nil {
 		s.logger.Info("cleaned expired oauth tokens", "count", n)
 	}
+	if n, merr := s.store.DeleteExpiredMCPSessions(retCtx, time.Now().Add(-defaultSessionTTL)); merr != nil {
+		if s.logger != nil {
+			s.logger.Warn("expired mcp_sessions cleanup failed", "err", merr)
+		}
+	} else if n > 0 && s.logger != nil {
+		s.logger.Info("cleaned expired mcp_sessions", "count", n)
+	}
 }
 
 // Shutdown gracefully stops the server and every background process it owns.

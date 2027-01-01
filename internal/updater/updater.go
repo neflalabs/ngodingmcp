@@ -60,6 +60,12 @@ type ApplyResult struct {
 	Message    string `json:"message"`
 }
 
+// StateStore optionally persists updater metadata outside the local JSON file.
+type StateStore interface {
+	Load() ([]byte, bool, error)
+	Save([]byte) error
+}
+
 // Options configures a Manager.
 type Options struct {
 	Repo          string
@@ -75,6 +81,7 @@ type Options struct {
 	AutoCheck     func() bool
 	CheckInterval time.Duration
 	StatePath     string
+	StateStore    StateStore
 	Logger        *slog.Logger
 	Testing       TestingOptions
 }
@@ -95,6 +102,7 @@ type Manager struct {
 	interval      time.Duration
 	logger        *slog.Logger
 	statePath     string
+	stateStore    StateStore
 	metaClient    *httpClient
 	dlClient      *httpClient
 
@@ -184,6 +192,7 @@ func New(opts Options) *Manager {
 		interval:      interval,
 		logger:        logger,
 		statePath:     strings.TrimSpace(opts.StatePath),
+		stateStore:    opts.StateStore,
 		metaClient:    newHTTPClient(DefaultCheckTimeout, opts.Testing),
 		dlClient:      newHTTPClient(DefaultDownloadTimeout, opts.Testing),
 	}
