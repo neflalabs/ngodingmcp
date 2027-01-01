@@ -161,11 +161,7 @@ func TestSwitchSwitchesChangeHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pathA, err := changehistory.DefaultHistoryPath(rootA)
-	if err != nil {
-		t.Fatal(err)
-	}
-	bufA, err := changehistory.New(changehistory.Options{Path: pathA})
+	bufA, err := changehistory.New(changehistory.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

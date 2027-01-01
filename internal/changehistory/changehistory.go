@@ -1,14 +1,11 @@
 // Package changehistory stores a bounded, chronological history of workspace
 // code mutations (create, edit, delete, rename, move, copy, mkdir) with compact unified
-// diffs and optional append-only JSONL persistence outside the workspace repo.
+// diffs backed by SQLite (via Sink) and optional pre-edit undo snapshot files.
 package changehistory
 
 import (
-	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,10 +17,6 @@ import (
 const (
 	// DefaultCapacity is the default number of recent changes kept in memory.
 	DefaultCapacity = 100
-	// DefaultMaxFileEntries triggers atomic compaction when JSONL exceeds this many lines.
-	DefaultMaxFileEntries = 200
-	// DefaultMaxFileBytes triggers atomic compaction when JSONL exceeds this size.
-	DefaultMaxFileBytes = 4 << 20 // 4 MiB
 )
 
 // Change represents a single recorded workspace mutation.
@@ -51,30 +44,22 @@ func (c Change) Summary() Change {
 
 // Options configures a Buffer.
 type Options struct {
-	Capacity       int
-	Path           string // optional JSONL persistence file path
-	SnapshotDir    string // optional directory for pre-edit undo snapshots
-	MaxFileEntries int
-	MaxFileBytes   int64
+	Capacity    int
+	SnapshotDir string // optional directory for pre-edit undo snapshots
 }
 
-// Buffer is a thread-safe FIFO ring buffer of Changes with optional JSONL persistence.
+// Buffer is a thread-safe FIFO ring buffer of Changes backed optionally by a SQLite Sink.
 type Buffer struct {
 	mu               sync.RWMutex
-	ioMu             sync.Mutex // serializes disk snapshot/append/compaction I/O without holding mu
+	ioMu             sync.Mutex // serializes disk snapshot I/O without holding mu
 	entries          []Change
 	head             int
 	count            int
 	capacity         int
 	nextSeq          uint64
-	path             string
 	snapshotDir      string
 	snapshots        map[string][]byte // in-memory fallback when snapshotDir == ""
 	pendingSnapshots map[string]bool   // snapshot IDs being written before entering entries
-	maxFileEntries   int
-	maxFileBytes     int64
-	fileEntries      int
-	fileBytes        int64
 	sink             Sink
 	workspaceKey     string
 }
@@ -109,46 +94,28 @@ func DefaultSnapshotDir(workspaceRoot string) (string, error) {
 	return filepath.Join(cfgDir, "ngodingmcp", "snapshots", name), nil
 }
 
-// New creates a Buffer and loads existing entries from opts.Path if configured.
+// New creates an in-memory Buffer with optional pre-edit undo snapshot storage.
 func New(opts Options) (*Buffer, error) {
 	capVal := opts.Capacity
 	if capVal <= 0 {
 		capVal = DefaultCapacity
 	}
-	maxEntries := opts.MaxFileEntries
-	if maxEntries <= 0 {
-		maxEntries = DefaultMaxFileEntries
-	}
-	maxBytes := opts.MaxFileBytes
-	if maxBytes <= 0 {
-		maxBytes = DefaultMaxFileBytes
-	}
-	b := &Buffer{
-		entries:        make([]Change, capVal),
-		capacity:       capVal,
-		path:           opts.Path,
-		snapshotDir:    opts.SnapshotDir,
-		snapshots:      make(map[string][]byte),
-		maxFileEntries: maxEntries,
-		maxFileBytes:   maxBytes,
-	}
-	if b.path != "" {
-		if err := b.load(); err != nil {
-			return nil, err
-		}
-	}
-	return b, nil
+	return &Buffer{
+		entries:     make([]Change, capVal),
+		capacity:    capVal,
+		snapshotDir: opts.SnapshotDir,
+		snapshots:   make(map[string][]byte),
+	}, nil
 }
 
-// Record assigns a monotonic Seq and ID, appends c to the ring buffer, and
-// persists it to the JSONL file if configured.
+// Record assigns a monotonic Seq and ID and appends c to the ring buffer (and Sink if attached).
 func (b *Buffer) Record(c Change) Change {
 	return b.RecordWithSnapshot(c, nil)
 }
 
 // RecordWithSnapshot records c and stores preImage (when non-nil) for undo.
-// Disk I/O (snapshot writes, eviction, JSONL append/compaction) runs without
-// holding b.mu so concurrent readers and writers are never blocked on disk.
+// Disk I/O (snapshot writes and eviction) runs without holding b.mu so
+// concurrent readers and writers are never blocked on disk.
 func (b *Buffer) RecordWithSnapshot(c Change, preImage []byte) Change {
 	if c.Time.IsZero() {
 		c.Time = time.Now()
@@ -161,7 +128,6 @@ func (b *Buffer) RecordWithSnapshot(c Change, preImage []byte) Change {
 	b.mu.RLock()
 	sink := b.sink
 	snapshotDir := b.snapshotDir
-	logPath := b.path
 	capacity := b.capacity
 	b.mu.RUnlock()
 
@@ -228,10 +194,6 @@ func (b *Buffer) RecordWithSnapshot(c Change, preImage []byte) Change {
 	delete(b.pendingSnapshots, c.ID)
 	b.insertRingLocked(c)
 	b.mu.Unlock()
-
-	if logPath != "" {
-		b.appendAndMaybeCompact(logPath, c)
-	}
 	return c
 }
 
@@ -435,8 +397,8 @@ func (b *Buffer) Len() int {
 	return b.count
 }
 
-// Clear empties the in-memory buffer, deletes backing SQLite rows (when a Sink
-// is attached), and truncates the legacy JSONL file if set.
+// Clear empties the in-memory buffer, removes undo snapshots, and deletes
+// backing SQLite rows (when a Sink is attached).
 func (b *Buffer) Clear() error {
 	b.ioMu.Lock()
 	defer b.ioMu.Unlock()
@@ -445,11 +407,8 @@ func (b *Buffer) Clear() error {
 	b.entries = make([]Change, b.capacity)
 	b.head = 0
 	b.count = 0
-	b.fileEntries = 0
-	b.fileBytes = 0
 	b.snapshots = make(map[string][]byte)
 	snapDir := b.snapshotDir
-	logPath := b.path
 	b.mu.Unlock()
 
 	if snapDir != "" {
@@ -465,144 +424,5 @@ func (b *Buffer) Clear() error {
 	if sink != nil {
 		return sink.ClearChanges()
 	}
-
-	if logPath == "" {
-		return nil
-	}
-	if err := os.Truncate(logPath, 0); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
 	return nil
-}
-
-func (b *Buffer) load() error {
-	f, err := os.Open(b.path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return err
-	}
-	defer f.Close()
-
-	if info, err := f.Stat(); err == nil {
-		b.fileBytes = info.Size()
-	}
-
-	sc := bufio.NewScanner(f)
-	// Allow lines larger than bufio's 64 KiB default (diffs can be up to 64 KiB + JSON overhead).
-	sc.Buffer(make([]byte, 64<<10), 2<<20)
-	entries := 0
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" {
-			continue
-		}
-		var c Change
-		if err := json.Unmarshal([]byte(line), &c); err != nil {
-			// Skip corrupt/partial lines gracefully.
-			continue
-		}
-		entries++
-		if c.Seq > b.nextSeq {
-			b.nextSeq = c.Seq
-		}
-		b.entries[b.head] = c
-		b.head = (b.head + 1) % b.capacity
-		if b.count < b.capacity {
-			b.count++
-		}
-	}
-	if err := sc.Err(); err != nil {
-		return err
-	}
-	b.fileEntries = entries
-	return nil
-}
-
-func (b *Buffer) appendAndMaybeCompact(path string, c Change) {
-	data, err := json.Marshal(c)
-	if err != nil {
-		return
-	}
-	data = append(data, '\n')
-
-	b.ioMu.Lock()
-	defer b.ioMu.Unlock()
-
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return
-	}
-	n, werr := f.Write(data)
-	cerr := f.Close()
-	if werr != nil || cerr != nil {
-		return
-	}
-
-	b.mu.Lock()
-	b.fileEntries++
-	b.fileBytes += int64(n)
-	needCompact := b.fileEntries > b.maxFileEntries || b.fileBytes > b.maxFileBytes
-	var snap []Change
-	if needCompact {
-		snap = make([]Change, b.count)
-		start := (b.head - b.count + b.capacity) % b.capacity
-		for i := 0; i < b.count; i++ {
-			snap[i] = b.entries[(start+i)%b.capacity]
-		}
-	}
-	b.mu.Unlock()
-
-	if needCompact {
-		if written, ok := b.compactEntries(path, snap); ok {
-			b.mu.Lock()
-			b.fileEntries = len(snap)
-			b.fileBytes = written
-			b.mu.Unlock()
-		}
-	}
-}
-
-func (b *Buffer) compactEntries(path string, entries []Change) (int64, bool) {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".history-*.tmp")
-	if err != nil {
-		return 0, false
-	}
-	tmpName := tmp.Name()
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-		return 0, false
-	}
-
-	w := bufio.NewWriter(tmp)
-	var written int64
-	for _, c := range entries {
-		line, err := json.Marshal(c)
-		if err != nil {
-			continue
-		}
-		n, _ := w.Write(line)
-		_ = w.WriteByte('\n')
-		written += int64(n + 1)
-	}
-	if err := w.Flush(); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-		return 0, false
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return 0, false
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		_ = os.Remove(tmpName)
-		return 0, false
-	}
-	return written, true
 }

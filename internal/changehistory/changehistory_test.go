@@ -1,8 +1,6 @@
 package changehistory
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -93,56 +91,5 @@ func TestBufferFIFOAndFiltering(t *testing.T) {
 	edits := buf.List(0, "edit", "")
 	if len(edits) != 2 {
 		t.Fatalf("edits len=%d, want 2", len(edits))
-	}
-}
-
-func TestJSONLPersistenceCompactionAndClear(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "history", "ws.jsonl")
-
-	buf, err := New(Options{
-		Capacity:       3,
-		Path:           path,
-		MaxFileEntries: 4,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 6; i++ {
-		buf.Record(Change{Op: "edit", Source: "mcp", Path: "file.go", Diff: "+x"})
-	}
-
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("stat jsonl: %v", err)
-	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Fatalf("perm=%o, want 600", perm)
-	}
-
-	// Reload into a fresh Buffer instance.
-	reloaded, err := New(Options{Capacity: 3, Path: path})
-	if err != nil {
-		t.Fatalf("reload: %v", err)
-	}
-	if reloaded.Len() != 3 {
-		t.Fatalf("reloaded len=%d, want 3", reloaded.Len())
-	}
-	if reloaded.List(0, "", "")[0].Seq != 6 {
-		t.Fatalf("expected latest seq 6, got %d", reloaded.List(0, "", "")[0].Seq)
-	}
-
-	if err := reloaded.Clear(); err != nil {
-		t.Fatalf("clear: %v", err)
-	}
-	if reloaded.Len() != 0 {
-		t.Fatalf("expected empty after clear, got %d", reloaded.Len())
-	}
-	info, err = os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if info.Size() != 0 {
-		t.Fatalf("expected truncated file size 0, got %d", info.Size())
 	}
 }

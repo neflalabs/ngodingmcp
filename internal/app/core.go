@@ -100,15 +100,13 @@ func attachChangeHistory(cache *changeHistoryCache, ws *workspace.Workspace, log
 		}
 		cache.mu.Unlock()
 	}
-	histPath, err := changehistory.DefaultHistoryPath(key)
-	if err != nil {
-		return
-	}
 	snapDir, _ := changehistory.DefaultSnapshotDir(key)
 	var chBuf *changehistory.Buffer
 	if cache != nil && cache.db != nil {
 		wsKey := changehistory.WorkspaceKey(key)
-		importLegacyChangeHistory(cache.db, wsKey, histPath, logger)
+		if histPath, err := changehistory.DefaultHistoryPath(key); err == nil {
+			importLegacyChangeHistory(cache.db, wsKey, histPath, logger)
+		}
 		chBuf = changehistory.NewWithSink(
 			newStoreChangeHistorySink(cache.db, wsKey),
 			wsKey,
@@ -116,10 +114,11 @@ func attachChangeHistory(cache *changeHistoryCache, ws *workspace.Workspace, log
 			changehistory.DefaultCapacity,
 		)
 	} else {
-		chBuf, err = changehistory.New(changehistory.Options{Path: histPath, SnapshotDir: snapDir})
+		var err error
+		chBuf, err = changehistory.New(changehistory.Options{SnapshotDir: snapDir})
 		if err != nil {
 			if logger != nil {
-				logger.Warn("change history disabled: load failed", "err", err)
+				logger.Warn("change history disabled: init failed", "err", err)
 			}
 			return
 		}
