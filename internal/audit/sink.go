@@ -35,12 +35,14 @@ func (l *Logger) LatestMutating(ctx context.Context, rootKey string, tools []str
 	return l.sink.LatestMutatingEvent(ctx, rootKey, tools)
 }
 
-// ImportJSONLFiles reads basePath and rotated siblings (basePath.<maxRotations>
-// down to basePath.1, oldest first) and passes decoded entries to insert.
+// LoadJSONLFiles reads basePath and rotated siblings (basePath.<maxRotations>
+// down to basePath.1, oldest first) and returns all decoded entries.
 // Source files are never deleted so rollback/downgrade remains safe.
-func ImportJSONLFiles(basePath string, maxRotations int, insert func([]Entry) error) (int, error) {
-	if basePath == "" || insert == nil {
-		return 0, nil
+// Scanner errors (such as a line exceeding the 1 MiB token limit) are returned
+// instead of silently stopping the file read.
+func LoadJSONLFiles(basePath string, maxRotations int) ([]Entry, error) {
+	if basePath == "" {
+		return nil, nil
 	}
 	if maxRotations < 0 {
 		maxRotations = 0
@@ -51,28 +53,14 @@ func ImportJSONLFiles(basePath string, maxRotations int, insert func([]Entry) er
 	}
 	paths = append(paths, basePath)
 
-	const batchCap = 500
-	var batch []Entry
-	total := 0
-	flush := func() error {
-		if len(batch) == 0 {
-			return nil
-		}
-		if err := insert(batch); err != nil {
-			return err
-		}
-		total += len(batch)
-		batch = batch[:0]
-		return nil
-	}
-
+	var entries []Entry
 	for _, p := range paths {
 		f, err := os.Open(p)
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue
 			}
-			return total, err
+			return entries, err
 		}
 		sc := bufio.NewScanner(f)
 		sc.Buffer(make([]byte, 64<<10), 1<<20)
@@ -88,18 +76,39 @@ func ImportJSONLFiles(basePath string, maxRotations int, insert func([]Entry) er
 			if e.TS.IsZero() {
 				e.TS = time.Now().UTC()
 			}
-			batch = append(batch, e)
-			if len(batch) >= batchCap {
-				if err := flush(); err != nil {
-					_ = f.Close()
-					return total, err
-				}
-			}
+			entries = append(entries, e)
 		}
+		scanErr := sc.Err()
 		_ = f.Close()
+		if scanErr != nil {
+			return entries, fmt.Errorf("audit: scan %s: %w", p, scanErr)
+		}
 	}
-	if err := flush(); err != nil {
-		return total, err
+	return entries, nil
+}
+
+// ImportJSONLFiles reads basePath and rotated siblings (basePath.<maxRotations>
+// down to basePath.1, oldest first) and passes decoded entries to insert.
+// Source files are never deleted so rollback/downgrade remains safe.
+func ImportJSONLFiles(basePath string, maxRotations int, insert func([]Entry) error) (int, error) {
+	if basePath == "" || insert == nil {
+		return 0, nil
+	}
+	entries, err := LoadJSONLFiles(basePath, maxRotations)
+	if err != nil {
+		return 0, err
+	}
+	const batchCap = 500
+	total := 0
+	for start := 0; start < len(entries); start += batchCap {
+		end := start + batchCap
+		if end > len(entries) {
+			end = len(entries)
+		}
+		if err := insert(entries[start:end]); err != nil {
+			return total, err
+		}
+		total += end - start
 	}
 	return total, nil
 }

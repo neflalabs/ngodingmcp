@@ -70,4 +70,26 @@ func TestLegacyAuditImportIdempotentAndLastActivity(t *testing.T) {
 	if act == nil || act.Target != "live.go" || act.FromClient != "live-client" {
 		t.Fatalf("unexpected LastActivity after live write: %+v", act)
 	}
+
+	// Completion marker must persist so emptying audit_events does not re-import.
+	done, err := db.HasImportMarker(ctx, legacyAuditImportMarker)
+	if err != nil || !done {
+		t.Fatalf("HasImportMarker = (%v, %v), want (true, nil)", done, err)
+	}
+}
+
+func TestLoadJSONLFilesReturnsErrorOnOversizedLine(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "audit.jsonl")
+	big := make([]byte, (1<<20)+1024)
+	for i := range big {
+		big[i] = 'a'
+	}
+	content := append([]byte(`{"tool":"read_file","path":"`+string(big)+`"}`), '\n')
+	if err := os.WriteFile(p, content, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := audit.LoadJSONLFiles(p, 0); err == nil {
+		t.Fatal("expected scanner error for line > 1 MiB, got nil")
+	}
 }

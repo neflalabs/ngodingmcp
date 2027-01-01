@@ -339,6 +339,17 @@ CREATE TABLE IF NOT EXISTS change_diffs (
 );
 `,
 	},
+	{
+		version: 2,
+		name:    "import_markers",
+		sql: `
+CREATE TABLE IF NOT EXISTS import_markers (
+    name         TEXT PRIMARY KEY,
+    row_count    INTEGER NOT NULL DEFAULT 0,
+    completed_at INTEGER NOT NULL
+);
+`,
+	},
 }
 
 func (s *Store) migrate(ctx context.Context) error {

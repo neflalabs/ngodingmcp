@@ -49,11 +49,68 @@ func TestAuditEventsInsertAndLatestMutating(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	got, err = s.LatestMutatingAuditEvent(ctx, "rootA", []string{"write_file", "edit_file"})
+		got, err = s.LatestMutatingAuditEvent(ctx, "rootA", []string{"write_file", "edit_file"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got == nil || got.Path != "latest.go" || got.PrincipalID != "p2" {
+			t.Fatalf("expected latest.go, got %+v", got)
+		}
+	}
+
+func TestImportAuditEventsAtomicMarkerAndRedaction(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(filepath.Join(t.TempDir(), "ngodingmcp.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got == nil || got.Path != "latest.go" || got.PrincipalID != "p2" {
-		t.Fatalf("expected latest.go, got %+v", got)
+	defer s.Close()
+
+	t0 := time.Now().UTC().Truncate(time.Millisecond)
+	const marker = "legacy_audit_jsonl"
+	done, err := s.HasImportMarker(ctx, marker)
+	if err != nil || done {
+		t.Fatalf("HasImportMarker = (%v, %v), want (false, nil)", done, err)
+	}
+
+	recs := []AuditEventRecord{
+		{
+			TS:      t0,
+			RootKey: "r1",
+			Tool:    "edit_file",
+			Path:    "https://example.com/cb?token=secret123&ok=1",
+			Result:  "err",
+			Error:   "auth failed Bearer eyJhbGciOi.abc key=ngm_1234567890abcdef",
+		},
+	}
+	if err := s.ImportAuditEventsAtomic(ctx, marker, recs); err != nil {
+		t.Fatal(err)
+	}
+	done, err = s.HasImportMarker(ctx, marker)
+	if err != nil || !done {
+		t.Fatalf("HasImportMarker = (%v, %v), want (true, nil)", done, err)
+	}
+
+	got, err := s.LatestMutatingAuditEvent(ctx, "r1", []string{"edit_file"})
+	if err != nil || got == nil {
+		t.Fatalf("LatestMutatingAuditEvent = (%+v, %v)", got, err)
+	}
+	if got.Path != "https://example.com/cb?token=[REDACTED]&ok=1" {
+		t.Fatalf("unredacted Path: %q", got.Path)
+	}
+	if got.Error != "auth failed Bearer [REDACTED] key=[REDACTED]" {
+		t.Fatalf("unredacted Error: %q", got.Error)
+	}
+
+	// Simulate retention emptying audit_events: marker must prevent re-import.
+	if _, err := s.writeDB.ExecContext(ctx, "DELETE FROM audit_events"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ImportAuditEventsAtomic(ctx, marker, recs); err != nil {
+		t.Fatal(err)
+	}
+	has, err := s.HasAnyAuditEvents(ctx)
+	if err != nil || has {
+		t.Fatalf("expected table to stay empty after marker-guarded re-import, got (%v, %v)", has, err)
 	}
 }

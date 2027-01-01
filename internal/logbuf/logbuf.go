@@ -312,16 +312,51 @@ func addAttr(dst map[string]any, prefix string, a slog.Attr) {
 		dst[key] = redactedValue
 		return
 	}
-	val := a.Value.Any()
+	dst[key] = redactAny(a.Value.Any())
+}
+
+func redactAny(val any) any {
 	switch v := val.(type) {
 	case string:
-		dst[key] = redactValue(v)
+		return redactValue(v)
 	case fmt.Stringer:
-		dst[key] = redactValue(v.String())
+		return redactValue(v.String())
 	case error:
-		dst[key] = redactValue(v.Error())
+		return redactValue(v.Error())
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, item := range v {
+			if isSensitiveKey(k) {
+				out[k] = redactedValue
+				continue
+			}
+			out[k] = redactAny(item)
+		}
+		return out
+	case map[string]string:
+		out := make(map[string]string, len(v))
+		for k, item := range v {
+			if isSensitiveKey(k) {
+				out[k] = redactedValue
+				continue
+			}
+			out[k] = redactValue(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = redactAny(item)
+		}
+		return out
+	case []string:
+		out := make([]string, len(v))
+		for i, item := range v {
+			out[i] = redactValue(item)
+		}
+		return out
 	default:
-		dst[key] = val
+		return val
 	}
 }
 
@@ -398,10 +433,7 @@ func redactValue(s string) string {
 	if strings.HasPrefix(ls, "bearer ") || strings.HasPrefix(ls, "basic ") {
 		return redactedValue
 	}
-	if strings.Contains(s, "?") || strings.Contains(s, "&") {
-		s = sensitiveQueryRE.ReplaceAllString(s, "${1}"+redactedValue)
-	}
-	return s
+	return redactMessage(s)
 }
 
 func classifyCategory(msg string, attrs map[string]any) string {

@@ -87,3 +87,55 @@ func TestSeedAndAsyncPersistence(t *testing.T) {
 		t.Fatalf("dropped = %d, want 0", got)
 	}
 }
+
+func TestRedactAttrsNestedAndAPIKey(t *testing.T) {
+	var downstream bytes.Buffer
+	buf := New(10)
+	logger := slog.New(NewHandler(slog.NewTextHandler(&downstream, nil), buf))
+	logger.Info("attr check",
+		"note", "key=ngm_1234567890abcdef",
+		"payload", map[string]any{
+			"authorization": "Bearer secret-in-map",
+			"detail":        "embedded ngm_abcdef1234567890 token",
+			"nested": []any{
+				"Bearer nested-bearer-token",
+				map[string]string{"url": "https://example.com/?api_key=xyz987"},
+			},
+		},
+		"items", []string{"ok", "token ngm_slice1234567890"},
+	)
+
+	entries := buf.Snapshot(0)
+	if len(entries) != 1 {
+		t.Fatalf("len = %d, want 1", len(entries))
+	}
+	attrs := entries[0].Attrs
+	if attrs["note"] != "key=[REDACTED]" {
+		t.Fatalf("note = %#v", attrs["note"])
+	}
+	payload, ok := attrs["payload"].(map[string]any)
+	if !ok {
+		t.Fatalf("payload type = %T", attrs["payload"])
+	}
+	if payload["authorization"] != redactedValue {
+		t.Fatalf("payload.authorization = %#v", payload["authorization"])
+	}
+	if payload["detail"] != "embedded [REDACTED] token" {
+		t.Fatalf("payload.detail = %#v", payload["detail"])
+	}
+	nested, ok := payload["nested"].([]any)
+	if !ok || len(nested) != 2 {
+		t.Fatalf("payload.nested = %#v", payload["nested"])
+	}
+	if nested[0] != redactedValue {
+		t.Fatalf("nested[0] = %#v", nested[0])
+	}
+	inner, ok := nested[1].(map[string]string)
+	if !ok || inner["url"] != "https://example.com/?api_key=[REDACTED]" {
+		t.Fatalf("nested[1] = %#v", nested[1])
+	}
+	items, ok := attrs["items"].([]string)
+	if !ok || len(items) != 2 || items[1] != "token [REDACTED]" {
+		t.Fatalf("items = %#v", attrs["items"])
+	}
+}

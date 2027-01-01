@@ -6,11 +6,25 @@ import (
 	"testing"
 )
 
+func closeTestCore(t *testing.T, core *Core) {
+	t.Helper()
+	t.Cleanup(func() {
+		if core.LogBuffer != nil {
+			core.LogBuffer.Close()
+		}
+		if core.Store != nil {
+			_ = core.Store.Close()
+		}
+	})
+}
+
 func TestNewCoreBuildsRuntimeWithoutFrontEnd(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	core, err := NewCore(Config{Root: t.TempDir(), Version: "test"})
 	if err != nil {
 		t.Fatalf("NewCore: %v", err)
 	}
+	closeTestCore(t, core)
 	if core.Workspace == nil || core.MCPServer == nil {
 		t.Fatal("core without workspace or MCP server")
 	}
@@ -29,6 +43,7 @@ func TestNewCoreBuildsRuntimeWithoutFrontEnd(t *testing.T) {
 }
 
 func TestNewCoreEnablesOptInHelpers(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	core, err := NewCore(Config{
 		Root:          t.TempDir(),
 		Version:       "test",
@@ -38,6 +53,7 @@ func TestNewCoreEnablesOptInHelpers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewCore: %v", err)
 	}
+	closeTestCore(t, core)
 	if core.Runner == nil || core.Processes == nil {
 		t.Fatal("run helpers missing")
 	}
@@ -73,6 +89,7 @@ func TestNewCoreWiresSkillsDirIntoRunner(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewCore: %v", err)
 	}
+	closeTestCore(t, core)
 	if err := core.Runner.Check([]string{"python3", script, "validate", "--root", "TaskDev"}); err != nil {
 		t.Fatalf("expected trusted skill script allowed, got %v", err)
 	}

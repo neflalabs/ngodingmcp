@@ -57,9 +57,12 @@ func (s *storeAuditSink) LatestMutatingEvent(ctx context.Context, rootKey string
 	}, nil
 }
 
-// importLegacyAudit performs a one-shot, idempotent import of audit.jsonl and
-// rotated siblings (.3 down to .1) when audit_events is empty. Source files
-// are never deleted so downgrade/rollback remains safe.
+const legacyAuditImportMarker = "legacy_audit_jsonl"
+
+// importLegacyAudit performs a one-shot, atomic, idempotent import of
+// audit.jsonl and rotated siblings (.3 down to .1) guarded by an explicit
+// completion marker in import_markers. Source files are never deleted so
+// downgrade/rollback remains safe.
 func importLegacyAudit(db *store.Store, basePath string, logger *slog.Logger) {
 	if db == nil || basePath == "" {
 		return
@@ -67,37 +70,47 @@ func importLegacyAudit(db *store.Store, basePath string, logger *slog.Logger) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	has, err := db.HasAnyAuditEvents(ctx)
-	if err != nil || has {
-		return
-	}
-	n, err := audit.ImportJSONLFiles(basePath, 3, func(batch []audit.Entry) error {
-		recs := make([]store.AuditEventRecord, len(batch))
-		for i, e := range batch {
-			recs[i] = store.AuditEventRecord{
-				TS:          e.TS,
-				PrincipalID: e.PrincipalID,
-				AuthMethod:  e.AuthMethod,
-				Session:     e.Session,
-				Workspace:   e.Workspace,
-				RootKey:     e.RootKey,
-				Tool:        e.Tool,
-				Path:        e.Path,
-				DryRun:      e.DryRun,
-				Yolo:        e.Yolo,
-				Result:      e.Result,
-				Error:       e.Error,
-			}
-		}
-		return db.InsertAuditEventsBatch(ctx, recs)
-	})
+	done, err := db.HasImportMarker(ctx, legacyAuditImportMarker)
 	if err != nil {
 		if logger != nil {
-			logger.Warn("legacy audit import failed", "imported", n, "err", err)
+			logger.Warn("legacy audit import marker check failed", "err", err)
 		}
 		return
 	}
-	if n > 0 && logger != nil {
-		logger.Info("imported legacy audit.jsonl entries into SQLite", "count", n)
+	if done {
+		return
+	}
+	entries, err := audit.LoadJSONLFiles(basePath, 3)
+	if err != nil {
+		if logger != nil {
+			logger.Warn("legacy audit import scan failed", "err", err)
+		}
+		return
+	}
+	recs := make([]store.AuditEventRecord, len(entries))
+	for i, e := range entries {
+		recs[i] = store.AuditEventRecord{
+			TS:          e.TS,
+			PrincipalID: e.PrincipalID,
+			AuthMethod:  e.AuthMethod,
+			Session:     e.Session,
+			Workspace:   e.Workspace,
+			RootKey:     e.RootKey,
+			Tool:        e.Tool,
+			Path:        e.Path,
+			DryRun:      e.DryRun,
+			Yolo:        e.Yolo,
+			Result:      e.Result,
+			Error:       e.Error,
+		}
+	}
+	if err := db.ImportAuditEventsAtomic(ctx, legacyAuditImportMarker, recs); err != nil {
+		if logger != nil {
+			logger.Warn("legacy audit import failed", "count", len(recs), "err", err)
+		}
+		return
+	}
+	if len(recs) > 0 && logger != nil {
+		logger.Info("imported legacy audit.jsonl entries into SQLite", "count", len(recs))
 	}
 }

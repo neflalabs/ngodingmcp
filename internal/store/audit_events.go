@@ -4,9 +4,28 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
+
+var (
+	auditQuerySecretRE = regexp.MustCompile(`(?i)([?&](?:token|access_token|refresh_token|id_token|code|code_verifier|api_key|apikey|secret|key|client_secret|password|passwd|authorization|cookie)=)[^&#\s]+`)
+	auditBearerRE      = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[^\s,;"']+`)
+	auditAPIKeyRE      = regexp.MustCompile(`\bngm_[A-Za-z0-9_-]{8,}`)
+)
+
+func redactAuditText(s string) string {
+	if s == "" {
+		return s
+	}
+	s = auditBearerRE.ReplaceAllString(s, "$1 [REDACTED]")
+	s = auditAPIKeyRE.ReplaceAllString(s, "[REDACTED]")
+	if strings.Contains(s, "?") || strings.Contains(s, "&") {
+		s = auditQuerySecretRE.ReplaceAllString(s, "${1}[REDACTED]")
+	}
+	return s
+}
 
 // AuditEventRecord maps 1:1 to a row in audit_events.
 type AuditEventRecord struct {
@@ -60,11 +79,11 @@ INSERT INTO audit_events (
 		r.Workspace,
 		r.RootKey,
 		r.Tool,
-		r.Path,
+		redactAuditText(r.Path),
 		boolToInt(r.DryRun),
 		boolToInt(r.Yolo),
 		normalizeAuditResult(r.Result),
-		r.Error,
+		redactAuditText(r.Error),
 	)
 	if err != nil {
 		return fmt.Errorf("store: insert audit_event: %w", err)
@@ -108,11 +127,11 @@ INSERT INTO audit_events (
 			r.Workspace,
 			r.RootKey,
 			r.Tool,
-			r.Path,
+			redactAuditText(r.Path),
 			boolToInt(r.DryRun),
 			boolToInt(r.Yolo),
 			normalizeAuditResult(r.Result),
-			r.Error,
+			redactAuditText(r.Error),
 		); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("store: insert audit_event batch: %w", err)
@@ -120,6 +139,89 @@ INSERT INTO audit_events (
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: commit audit_events tx: %w", err)
+	}
+	return nil
+}
+
+// HasImportMarker reports whether the named one-shot import has completed.
+func (s *Store) HasImportMarker(ctx context.Context, name string) (bool, error) {
+	var exists int
+	err := s.readDB.QueryRowContext(ctx, "SELECT 1 FROM import_markers WHERE name = ? LIMIT 1", name).Scan(&exists)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// ImportAuditEventsAtomic inserts all records and records the completion marker
+// in a single transaction so partial imports never commit.
+func (s *Store) ImportAuditEventsAtomic(ctx context.Context, markerName string, records []AuditEventRecord) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin atomic audit import tx: %w", err)
+	}
+
+	var exists int
+	if err := tx.QueryRowContext(ctx, "SELECT 1 FROM import_markers WHERE name = ? LIMIT 1", markerName).Scan(&exists); err == nil {
+		_ = tx.Rollback()
+		return nil
+	} else if err != sql.ErrNoRows {
+		_ = tx.Rollback()
+		return fmt.Errorf("store: check import marker: %w", err)
+	}
+
+	if len(records) > 0 {
+		stmt, err := tx.PrepareContext(ctx, `
+INSERT INTO audit_events (
+    ts, principal_id, auth_method, session, workspace, root_key,
+    tool, path, dry_run, yolo, result, error
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		if err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("store: prepare atomic audit insert: %w", err)
+		}
+		for _, r := range records {
+			ts := r.TS
+			if ts.IsZero() {
+				ts = time.Now().UTC()
+			}
+			if _, err := stmt.ExecContext(ctx,
+				ts.UnixMilli(),
+				r.PrincipalID,
+				r.AuthMethod,
+				r.Session,
+				r.Workspace,
+				r.RootKey,
+				r.Tool,
+				redactAuditText(r.Path),
+				boolToInt(r.DryRun),
+				boolToInt(r.Yolo),
+				normalizeAuditResult(r.Result),
+				redactAuditText(r.Error),
+			); err != nil {
+				_ = stmt.Close()
+				_ = tx.Rollback()
+				return fmt.Errorf("store: insert atomic audit_event: %w", err)
+			}
+		}
+		_ = stmt.Close()
+	}
+
+	if _, err := tx.ExecContext(ctx,
+		"INSERT INTO import_markers (name, row_count, completed_at) VALUES (?, ?, ?)",
+		markerName, len(records), time.Now().UnixMilli(),
+	); err != nil {
+		_ = tx.Rollback()
+		return fmt.Errorf("store: record import marker: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: commit atomic audit import tx: %w", err)
 	}
 	return nil
 }

@@ -427,7 +427,7 @@ func (s *Server) Start() error {
 		return err
 	}
 	s.listener = ln
-	if s.sessions != nil || s.pool != nil {
+	if s.sessions != nil || s.pool != nil || s.store != nil {
 		sweepCtx, cancel := context.WithCancel(context.Background())
 		s.sweepCancel = cancel
 		go s.runSweeper(sweepCtx)
@@ -452,11 +452,28 @@ func (s *Server) Start() error {
 // signal and treat a value as a reason to exit with status 1.
 func (s *Server) Err() <-chan error { return s.serveErr }
 
-// runSweeper periodically removes idle MCP sessions and unused workspace pool
-// entries. It exits cleanly when ctx is canceled during Shutdown.
+const (
+	defaultRetentionEvery      = 6 * time.Hour
+	defaultSystemLogsMaxAge    = 14 * 24 * time.Hour
+	defaultAuditEventsMaxAge   = 180 * 24 * time.Hour
+	defaultChangeHistoryMaxAge = 180 * 24 * time.Hour
+)
+
+// runSweeper periodically removes idle MCP sessions, unused workspace pool
+// entries, and expired SQLite rows. It exits cleanly when ctx is canceled
+// during Shutdown.
 func (s *Server) runSweeper(ctx context.Context) {
 	ticker := time.NewTicker(defaultSweepEvery)
 	defer ticker.Stop()
+
+	var retTicker *time.Ticker
+	var retCh <-chan time.Time
+	if s.store != nil {
+		retTicker = time.NewTicker(defaultRetentionEvery)
+		defer retTicker.Stop()
+		retCh = retTicker.C
+	}
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -476,7 +493,35 @@ func (s *Server) runSweeper(ctx context.Context) {
 					s.logger.Info("evicted idle workspace pool entries", "count", n)
 				}
 			}
+		case <-retCh:
+			s.runRetentionPass(ctx)
 		}
+	}
+}
+
+func (s *Server) runRetentionPass(parent context.Context) {
+	if s.store == nil {
+		return
+	}
+	retCtx, cancel := context.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+	rep, err := s.store.RunRetention(retCtx, store.RetentionOptions{
+		SystemLogsMaxAge:    defaultSystemLogsMaxAge,
+		AuditEventsMaxAge:   defaultAuditEventsMaxAge,
+		ChangeHistoryMaxAge: defaultChangeHistoryMaxAge,
+	})
+	if err != nil {
+		if s.logger != nil {
+			s.logger.Warn("SQLite retention pass failed", "err", err)
+		}
+		return
+	}
+	if s.logger != nil && (rep.SystemLogsDeleted > 0 || rep.AuditEventsDeleted > 0 || rep.ChangeHistoryDeleted > 0) {
+		s.logger.Info("SQLite retention pass completed",
+			"system_logs_deleted", rep.SystemLogsDeleted,
+			"audit_events_deleted", rep.AuditEventsDeleted,
+			"change_history_deleted", rep.ChangeHistoryDeleted,
+		)
 	}
 }
 
