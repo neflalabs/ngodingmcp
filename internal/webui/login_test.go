@@ -17,10 +17,7 @@ func TestLoginSubmitWrongTokenThrottles(t *testing.T) {
 		t.Fatal(err)
 	}
 	authn := auth.New("tok", "session")
-	pwHash, err := auth.HashPassword("admin-pass")
-	if err != nil {
-		t.Fatal(err)
-	}
+	pwHash := mustHashPasswordForTest(t, "admin-pass")
 	authn.SetAdminPasswordHash(pwHash)
 	ui := New(ws, authn, "test")
 

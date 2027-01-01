@@ -17,10 +17,7 @@ func TestLoginCreatesOpaqueSessionAndLogoutRevokes(t *testing.T) {
 		t.Fatal(err)
 	}
 	authn := auth.New("test-token-0123456789abcdef012345", "ngodingmcp_session")
-	pwHash, err := auth.HashPassword("test-token-0123456789abcdef012345")
-	if err != nil {
-		t.Fatal(err)
-	}
+	pwHash := mustHashPasswordForTest(t, "test-token-0123456789abcdef012345")
 	authn.SetAdminPasswordHash(pwHash)
 	ui := New(ws, authn, "test")
 
