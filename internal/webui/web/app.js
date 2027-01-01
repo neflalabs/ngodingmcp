@@ -1253,6 +1253,103 @@ if (btnImportBundle) {
   });
 }
 
+function setDBStatus(msg) {
+  const el = $("dbStoreStatus");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.remove("hidden");
+}
+
+async function downloadFromAPI(url, fallbackName, btn, label) {
+  if (btn) btn.disabled = true;
+  setDBStatus("Downloading " + label + "…");
+  try {
+    const res = await fetch(url, { credentials: "same-origin" });
+    if (res.status === 401) {
+      location.href = "/login";
+      return;
+    }
+    if (!res.ok) {
+      let detail = res.statusText || ("HTTP " + res.status);
+      try {
+        const data = await res.json();
+        if (data && data.error) detail = data.error;
+      } catch {}
+      throw new Error(detail);
+    }
+    const disp = res.headers.get("Content-Disposition") || "";
+    const match = disp.match(/filename="([^"]+)"/);
+    const filename = match ? match[1] : fallbackName;
+    const blob = await res.blob();
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
+    setDBStatus("Downloaded " + filename);
+  } catch (err) {
+    setDBStatus(label + " failed: " + err.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+const btnDownloadDBBackup = $("btnDownloadDBBackup");
+if (btnDownloadDBBackup) {
+  btnDownloadDBBackup.addEventListener("click", () => {
+    downloadFromAPI("/api/db/backup", "ngodingmcp-backup.db", btnDownloadDBBackup, "SQLite backup");
+  });
+}
+
+const btnExportDBAuditCSV = $("btnExportDBAuditCSV");
+if (btnExportDBAuditCSV) {
+  btnExportDBAuditCSV.addEventListener("click", () => {
+    downloadFromAPI("/api/db/audit?format=csv&limit=500", "audit-events.csv", btnExportDBAuditCSV, "audit CSV");
+  });
+}
+
+const btnLoadDBAudit = $("btnLoadDBAudit");
+if (btnLoadDBAudit) {
+  btnLoadDBAudit.addEventListener("click", async () => {
+    const preview = $("dbAuditPreview");
+    btnLoadDBAudit.disabled = true;
+    setDBStatus("Loading recent audit events…");
+    try {
+      const res = await fetch("/api/db/audit?limit=25", { credentials: "same-origin" });
+      if (res.status === 401) {
+        location.href = "/login";
+        return;
+      }
+      const data = await res.json();
+      if (!res.ok) throw new Error((data && data.error) || ("HTTP " + res.status));
+      const events = Array.isArray(data.events) ? data.events : [];
+      if (preview) {
+        if (events.length === 0) {
+          preview.textContent = "No audit events found.";
+        } else {
+          preview.textContent = events.map((e) => {
+            const ts = e.TS || e.ts || "";
+            const ws = e.Workspace || e.workspace || "-";
+            const tool = e.Tool || e.tool || "-";
+            const resStr = e.Result || e.result || "ok";
+            const path = e.Path || e.path || "";
+            return `${ts} [${resStr}] ${ws} ${tool}${path ? " " + path : ""}`;
+          }).join("\n");
+        }
+        preview.classList.remove("hidden");
+      }
+      setDBStatus(`Loaded ${events.length} audit event(s).`);
+    } catch (err) {
+      setDBStatus("Load audit failed: " + err.message);
+    } finally {
+      btnLoadDBAudit.disabled = false;
+    }
+  });
+}
+
 $("btnSave").addEventListener("click", saveFile);
 $("btnNewFile").addEventListener("click", newFile);
 $("btnNewFolder").addEventListener("click", newFolder);

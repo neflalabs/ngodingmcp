@@ -721,6 +721,22 @@
           <div class="upload-hint settings-bundle-status hidden" id="configBundleStatus" role="status" aria-live="polite"></div>
         </div>
 
+        <div class="settings-bundle-box" id="updateSQLiteSection">
+          <div class="settings-bundle-head">
+            <div>
+              <div class="tier-card-title">SQLite database</div>
+              <div class="upload-hint">Single-file consistent backup (<code>VACUUM INTO</code>) and read-only audit log export.</div>
+            </div>
+            <div class="settings-bundle-actions">
+              <button type="button" class="ghost" id="btnLoadDBAudit">View audit</button>
+              <button type="button" class="ghost" id="btnExportDBAuditCSV">Audit CSV</button>
+              <button type="button" class="ghost" id="btnDownloadDBBackup">Backup DB</button>
+            </div>
+          </div>
+          <div class="upload-hint settings-bundle-status hidden" id="dbStoreStatus" role="status" aria-live="polite"></div>
+          <pre class="hidden" id="dbAuditPreview" style="margin-top:8px;max-height:220px;overflow:auto;font-size:11px;line-height:1.4;white-space:pre-wrap;"></pre>
+        </div>
+
         <div class="form-group">
           <div class="settings-field-head">
             <label class="checkbox-row" for="settingsAutoUpdateCheck"><input type="checkbox" id="settingsAutoUpdateCheck"> Auto-check for updates (every 6h)</label>
