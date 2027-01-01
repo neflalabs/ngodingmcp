@@ -21,6 +21,7 @@ import (
 	"ngodingmcp/internal/oauth"
 	"ngodingmcp/internal/procman"
 	"ngodingmcp/internal/runner"
+	"ngodingmcp/internal/store"
 	"ngodingmcp/internal/updater"
 	"ngodingmcp/internal/workspace"
 )
@@ -36,6 +37,7 @@ type UI struct {
 	audit         *audit.Logger
 	handoff       *handoff.Store
 	logBuf        *logbuf.Buffer
+	store         *store.Store
 	// workspaces drives the workspace selector; nil hides it.
 	workspaces Workspaces
 	// wsResolver maps per-tab X-Workspace / ?ws= names to pooled workspaces.
@@ -109,6 +111,9 @@ func (u *UI) activeProcs() *procman.Manager {
 // SetLogBuffer attaches the in-memory log buffer used by GET /api/logs and
 // GET /api/logs/stream.
 func (u *UI) SetLogBuffer(b *logbuf.Buffer) { u.logBuf = b }
+
+// SetStore attaches the SQLite store used by GET /api/db/audit and GET /api/db/backup.
+func (u *UI) SetStore(s *store.Store) { u.store = s }
 
 // SetRestarter attaches the callback used by POST /api/restart.
 func (u *UI) SetRestarter(fn func() (string, error)) { u.restarter = fn }
@@ -275,6 +280,7 @@ func (u *UI) addSettingsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /restart", u.handleRestart)
 	u.addConfigBundleRoutes(mux)
 	u.addUpdateRoutes(mux)
+	u.addStoreRoutes(mux)
 }
 
 func (u *UI) handleRestart(w http.ResponseWriter, r *http.Request) {

@@ -278,3 +278,83 @@ LIMIT 1`, strings.Join(placeholders, ","))
 	r.Yolo = yolo != 0
 	return &r, nil
 }
+
+// AuditFilter constrains rows returned by ListAuditEvents.
+type AuditFilter struct {
+	Workspace string
+	RootKey   string
+	Tool      string
+	Result    string
+	Since     time.Time
+	Limit     int
+}
+
+// ListAuditEvents returns audit events matching filter ordered newest-first.
+func (s *Store) ListAuditEvents(ctx context.Context, filter AuditFilter) ([]AuditEventRecord, error) {
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
+	}
+
+	var clauses []string
+	var args []any
+	if v := strings.TrimSpace(filter.Workspace); v != "" {
+		clauses = append(clauses, "workspace = ?")
+		args = append(args, v)
+	}
+	if v := strings.TrimSpace(filter.RootKey); v != "" {
+		clauses = append(clauses, "root_key = ?")
+		args = append(args, v)
+	}
+	if v := strings.TrimSpace(filter.Tool); v != "" {
+		clauses = append(clauses, "tool = ?")
+		args = append(args, v)
+	}
+	if v := strings.TrimSpace(filter.Result); v != "" {
+		clauses = append(clauses, "result = ?")
+		args = append(args, normalizeAuditResult(v))
+	}
+	if !filter.Since.IsZero() {
+		clauses = append(clauses, "ts >= ?")
+		args = append(args, filter.Since.UnixMilli())
+	}
+
+	var sb strings.Builder
+	sb.WriteString(`SELECT ts, principal_id, auth_method, session, workspace, root_key, tool, path, dry_run, yolo, result, error FROM audit_events`)
+	if len(clauses) > 0 {
+		sb.WriteString(" WHERE ")
+		sb.WriteString(strings.Join(clauses, " AND "))
+	}
+	sb.WriteString(" ORDER BY ts DESC, id DESC LIMIT ?")
+	args = append(args, limit)
+
+	rows, err := s.readDB.QueryContext(ctx, sb.String(), args...)
+	if err != nil {
+		return nil, fmt.Errorf("store: list audit_events: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]AuditEventRecord, 0, min(limit, 64))
+	for rows.Next() {
+		var r AuditEventRecord
+		var tsMS int64
+		var dryRun, yolo int
+		if err := rows.Scan(
+			&tsMS, &r.PrincipalID, &r.AuthMethod, &r.Session, &r.Workspace, &r.RootKey,
+			&r.Tool, &r.Path, &dryRun, &yolo, &r.Result, &r.Error,
+		); err != nil {
+			return nil, fmt.Errorf("store: scan audit_event: %w", err)
+		}
+		r.TS = time.UnixMilli(tsMS).UTC()
+		r.DryRun = dryRun != 0
+		r.Yolo = yolo != 0
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate audit_events: %w", err)
+	}
+	return out, nil
+}

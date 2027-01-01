@@ -226,6 +226,7 @@ func New(cfg Config) (*Server, error) {
 	ui.SetHandoff(core.Handoff)
 	ui.SetProcessesResolver(core.Workspaces.ActiveProcesses)
 	ui.SetLogBuffer(core.LogBuffer)
+	ui.SetStore(core.Store)
 	ui.SetRestarter(core.Restarter.Schedule)
 	ui.SetUpdater(core.Updater)
 	if cfgPath, cerr := config.Path(); cerr == nil {
