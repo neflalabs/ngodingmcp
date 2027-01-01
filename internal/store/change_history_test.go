@@ -149,3 +149,52 @@ func TestImportChangeHistoryAtomicMarkerPreventsReimport(t *testing.T) {
 		t.Fatalf("expected empty after marker-guarded re-import, got (%+v, %v)", items, err)
 	}
 }
+
+func TestListChangeHistoryEscapesLikeWildcards(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(filepath.Join(t.TempDir(), "ngodingmcp.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = s.Close() }()
+
+	const wsKey = "ws_escape_like"
+	paths := []string{
+		"a_b.go",
+		"axb.go",
+		"50%.txt",
+		"500.txt",
+		`dir\file.go`,
+		"dirxfile.go",
+	}
+	t0 := time.Now().UTC().Truncate(time.Millisecond)
+	for i, p := range paths {
+		if _, err := s.InsertChangeHistory(ctx, ChangeHistoryRecord{
+			WorkspaceKey: wsKey,
+			TS:           t0.Add(time.Duration(i) * time.Second),
+			Op:           "write",
+			Path:         p,
+			Diff:         "diff",
+		}); err != nil {
+			t.Fatalf("InsertChangeHistory(%q): %v", p, err)
+		}
+	}
+
+	cases := []struct {
+		filter string
+		want   string
+	}{
+		{filter: "a_b", want: "a_b.go"},
+		{filter: "50%", want: "50%.txt"},
+		{filter: `dir\file`, want: `dir\file.go`},
+	}
+	for _, tc := range cases {
+		items, err := s.ListChangeHistory(ctx, wsKey, 10, "", tc.filter)
+		if err != nil {
+			t.Fatalf("ListChangeHistory(%q): %v", tc.filter, err)
+		}
+		if len(items) != 1 || items[0].Path != tc.want {
+			t.Fatalf("ListChangeHistory(%q) = %+v, want single item %q", tc.filter, items, tc.want)
+		}
+	}
+}

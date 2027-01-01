@@ -134,6 +134,9 @@ func New(cfg Config) (_ *Server, retErr error) {
 	}
 	defer func() {
 		if retErr != nil && core.Store != nil {
+			if core.LogBuffer != nil {
+				core.LogBuffer.Close()
+			}
 			config.SetBackend(nil)
 			_ = core.Store.Close()
 		}

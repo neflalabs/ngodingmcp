@@ -226,6 +226,7 @@ func NewCore(cfg Config) (_ *Core, retErr error) {
 			config.SetBackend(newStoreConfigBackend(dbStore))
 			defer func() {
 				if retErr != nil {
+					logBuf.Close()
 					config.SetBackend(nil)
 					_ = dbStore.Close()
 				}

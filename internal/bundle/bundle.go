@@ -742,6 +742,7 @@ func Import(opts ImportOptions) (ImportReport, error) {
 	// Commit SQLite atomically BEFORE replacing files on disk so a DB failure
 	// leaves both SQLite and filesystem untouched.
 	if err := syncBundleToStore(cfgDir, merged, hasKeysPayload, apiKeyRecs, hasOAuthPayload, oauthLiveRecs, oauthConsRecs); err != nil {
+		_ = os.RemoveAll(backupDir)
 		return ImportReport{}, fmt.Errorf("sync bundle to SQLite: %w", err)
 	}
 	applied := 0
@@ -754,6 +755,7 @@ func Import(opts ImportOptions) (ImportReport, error) {
 				_ = os.Remove(sf.plan.dest)
 			}
 		}
+		_ = os.RemoveAll(backupDir)
 	}
 
 	for _, sf := range staged {

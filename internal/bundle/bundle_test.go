@@ -310,3 +310,102 @@ func TestExportSQLiteFailsClosedOnImportMarkerError(t *testing.T) {
 		t.Fatal("F-02 reproduced: Export succeeded by silently swallowing HasImportMarker error")
 	}
 }
+
+func TestImportSQLiteRollbackOnDuplicateKeyHash(t *testing.T) {
+	cfgDir := t.TempDir()
+	dbPath := filepath.Join(cfgDir, store.DefaultDBFile)
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	oldCfg := `{"root":"/local/root","token":"old-token","allowSensitive":false}`
+	if err := st.SaveConfigAtomic(ctx, bundleConfigSettingKey, oldCfg, nil, []store.ClientTokenRecord{{Label: "local", TokenValue: "tok-old"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReplaceAPIKeysAtomic(ctx, []store.APIKeyRecord{{ID: "k-old", Name: "old", Prefix: "p", KeyHash: "hash-old", Scopes: []string{"workspace:read"}}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+	if err := os.WriteFile(filepath.Join(cfgDir, "config.json"), []byte(oldCfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	dupKeys := `{"keys":[{"id":"k1","name":"a","prefix":"p1","hash":"dup-hash"},{"id":"k2","name":"b","prefix":"p2","hash":"dup-hash"}]}`
+	archive := makeValidBundle(t, map[string][]byte{
+		PortableConfigFile: []byte(`{"allowSensitive":true,"token":"new-token","clientTokens":[{"label":"new","token":"tok-new"}]}`),
+		"keys.json":        []byte(dupKeys),
+	})
+
+	if _, err := Import(ImportOptions{ConfigDir: cfgDir, ArchivePath: archive}); err == nil {
+		t.Fatal("expected Import to fail on duplicate API key hash")
+	}
+
+	entries, _ := os.ReadDir(cfgDir)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "backup-") {
+			t.Fatalf("expected backup dir to be cleaned up on failed Import, found %s", e.Name())
+		}
+	}
+
+	st, err = store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	rec, ok, err := st.GetSetting(ctx, bundleConfigSettingKey)
+	if err != nil || !ok || strings.Contains(rec.ValueJSON, "new-token") {
+		t.Fatalf("expected SQLite settings unchanged after duplicate hash rollback, got (%v, %v, %v)", rec, ok, err)
+	}
+	keys, err := st.ListAPIKeys(ctx)
+	if err != nil || len(keys) != 1 || keys[0].ID != "k-old" {
+		t.Fatalf("expected api_keys unchanged, got %+v err=%v", keys, err)
+	}
+}
+
+func TestImportSQLiteInvalidOAuthAndNewIdentity(t *testing.T) {
+	cfgDir := t.TempDir()
+	dbPath := filepath.Join(cfgDir, store.DefaultDBFile)
+	st, err := store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	oldCfg := `{"root":"/local/root","token":"old-token"}`
+	if err := st.SaveConfigAtomic(ctx, bundleConfigSettingKey, oldCfg, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().UTC().Add(24 * time.Hour)
+	if err := st.ReplaceOAuthTokensAtomic(ctx, []store.OAuthRefreshTokenRecord{{
+		TokenHash: "h-keep", ClientID: "c1", Scope: "read", FamilyID: "f1", ExpiresAt: future,
+	}}, nil, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+	if err := os.WriteFile(filepath.Join(cfgDir, "config.json"), []byte(oldCfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	archive := makeValidBundle(t, map[string][]byte{
+		PortableConfigFile: []byte(`{"allowSensitive":true,"token":"new-token"}`),
+		"oauth.json":       []byte(`{invalid-json`),
+	})
+
+	if _, err := Import(ImportOptions{ConfigDir: cfgDir, ArchivePath: archive}); err == nil {
+		t.Fatal("expected Import to fail on invalid oauth.json when NewIdentity=false")
+	}
+
+	// With NewIdentity=true, oauth.json is skipped and existing SQLite OAuth tokens stay intact.
+	if _, err := Import(ImportOptions{ConfigDir: cfgDir, ArchivePath: archive, NewIdentity: true}); err != nil {
+		t.Fatalf("expected Import with NewIdentity=true to skip oauth.json, got %v", err)
+	}
+	st, err = store.Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	live, _, err := st.LoadOAuthTokens(ctx, time.Now().UTC())
+	if err != nil || len(live) != 1 || live[0].TokenHash != "h-keep" {
+		t.Fatalf("expected existing OAuth token preserved with NewIdentity=true, got %+v err=%v", live, err)
+	}
+}
