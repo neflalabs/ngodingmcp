@@ -143,6 +143,7 @@ async function submitEnableYolo(e) {
     const data = await api("/yolo/enable", {
       method: "POST",
       body: JSON.stringify({ durationMinutes, token }),
+      redirectOn401: false,
     });
     applyYoloStatus(data);
     closeYoloModal();

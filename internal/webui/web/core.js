@@ -193,7 +193,8 @@ export async function copyToClipboard(text) {
 }
 
 export async function api(path, options = {}) {
-  const opts = { credentials: "same-origin", ...options };
+  const { redirectOn401 = true, ...fetchOpts } = options;
+  const opts = { credentials: "same-origin", ...fetchOpts };
   if (opts.body !== undefined && typeof opts.body !== "string") {
     opts.body = JSON.stringify(opts.body);
   }
@@ -207,7 +208,7 @@ export async function api(path, options = {}) {
   }
   opts.headers = headers;
   const res = await fetch("/api" + path, opts);
-  if (res.status === 401) {
+  if (res.status === 401 && redirectOn401) {
     location.href = "/login";
     throw new Error("unauthorized");
   }
