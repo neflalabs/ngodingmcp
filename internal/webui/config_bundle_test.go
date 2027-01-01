@@ -39,7 +39,37 @@ func TestConfigExportAndImportLiveConflict(t *testing.T) {
 	mux := http.NewServeMux()
 	u.addConfigBundleRoutes(mux)
 
+	uiAdmin := auth.Principal{
+		ID:     "admin-ui",
+		Method: "ui_session",
+		Scopes: map[auth.Scope]bool{auth.ScopeAdmin: true},
+	}
+
+	// Non-ui_session principal (e.g. API key) must be rejected.
+	apiKeyReq := httptest.NewRequest(http.MethodPost, "/config/export", nil)
+	apiKeyReq = apiKeyReq.WithContext(auth.WithPrincipal(apiKeyReq.Context(), auth.Principal{
+		ID:     "key-admin",
+		Method: "api_key",
+		Scopes: map[auth.Scope]bool{auth.ScopeAdmin: true},
+	}))
+	apiKeyRec := httptest.NewRecorder()
+	mux.ServeHTTP(apiKeyRec, apiKeyReq)
+	if apiKeyRec.Code != http.StatusForbidden {
+		t.Fatalf("api_key export status = %d, want 403", apiKeyRec.Code)
+	}
+
+	// Cross-origin export must be rejected.
+	crossReq := httptest.NewRequest(http.MethodPost, "http://localhost:8080/config/export", nil)
+	crossReq.Header.Set("Origin", "https://evil.example")
+	crossReq = crossReq.WithContext(auth.WithPrincipal(crossReq.Context(), uiAdmin))
+	crossRec := httptest.NewRecorder()
+	mux.ServeHTTP(crossRec, crossReq)
+	if crossRec.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin export status = %d, want 403", crossRec.Code)
+	}
+
 	expReq := httptest.NewRequest(http.MethodPost, "/config/export", nil)
+	expReq = expReq.WithContext(auth.WithPrincipal(expReq.Context(), uiAdmin))
 	expRec := httptest.NewRecorder()
 	mux.ServeHTTP(expRec, expReq)
 	if expRec.Code != http.StatusOK {

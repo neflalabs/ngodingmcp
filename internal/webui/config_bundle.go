@@ -2,11 +2,14 @@ package webui
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
+	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/bundle"
 )
 
@@ -16,12 +19,26 @@ func (u *UI) addConfigBundleRoutes(mux *http.ServeMux) {
 }
 
 func (u *UI) handleConfigExport(w http.ResponseWriter, r *http.Request) {
+	p, ok := auth.PrincipalFrom(r.Context())
+	if !ok || p.Method != "ui_session" {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "exporting config bundle requires an active Web UI session"})
+		return
+	}
+	if !sameOrigin(r) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden: cross-origin request"})
+		return
+	}
+
 	tmpDir, err := os.MkdirTemp("", "ngodingmcp-export-*")
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 	defer os.RemoveAll(tmpDir)
+	if err := os.Chmod(tmpDir, 0o700); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
 
 	filename := fmt.Sprintf("ngodingmcp-portable-%s.tar.gz", time.Now().UTC().Format("20060102"))
 	outPath := filepath.Join(tmpDir, filename)
@@ -29,17 +46,22 @@ func (u *UI) handleConfigExport(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	data, err := os.ReadFile(outPath)
+	f, err := os.Open(outPath)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	defer f.Close()
+
 	w.Header().Set("Content-Type", "application/gzip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if info, serr := f.Stat(); serr == nil {
+		w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
+	}
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(data)
+	_, _ = io.Copy(w, f)
 }
 
 func (u *UI) handleConfigImport(w http.ResponseWriter, r *http.Request) {

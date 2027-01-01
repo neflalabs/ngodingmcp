@@ -736,16 +736,19 @@ func Import(opts ImportOptions) (ImportReport, error) {
 		applied++
 	}
 	if err := saveConfigToStore(cfgDir, merged); err != nil {
-		report.Warnings = append(report.Warnings, fmt.Sprintf("sync config.json to SQLite failed: %v", err))
+		rollback()
+		return ImportReport{}, fmt.Errorf("sync config to SQLite: %w", err)
 	}
 	if e, hasKeys := entries["keys.json"]; hasKeys {
 		if err := importKeysIntoStore(cfgDir, e.data); err != nil {
-			report.Warnings = append(report.Warnings, fmt.Sprintf("sync keys.json to SQLite failed: %v", err))
+			rollback()
+			return ImportReport{}, fmt.Errorf("sync keys to SQLite: %w", err)
 		}
 	}
 	if e, hasOAuth := entries["oauth.json"]; hasOAuth && !opts.NewIdentity {
 		if err := importOAuthTokensIntoStore(cfgDir, e.data); err != nil {
-			report.Warnings = append(report.Warnings, fmt.Sprintf("sync oauth.json tokens to SQLite failed: %v", err))
+			rollback()
+			return ImportReport{}, fmt.Errorf("sync oauth tokens to SQLite: %w", err)
 		}
 	}
 	report.BackupDir = backupDir

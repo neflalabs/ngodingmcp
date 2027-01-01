@@ -20,6 +20,17 @@ func (u *UI) addStoreRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /db/backup", u.handleDBBackup)
 }
 
+func csvSafeCell(s string) string {
+	if s == "" {
+		return ""
+	}
+	switch s[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + s
+	}
+	return s
+}
+
 func (u *UI) handleDBAuditList(w http.ResponseWriter, r *http.Request) {
 	if u.store == nil {
 		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "SQLite store is not enabled"})
@@ -42,9 +53,12 @@ func (u *UI) handleDBAuditList(w http.ResponseWriter, r *http.Request) {
 		Limit:     limit,
 	}
 	if sinceStr := strings.TrimSpace(q.Get("since")); sinceStr != "" {
-		if t, perr := time.Parse(time.RFC3339, sinceStr); perr == nil {
-			filter.Since = t
+		t, perr := time.Parse(time.RFC3339, sinceStr)
+		if perr != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid since timestamp (expected RFC3339)"})
+			return
 		}
+		filter.Since = t
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -55,6 +69,8 @@ func (u *UI) handleDBAuditList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if strings.EqualFold(strings.TrimSpace(q.Get("format")), "csv") {
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="audit-events.csv"`)
@@ -63,17 +79,17 @@ func (u *UI) handleDBAuditList(w http.ResponseWriter, r *http.Request) {
 		for _, e := range events {
 			_ = cw.Write([]string{
 				e.TS.UTC().Format(time.RFC3339Nano),
-				e.PrincipalID,
-				e.AuthMethod,
-				e.Session,
-				e.Workspace,
-				e.RootKey,
-				e.Tool,
-				e.Path,
+				csvSafeCell(e.PrincipalID),
+				csvSafeCell(e.AuthMethod),
+				csvSafeCell(e.Session),
+				csvSafeCell(e.Workspace),
+				csvSafeCell(e.RootKey),
+				csvSafeCell(e.Tool),
+				csvSafeCell(e.Path),
 				strconv.FormatBool(e.DryRun),
 				strconv.FormatBool(e.Yolo),
-				e.Result,
-				e.Error,
+				csvSafeCell(e.Result),
+				csvSafeCell(e.Error),
 			})
 		}
 		cw.Flush()
@@ -113,6 +129,8 @@ func (u *UI) handleDBBackup(w http.ResponseWriter, r *http.Request) {
 	filename := fmt.Sprintf("ngodingmcp-backup-%s.db", time.Now().UTC().Format("20060102T150405Z"))
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if info, serr := f.Stat(); serr == nil {
 		w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
 	}

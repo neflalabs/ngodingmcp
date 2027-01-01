@@ -73,6 +73,14 @@ func TestDBAuditListAndCSV(t *testing.T) {
 		t.Fatalf("unexpected filtered events: %+v", payload.Events)
 	}
 
+	// Invalid since timestamp must be rejected with 400.
+	badSinceReq := httptest.NewRequest(http.MethodGet, "/db/audit?since=not-a-timestamp", nil)
+	badSinceRec := httptest.NewRecorder()
+	mux.ServeHTTP(badSinceRec, badSinceReq)
+	if badSinceRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid since, got %d: %s", badSinceRec.Code, badSinceRec.Body.String())
+	}
+
 	// CSV export
 	reqCSV := httptest.NewRequest(http.MethodGet, "/db/audit?format=csv", nil)
 	recCSV := httptest.NewRecorder()
@@ -82,6 +90,12 @@ func TestDBAuditListAndCSV(t *testing.T) {
 	}
 	if ct := recCSV.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/csv") {
 		t.Fatalf("unexpected content-type: %q", ct)
+	}
+	if cc := recCSV.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("expected Cache-Control: no-store, got %q", cc)
+	}
+	if nosniff := recCSV.Header().Get("X-Content-Type-Options"); nosniff != "nosniff" {
+		t.Fatalf("expected X-Content-Type-Options: nosniff, got %q", nosniff)
 	}
 	rows, err := csv.NewReader(recCSV.Body).ReadAll()
 	if err != nil {
