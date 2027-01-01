@@ -128,21 +128,11 @@ func (w *Workspace) Switch(ctx context.Context, s Settings, during func() error)
 	w.st.Store(&state{root: s.Root, maxRead: normalizeMaxRead(s.MaxRead), allowSensitive: s.AllowSensitive, lockScripts: s.LockScripts})
 	w.clearIndex()
 	if prev := w.history.Load(); prev != nil {
-		var buf *changehistory.Buffer
-		// In SQLite mode, avoid opening legacy JSONL files on switch; the caller
-		// immediately attaches the DB-backed buffer via attachChangeHistory.
-		if !prev.HasSink() {
-			if histPath, err := changehistory.DefaultHistoryPath(s.Root); err == nil {
-				opts := changehistory.Options{Path: histPath}
-				if snapDir, err := changehistory.DefaultSnapshotDir(s.Root); err == nil {
-					opts.SnapshotDir = snapDir
-				}
-				buf, _ = changehistory.New(opts)
-			}
+		opts := changehistory.Options{}
+		if snapDir, err := changehistory.DefaultSnapshotDir(s.Root); err == nil {
+			opts.SnapshotDir = snapDir
 		}
-		if buf == nil {
-			buf, _ = changehistory.New(changehistory.Options{})
-		}
+		buf, _ := changehistory.New(opts)
 		w.SetChangeHistory(buf)
 	}
 	w.hub.notify("switch", "", "")

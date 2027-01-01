@@ -197,28 +197,16 @@ func New(cfg Config) (*Server, error) {
 			keysPath = p
 		}
 	}
-	if core.Store != nil && cfg.KeysFile == "" {
+	if core.Store != nil {
 		if keysPath != "" {
 			importLegacyAPIKeys(core.Store, keysPath, logger)
 		}
 		authn.SetKeyStore(auth.NewKeyStoreWithSink(newStoreKeySink(core.Store)))
-	} else if keysPath != "" {
-		if ks, kerr := auth.NewKeyStore(keysPath); kerr == nil {
-			authn.SetKeyStore(ks)
-		} else {
-			logger.Warn("api key store disabled: load failed", "err", kerr)
-		}
 	}
-	if cfgDir, err := os.UserConfigDir(); err == nil {
+	if cfgDir, err := os.UserConfigDir(); err == nil && core.Store != nil {
 		sessPath := filepath.Join(cfgDir, "ngodingmcp", "ui-sessions.json")
-		if core.Store != nil {
-			importLegacyUISessions(core.Store, sessPath, logger)
-			authn.Sessions().EnableSink(newStoreSessionSink(core.Store))
-		} else {
-			if err := authn.Sessions().EnablePersistence(sessPath); err != nil {
-				logger.Warn("persistent sessions disabled: load failed", "err", err)
-			}
-		}
+		importLegacyUISessions(core.Store, sessPath, logger)
+		authn.Sessions().EnableSink(newStoreSessionSink(core.Store))
 	}
 	syncClientTokens := newClientTokenSyncer(authn, adminHash, config.LoadReadOnly)
 	syncClientTokens()

@@ -192,11 +192,11 @@ func TestSwitchSwitchesChangeHistory(t *testing.T) {
 		t.Fatalf("workspace B history = %+v, want [b.txt]", got)
 	}
 
-	// Switching back to A should reload A's JSONL history.
+	// Switching back to A resets history cleanly without reloading legacy JSONL.
 	if err := w.Switch(context.Background(), Settings{Root: rootA}, nil); err != nil {
 		t.Fatalf("Switch back to A: %v", err)
 	}
-	if got := w.ChangeHistory().List(10, "", ""); len(got) != 1 || got[0].Path != "a.txt" {
-		t.Fatalf("workspace A reloaded history = %+v, want [a.txt]", got)
+	if got := w.ChangeHistory().List(10, "", ""); len(got) != 0 {
+		t.Fatalf("workspace A after switch = %+v, want empty (no legacy JSONL reload)", got)
 	}
 }
