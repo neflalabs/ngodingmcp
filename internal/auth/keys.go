@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -32,168 +31,24 @@ type APIKey struct {
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
 }
 
-// KeyStore manages API keys persisted as 0600 JSON.
+// KeyStore manages API keys backed by a KeySink (or in-memory when no sink is set).
 type KeyStore struct {
-	mu       sync.RWMutex
-	path     string
-	keys     []APIKey
-	modTime  time.Time
-	size     int64
-	lastStat time.Time
-	statTTL  time.Duration
-	sink     KeySink
+	mu   sync.RWMutex
+	keys []APIKey
+	sink KeySink
 }
 
 type keysFile struct {
 	Keys []APIKey `json:"keys"`
 }
 
-// DefaultKeysPath returns ~/.config/ngodingmcp/keys.json.
+// DefaultKeysPath returns ~/.config/ngodingmcp/keys.json (used for one-shot legacy import).
 func DefaultKeysPath() (string, error) {
 	cfgDir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(cfgDir, "ngodingmcp", "keys.json"), nil
-}
-
-// NewKeyStore opens or initializes an API key store at path. If path is empty,
-// the store operates in-memory only.
-func NewKeyStore(path string) (*KeyStore, error) {
-	ks := &KeyStore{path: path}
-	if path != "" {
-		if err := ks.load(); err != nil {
-			return nil, err
-		}
-	}
-	return ks, nil
-}
-
-func (ks *KeyStore) load() error {
-	now := time.Now()
-	info, err := os.Stat(ks.path)
-	if errors.Is(err, os.ErrNotExist) {
-		ks.keys = nil
-		ks.modTime = time.Time{}
-		ks.size = 0
-		ks.lastStat = now
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	data, err := os.ReadFile(ks.path)
-	if errors.Is(err, os.ErrNotExist) {
-		ks.lastStat = now
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if len(strings.TrimSpace(string(data))) == 0 {
-		ks.keys = nil
-		ks.modTime = info.ModTime()
-		ks.size = info.Size()
-		ks.lastStat = now
-		return nil
-	}
-	var kf keysFile
-	if err := json.Unmarshal(data, &kf); err != nil {
-		return fmt.Errorf("parse keys file: %w", err)
-	}
-	ks.keys = kf.Keys
-	ks.modTime = info.ModTime()
-	ks.size = info.Size()
-	ks.lastStat = now
-	return nil
-}
-
-// maybeReload reloads keys.json if its mtime, size, or existence changed on
-// disk, and clears in-memory keys when the file was deleted so revoked keys do
-// not stay valid.
-func (ks *KeyStore) maybeReload() {
-	ks.mu.Lock()
-	defer ks.mu.Unlock()
-	ks.maybeReloadLocked()
-}
-
-// maybeReloadLocked reloads keys.json if its mtime, size, or existence changed
-// on disk. Caller must hold ks.mu.
-func (ks *KeyStore) maybeReloadLocked() {
-	if ks.path == "" {
-		return
-	}
-	ttl := ks.statTTL
-	now := time.Now()
-	if ttl > 0 && !ks.lastStat.IsZero() && now.Sub(ks.lastStat) < ttl {
-		return
-	}
-	ks.lastStat = now
-	info, err := os.Stat(ks.path)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			if ks.modTime != (time.Time{}) || ks.size != 0 || len(ks.keys) > 0 {
-				ks.keys = nil
-				ks.modTime = time.Time{}
-				ks.size = 0
-			}
-		}
-		return
-	}
-	if info.ModTime().Equal(ks.modTime) && info.Size() == ks.size {
-		return
-	}
-	if err := ks.load(); err != nil {
-		slog.Default().Warn("reload api keys failed", "path", ks.path, "err", err)
-	}
-}
-
-func (ks *KeyStore) saveLocked() error {
-	if ks.path == "" {
-		return nil
-	}
-	dir := filepath.Dir(ks.path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(keysFile{Keys: ks.keys}, "", "  ")
-	if err != nil {
-		return err
-	}
-	data = append(data, '\n')
-	tmpFile, err := os.CreateTemp(dir, ".keys-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmp := tmpFile.Name()
-	if _, err := tmpFile.Write(data); err != nil {
-		_ = tmpFile.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := tmpFile.Sync(); err != nil {
-		_ = tmpFile.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := tmpFile.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Chmod(tmp, 0o600); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, ks.path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if info, err := os.Stat(ks.path); err == nil {
-		ks.modTime = info.ModTime()
-		ks.size = info.Size()
-		ks.lastStat = time.Now()
-	}
-	return nil
 }
 
 func hashSecret(secret string) string {
@@ -249,12 +104,7 @@ func (ks *KeyStore) Create(name string, scopes []Scope, ttl time.Duration) (stri
 
 	ks.mu.Lock()
 	defer ks.mu.Unlock()
-	ks.maybeReloadLocked()
 	ks.keys = append(ks.keys, rec)
-	if err := ks.saveLocked(); err != nil {
-		ks.keys = ks.keys[:len(ks.keys)-1]
-		return "", APIKey{}, err
-	}
 	return secret, rec, nil
 }
 
@@ -275,7 +125,6 @@ func (ks *KeyStore) List() []APIKey {
 		return keys
 	}
 
-	ks.maybeReload()
 	ks.mu.RLock()
 	defer ks.mu.RUnlock()
 	out := make([]APIKey, len(ks.keys))
@@ -301,7 +150,6 @@ func (ks *KeyStore) Revoke(idOrPrefix string) error {
 
 	ks.mu.Lock()
 	defer ks.mu.Unlock()
-	ks.maybeReloadLocked()
 	now := time.Now().UTC()
 	targetIdx := -1
 	var prefixMatches []int
@@ -328,12 +176,7 @@ func (ks *KeyStore) Revoke(idOrPrefix string) error {
 	if ks.keys[targetIdx].RevokedAt != nil {
 		return nil
 	}
-	prev := ks.keys[targetIdx].RevokedAt
 	ks.keys[targetIdx].RevokedAt = &now
-	if err := ks.saveLocked(); err != nil {
-		ks.keys[targetIdx].RevokedAt = prev
-		return err
-	}
 	return nil
 }
 
@@ -357,7 +200,6 @@ func (ks *KeyStore) Authenticate(secret string) (Principal, bool) {
 		}
 		keys = loaded
 	} else {
-		ks.maybeReload()
 		ks.mu.RLock()
 		defer ks.mu.RUnlock()
 		keys = ks.keys

@@ -21,12 +21,10 @@ func NewKeyStoreWithSink(sink KeySink) *KeyStore {
 	return &KeyStore{sink: sink}
 }
 
-// EnableSink switches ks to persist and validate keys directly against sink
-// instead of reading or writing keys.json.
+// EnableSink switches ks to persist and validate keys directly against sink.
 func (ks *KeyStore) EnableSink(sink KeySink) {
 	ks.mu.Lock()
 	ks.sink = sink
-	ks.path = ""
 	ks.mu.Unlock()
 }
 

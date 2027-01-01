@@ -4,19 +4,13 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
 func TestKeyStoreLifecycle(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "keys.json")
-	ks, err := NewKeyStore(path)
-	if err != nil {
-		t.Fatalf("NewKeyStore: %v", err)
-	}
+	ks := &KeyStore{}
 
 	secret, rec, err := ks.Create("ci-read", []Scope{ScopeRead}, time.Hour)
 	if err != nil {
@@ -29,21 +23,14 @@ func TestKeyStoreLifecycle(t *testing.T) {
 		t.Fatalf("unexpected hash: %q", rec.Hash)
 	}
 
-	// Verify secret is never stored in plaintext on disk.
-	rawDisk, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("ReadFile: %v", err)
-	}
-	if strings.Contains(string(rawDisk), secret) {
-		t.Fatal("plaintext secret found in keys.json")
+	// List must omit hashes.
+	listed := ks.List()
+	if len(listed) != 1 || listed[0].Hash != "" {
+		t.Fatalf("unexpected List output: %+v", listed)
 	}
 
-	// Reload from disk and authenticate.
-	ks2, err := NewKeyStore(path)
-	if err != nil {
-		t.Fatalf("reload NewKeyStore: %v", err)
-	}
-	p, ok := ks2.Authenticate(secret)
+	// Authenticate valid key.
+	p, ok := ks.Authenticate(secret)
 	if !ok {
 		t.Fatal("Authenticate failed for valid key")
 	}
@@ -55,19 +42,16 @@ func TestKeyStoreLifecycle(t *testing.T) {
 	}
 
 	// Revoke and verify rejection.
-	if err := ks2.Revoke(rec.ID); err != nil {
+	if err := ks.Revoke(rec.ID); err != nil {
 		t.Fatalf("Revoke: %v", err)
 	}
-	if _, ok := ks2.Authenticate(secret); ok {
+	if _, ok := ks.Authenticate(secret); ok {
 		t.Fatal("revoked key should not authenticate")
 	}
 }
 
 func TestKeyStoreExpired(t *testing.T) {
-	ks, err := NewKeyStore("")
-	if err != nil {
-		t.Fatalf("NewKeyStore: %v", err)
-	}
+	ks := &KeyStore{}
 	secret, _, err := ks.Create("short", []Scope{ScopeRead}, -time.Second)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
@@ -78,10 +62,7 @@ func TestKeyStoreExpired(t *testing.T) {
 }
 
 func TestAuthenticatorPrincipalAndUIReadOnly(t *testing.T) {
-	ks, err := NewKeyStore("")
-	if err != nil {
-		t.Fatal(err)
-	}
+	ks := &KeyStore{}
 	secret, _, err := ks.Create("reader", []Scope{ScopeRead}, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -129,31 +110,4 @@ func TestAuthenticatorPrincipalAndUIReadOnly(t *testing.T) {
 		t.Fatalf("uiReadOnly principal should only have read scope: %+v", uiGot.Scopes)
 	}
 	_ = context.Background()
-}
-
-func TestKeyStoreStatTTLCachesReload(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "keys.json")
-	ks, err := NewKeyStore(path)
-	if err != nil {
-		t.Fatalf("NewKeyStore: %v", err)
-	}
-	ks.statTTL = 150 * time.Millisecond
-	secret, _, err := ks.Create("cached", []Scope{ScopeRead}, time.Hour)
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-
-	// Remove the file behind KeyStore's back; within TTL it stays cached.
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := ks.Authenticate(secret); !ok {
-		t.Fatal("expected key to remain valid within statTTL window")
-	}
-
-	// After TTL elapses, removal is observed and key is invalidated.
-	time.Sleep(180 * time.Millisecond)
-	if _, ok := ks.Authenticate(secret); ok {
-		t.Fatal("expected key to be invalidated after statTTL elapsed")
-	}
 }

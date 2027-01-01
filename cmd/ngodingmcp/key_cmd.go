@@ -34,13 +34,6 @@ func runKeyCommand(args []string, out, errOut io.Writer) int {
 	}
 }
 
-func resolveKeysPath(flagPath string) (string, error) {
-	if strings.TrimSpace(flagPath) != "" {
-		return flagPath, nil
-	}
-	return auth.DefaultKeysPath()
-}
-
 type cliStoreKeySink struct {
 	db *store.Store
 }
@@ -97,85 +90,76 @@ func (s *cliStoreKeySink) Revoke(idOrPrefix string) error {
 	return s.db.RevokeAPIKey(ctx, idOrPrefix)
 }
 
-func openCLIKeyStore(flagPath string) (*auth.KeyStore, func(), error) {
-	if strings.TrimSpace(flagPath) == "" && !strings.EqualFold(strings.TrimSpace(os.Getenv("NGODINGMCP_DB_PATH")), "off") {
-		dbPath := strings.TrimSpace(os.Getenv("NGODINGMCP_DB_PATH"))
-		if dbPath == "" {
-			if p, err := store.DefaultDBPath(); err == nil {
-				dbPath = p
-			}
+func openCLIKeyStore() (*auth.KeyStore, func(), error) {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("NGODINGMCP_DB_PATH")), "off") {
+		return nil, func() {}, errors.New("API keys require SQLite storage (NGODINGMCP_DB_PATH must not be \"off\")")
+	}
+	dbPath := strings.TrimSpace(os.Getenv("NGODINGMCP_DB_PATH"))
+	if dbPath == "" {
+		p, err := store.DefaultDBPath()
+		if err != nil {
+			return nil, func() {}, err
 		}
-		if dbPath != "" {
-			st, err := store.Open(dbPath)
-			if err != nil {
-				return nil, func() {}, err
+		dbPath = p
+	}
+	st, err := store.Open(dbPath)
+	if err != nil {
+		return nil, func() {}, err
+	}
+	// One-shot idempotent import of legacy keys.json if not yet migrated.
+	if kp, kerr := auth.DefaultKeysPath(); kerr == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		done, derr := st.HasImportMarker(ctx, "legacy_keys_json")
+		if derr != nil {
+			cancel()
+			_ = st.Close()
+			return nil, func() {}, fmt.Errorf("check legacy api_keys import marker: %w", derr)
+		}
+		if !done {
+			legacy, lerr := auth.LoadLegacyKeysFile(kp)
+			if lerr != nil && !errors.Is(lerr, os.ErrNotExist) {
+				cancel()
+				_ = st.Close()
+				return nil, func() {}, fmt.Errorf("load legacy keys.json: %w", lerr)
 			}
-			// One-shot idempotent import of legacy keys.json if not yet migrated.
-			if kp, kerr := auth.DefaultKeysPath(); kerr == nil {
-				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-				done, derr := st.HasImportMarker(ctx, "legacy_keys_json")
-				if derr != nil {
+			if lerr == nil {
+				recs := make([]store.APIKeyRecord, len(legacy))
+				for i, k := range legacy {
+					scopes := make([]string, len(k.Scopes))
+					for j, sc := range k.Scopes {
+						scopes[j] = string(sc)
+					}
+					recs[i] = store.APIKeyRecord{
+						ID:        k.ID,
+						Name:      k.Name,
+						Prefix:    k.Prefix,
+						KeyHash:   k.Hash,
+						Scopes:    scopes,
+						CreatedAt: k.CreatedAt,
+						ExpiresAt: k.ExpiresAt,
+						RevokedAt: k.RevokedAt,
+					}
+				}
+				if ierr := st.ImportAPIKeysAtomic(ctx, "legacy_keys_json", recs); ierr != nil {
 					cancel()
 					_ = st.Close()
-					return nil, func() {}, fmt.Errorf("check legacy api_keys import marker: %w", derr)
+					return nil, func() {}, fmt.Errorf("import legacy keys.json into SQLite: %w", ierr)
 				}
-				if !done {
-					legacy, lerr := auth.LoadLegacyKeysFile(kp)
-					if lerr != nil && !errors.Is(lerr, os.ErrNotExist) {
-						cancel()
-						_ = st.Close()
-						return nil, func() {}, fmt.Errorf("load legacy keys.json: %w", lerr)
-					}
-					if lerr == nil {
-						recs := make([]store.APIKeyRecord, len(legacy))
-						for i, k := range legacy {
-							scopes := make([]string, len(k.Scopes))
-							for j, sc := range k.Scopes {
-								scopes[j] = string(sc)
-							}
-							recs[i] = store.APIKeyRecord{
-								ID:        k.ID,
-								Name:      k.Name,
-								Prefix:    k.Prefix,
-								KeyHash:   k.Hash,
-								Scopes:    scopes,
-								CreatedAt: k.CreatedAt,
-								ExpiresAt: k.ExpiresAt,
-								RevokedAt: k.RevokedAt,
-							}
-						}
-						if ierr := st.ImportAPIKeysAtomic(ctx, "legacy_keys_json", recs); ierr != nil {
-							cancel()
-							_ = st.Close()
-							return nil, func() {}, fmt.Errorf("import legacy keys.json into SQLite: %w", ierr)
-						}
-					}
-				}
-				cancel()
 			}
-			return auth.NewKeyStoreWithSink(&cliStoreKeySink{db: st}), func() { _ = st.Close() }, nil
 		}
+		cancel()
 	}
-	p, err := resolveKeysPath(flagPath)
-	if err != nil {
-		return nil, func() {}, err
-	}
-	ks, err := auth.NewKeyStore(p)
-	if err != nil {
-		return nil, func() {}, err
-	}
-	return ks, func() {}, nil
+	return auth.NewKeyStoreWithSink(&cliStoreKeySink{db: st}), func() { _ = st.Close() }, nil
 }
 
 func runKeyCreate(args []string, out, errOut io.Writer) int {
 	fs := flag.NewFlagSet("ngodingmcp key create", flag.ContinueOnError)
 	fs.SetOutput(errOut)
-	var name, scopesStr, keysFile string
+	var name, scopesStr string
 	var ttl time.Duration
 	fs.StringVar(&name, "name", "", "human-readable key name")
 	fs.StringVar(&scopesStr, "scopes", "workspace:read", "comma-separated scopes (workspace:read,workspace:write,workspace:run,workspace:admin)")
 	fs.DurationVar(&ttl, "ttl", 0, "optional key lifetime (e.g. 720h; 0 = never expires)")
-	fs.StringVar(&keysFile, "keys-file", "", "override keys.json path")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -186,7 +170,7 @@ func runKeyCreate(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "error: --ttl must not be negative")
 		return 2
 	}
-	ks, cleanup, err := openCLIKeyStore(keysFile)
+	ks, cleanup, err := openCLIKeyStore()
 	if err != nil {
 		fmt.Fprintf(errOut, "error: %v\n", err)
 		return 1
@@ -226,15 +210,13 @@ func runKeyCreate(args []string, out, errOut io.Writer) int {
 func runKeyList(args []string, out, errOut io.Writer) int {
 	fs := flag.NewFlagSet("ngodingmcp key list", flag.ContinueOnError)
 	fs.SetOutput(errOut)
-	var keysFile string
-	fs.StringVar(&keysFile, "keys-file", "", "override keys.json path")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
 	}
-	ks, cleanup, err := openCLIKeyStore(keysFile)
+	ks, cleanup, err := openCLIKeyStore()
 	if err != nil {
 		fmt.Fprintf(errOut, "error: %v\n", err)
 		return 1
@@ -260,8 +242,6 @@ func runKeyList(args []string, out, errOut io.Writer) int {
 func runKeyRevoke(args []string, out, errOut io.Writer) int {
 	fs := flag.NewFlagSet("ngodingmcp key revoke", flag.ContinueOnError)
 	fs.SetOutput(errOut)
-	var keysFile string
-	fs.StringVar(&keysFile, "keys-file", "", "override keys.json path")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -269,10 +249,10 @@ func runKeyRevoke(args []string, out, errOut io.Writer) int {
 		return 2
 	}
 	if fs.NArg() != 1 {
-		fmt.Fprintln(errOut, "usage: ngodingmcp key revoke [--keys-file path] <id-or-prefix>")
+		fmt.Fprintln(errOut, "usage: ngodingmcp key revoke <id-or-prefix>")
 		return 2
 	}
-	ks, cleanup, err := openCLIKeyStore(keysFile)
+	ks, cleanup, err := openCLIKeyStore()
 	if err != nil {
 		fmt.Fprintf(errOut, "error: %v\n", err)
 		return 1

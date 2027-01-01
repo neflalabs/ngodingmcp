@@ -157,7 +157,6 @@ type serverOptions struct {
 	// Core tool modules left out of tools/list (comma-separated).
 	disableTools string
 	authMode     string
-	keysFile     string
 	uiReadOnly   bool
 	auditFile    string
 }
@@ -208,7 +207,6 @@ func parseServerFlags(args []string) (*serverOptions, error) {
 
 	fs.StringVar(&opts.disableTools, "disable-tools", s.DisableTools, "comma-separated core tool modules to leave out of tools/list: "+strings.Join(mcpserver.ModuleNames(), ", "))
 	fs.StringVar(&opts.authMode, "auth-mode", s.AuthMode, "accepted auth methods: mixed (default), token, apikey, oauth")
-	fs.StringVar(&opts.keysFile, "keys-file", s.KeysFile, "path to API keys JSON file")
 	fs.BoolVar(&opts.uiReadOnly, "ui-read-only", false, "restrict Web UI sessions to workspace:read")
 	fs.StringVar(&opts.auditFile, "audit-file", s.AuditFile, "path to audit JSONL file (\"off\" to disable)")
 
@@ -306,7 +304,6 @@ func runServer(opts *serverOptions) error {
 		TrustedProxies:     config.SplitList(opts.trustedProxies),
 		DisableTools:       config.SplitList(opts.disableTools),
 		AuthMode:           opts.authMode,
-		KeysFile:           opts.keysFile,
 		UIReadOnly:         opts.uiReadOnly,
 		AuditFile:          opts.auditFile,
 		Version:            buildinfo.Version(),

@@ -22,14 +22,20 @@ func TestLegacyAPIKeysImportAndImmediateCrossInstanceRevoke(t *testing.T) {
 	}
 	defer db.Close()
 
-	// Create a legacy keys.json using the real KeyStore so hashes match.
+	// Create a legacy keys.json fixture using an in-memory KeyStore so hashes match.
 	legacyPath := filepath.Join(dir, "keys.json")
-	legacyKS, err := auth.NewKeyStore(legacyPath)
+	legacyKS := auth.NewKeyStoreWithSink(nil)
+	legSecret, legRec, err := legacyKS.Create("legacy", []auth.Scope{auth.ScopeRead}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	legSecret, legRec, err := legacyKS.Create("legacy", []auth.Scope{auth.ScopeRead}, 0)
+	rawFixture, err := json.Marshal(struct {
+		Keys []auth.APIKey `json:"keys"`
+	}{Keys: []auth.APIKey{legRec}})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacyPath, rawFixture, 0o600); err != nil {
 		t.Fatal(err)
 	}
 
