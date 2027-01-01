@@ -131,3 +131,30 @@ func TestConcurrentAppendAndSnapshot(t *testing.T) {
 		}
 	}
 }
+
+func TestClassifyCategory(t *testing.T) {
+	tests := []struct {
+		name  string
+		msg   string
+		attrs map[string]any
+		want  string
+	}{
+		{name: "explicit category wins", msg: "→ oauth", attrs: map[string]any{"category": "custom"}, want: "custom"},
+		{name: "arrow edit on auth file", msg: "→ replace_text internal/auth/auth.go", want: "mcp"},
+		{name: "arrow run_command with token", msg: "→ run_command go test -run TestSyncClientTokens", want: "mcp"},
+		{name: "tools/call count_tokens", msg: "tools/call count_tokens", want: "mcp"},
+		{name: "activity mentioning login", msg: "activity login handler", want: "mcp"},
+		{name: "mcp auth rejected stays oauth", msg: "mcp auth rejected", want: "oauth"},
+		{name: "oauth exchange stays oauth", msg: "oauth exchange", want: "oauth"},
+		{name: "generic mcp message", msg: "mcp session started", want: "mcp"},
+		{name: "http attrs", msg: "request", attrs: map[string]any{"method": "GET", "path": "/api/logs"}, want: "http"},
+		{name: "default system", msg: "server started", want: "system"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := classifyCategory(tc.msg, tc.attrs); got != tc.want {
+				t.Fatalf("classifyCategory(%q, %v) = %q, want %q", tc.msg, tc.attrs, got, tc.want)
+			}
+		})
+	}
+}

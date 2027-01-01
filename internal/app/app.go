@@ -198,61 +198,7 @@ func New(cfg Config) (*Server, error) {
 			logger.Warn("persistent sessions disabled: load failed", "err", err)
 		}
 	}
-	var lastSyncMu sync.Mutex
-	var lastSyncedTokens []config.ClientToken
-	var lastSyncedAdminHash string
-	var lastSyncedValid bool
-	syncClientTokens := func() {
-		persisted, err := config.LoadReadOnly()
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				// Only clear per-client machine tokens when config.json is absent;
-				// keep adminPasswordHash fail-closed so a temporarily missing config
-				// never downgrades Web UI login to no-password mode.
-				lastSyncMu.Lock()
-				unchanged := lastSyncedValid && len(lastSyncedTokens) == 0
-				if !unchanged {
-					lastSyncedTokens = nil
-					lastSyncedValid = true
-				}
-				lastSyncMu.Unlock()
-				if !unchanged {
-					authn.SetClientTokens(nil)
-				}
-			}
-			return
-		}
-		newHash := strings.TrimSpace(persisted.AdminPasswordHash)
-		lastSyncMu.Lock()
-		tokensSame := lastSyncedValid && len(lastSyncedTokens) == len(persisted.ClientTokens)
-		if tokensSame {
-			for i, ct := range persisted.ClientTokens {
-				if ct != lastSyncedTokens[i] {
-					tokensSame = false
-					break
-				}
-			}
-		}
-		hashSame := lastSyncedValid && newHash == lastSyncedAdminHash
-		if tokensSame && hashSame {
-			lastSyncMu.Unlock()
-			return
-		}
-		lastSyncedTokens = append([]config.ClientToken(nil), persisted.ClientTokens...)
-		lastSyncedAdminHash = newHash
-		lastSyncedValid = true
-		lastSyncMu.Unlock()
-		if !tokensSame {
-			tokens := make([]auth.ClientToken, 0, len(persisted.ClientTokens))
-			for _, ct := range persisted.ClientTokens {
-				tokens = append(tokens, auth.ClientToken{Label: ct.Label, Token: ct.Token})
-			}
-			authn.SetClientTokens(tokens)
-		}
-		if !hashSame && (newHash != "" || adminHash == "") {
-			authn.SetAdminPasswordHash(newHash)
-		}
-	}
+	syncClientTokens := newClientTokenSyncer(authn, adminHash, config.LoadReadOnly)
 	syncClientTokens()
 	ui := webui.New(ws, authn, cfg.Version)
 	ui.SetUploads(cfg.UploadMaxBytes, logger)
@@ -742,6 +688,64 @@ func skipRequestLog(path string, status int) bool {
 		path == "/apple-touch-icon.png" ||
 		path == "/api/logs" ||
 		path == "/api/logs/stream"
+}
+
+// newClientTokenSyncer creates a closure that reloads persisted client tokens
+// and adminPasswordHash into authn.
+func newClientTokenSyncer(authn *auth.Authenticator, adminHash string, load func() (config.Config, error)) func() {
+	var lastSyncMu sync.Mutex
+	var lastSyncedTokens []config.ClientToken
+	var lastSyncedAdminHash string
+	var lastSyncedValid bool
+	return func() {
+		// Hold lastSyncMu across load, diff, cache update, and apply so
+		// concurrent syncs cannot apply stale reads out of order.
+		lastSyncMu.Lock()
+		defer lastSyncMu.Unlock()
+
+		persisted, err := load()
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				// Only clear per-client machine tokens when config.json is absent;
+				// keep adminPasswordHash fail-closed so a temporarily missing config
+				// never downgrades Web UI login to no-password mode.
+				unchanged := lastSyncedValid && len(lastSyncedTokens) == 0
+				if !unchanged {
+					lastSyncedTokens = nil
+					lastSyncedValid = true
+					authn.SetClientTokens(nil)
+				}
+			}
+			return
+		}
+		newHash := strings.TrimSpace(persisted.AdminPasswordHash)
+		tokensSame := lastSyncedValid && len(lastSyncedTokens) == len(persisted.ClientTokens)
+		if tokensSame {
+			for i, ct := range persisted.ClientTokens {
+				if ct != lastSyncedTokens[i] {
+					tokensSame = false
+					break
+				}
+			}
+		}
+		hashSame := lastSyncedValid && newHash == lastSyncedAdminHash
+		if tokensSame && hashSame {
+			return
+		}
+		lastSyncedTokens = append([]config.ClientToken(nil), persisted.ClientTokens...)
+		lastSyncedAdminHash = newHash
+		lastSyncedValid = true
+		if !tokensSame {
+			tokens := make([]auth.ClientToken, 0, len(persisted.ClientTokens))
+			for _, ct := range persisted.ClientTokens {
+				tokens = append(tokens, auth.ClientToken{Label: ct.Label, Token: ct.Token})
+			}
+			authn.SetClientTokens(tokens)
+		}
+		if !hashSame && (newHash != "" || adminHash == "") {
+			authn.SetAdminPasswordHash(newHash)
+		}
+	}
 }
 
 // NewToken returns a fresh random auth token, the same kind New generates

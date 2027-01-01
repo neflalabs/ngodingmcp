@@ -391,9 +391,13 @@ func classifyCategory(msg string, attrs map[string]any) string {
 	}
 	lm := strings.ToLower(msg)
 	switch {
+	// Classify MCP tool/activity messages before oauth keyword matching so paths
+	// or tool names containing "auth", "oauth", "token", or "login" stay MCP.
+	case strings.HasPrefix(lm, "→") || strings.Contains(lm, "tools/call") || strings.Contains(lm, "activity"):
+		return "mcp"
 	case strings.Contains(lm, "oauth") || strings.Contains(lm, "token") || strings.Contains(lm, "login") || strings.Contains(lm, "auth"):
 		return "oauth"
-	case strings.Contains(lm, "mcp") || strings.Contains(lm, "tools/call") || strings.HasPrefix(lm, "→") || strings.Contains(lm, "activity"):
+	case strings.Contains(lm, "mcp"):
 		return "mcp"
 	case strings.Contains(lm, "http") || (attrs != nil && attrs["method"] != nil && attrs["path"] != nil):
 		return "http"
