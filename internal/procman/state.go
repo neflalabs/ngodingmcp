@@ -87,6 +87,12 @@ func (m *Manager) saveState() {
 		_ = os.Remove(tmpName)
 		return
 	}
+	if err := tmp.Sync(); err != nil {
+		slog.Default().Warn("procman saveState sync failed", "path", m.statePath, "err", err)
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return
+	}
 	if err := tmp.Close(); err != nil {
 		slog.Default().Warn("procman saveState close failed", "path", m.statePath, "err", err)
 		_ = os.Remove(tmpName)

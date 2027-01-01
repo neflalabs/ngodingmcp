@@ -7,8 +7,8 @@ require (
 	github.com/charmbracelet/bubbletea v1.3.11
 	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/neflalabs/mayamcp v0.2.1
-	github.com/neflalabs/mayamcp/appliance v0.2.1
+	github.com/neflalabs/mayamcp v0.2.2
+	github.com/neflalabs/mayamcp/appliance v0.2.2
 	golang.org/x/sys v0.51.0
 )
 

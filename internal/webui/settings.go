@@ -193,6 +193,15 @@ type revealClientTokenRequest struct {
 // token on explicit user request (copy button) so GET /api/settings can keep
 // returning masked placeholders by default.
 func (u *UI) handleRevealClientToken(w http.ResponseWriter, r *http.Request) {
+	p, ok := auth.PrincipalFrom(r.Context())
+	if !ok || p.Method != "ui_session" {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "revealing a client token requires an active Web UI session"})
+		return
+	}
+	if !sameOrigin(r) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden: cross-origin request"})
+		return
+	}
 	var in revealClientTokenRequest
 	if err := decodeJSON(r, &in); err != nil {
 		writeErr(w, err)

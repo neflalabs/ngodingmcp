@@ -350,6 +350,9 @@ func (w *Workspace) ApplyPatch(patch string, dryRun bool, expectedHashes map[str
 		if pf.NewPath == "/dev/null" {
 			return nil, fmt.Errorf("file deletion (%s -> /dev/null) is not supported by apply_patch; use delete_path", rel)
 		}
+		if w.scriptWriteBlocked(full) {
+			return nil, fmt.Errorf("patch target %q: %w", rel, ErrScriptLocked)
+		}
 
 		isNew := pf.OldPath == "/dev/null"
 		var oldContent string

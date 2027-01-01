@@ -18,6 +18,7 @@ function shouldBypass(request, url) {
     p.startsWith("/mcp/") ||
     p === "/login" ||
     p === "/logout" ||
+    p === "/onboarding" ||
     p.startsWith("/api/") ||
     p.startsWith("/oauth/")
   ) {

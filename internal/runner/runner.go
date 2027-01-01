@@ -252,13 +252,23 @@ func HardenGitArgv(argv []string) []string {
 		"-c", "core.pager=cat",
 		"-c", "diff.external=",
 	)
-	if len(argv) > 1 {
-		sub := argv[1]
-		if sub == "diff" || sub == "show" || sub == "log" {
-			out = append(out, sub, "--no-ext-diff", "--no-textconv")
-			out = append(out, argv[2:]...)
+	// Scan past global flags (such as -C <dir> or -c <k=v>) to find the subcommand.
+	for i := 1; i < len(argv); i++ {
+		arg := argv[i]
+		if arg == "-C" || arg == "-c" || arg == "--git-dir" || arg == "--work-tree" || arg == "--namespace" {
+			i++
+			continue
+		}
+		if strings.HasPrefix(arg, "-") {
+			continue
+		}
+		if arg == "diff" || arg == "show" || arg == "log" {
+			out = append(out, argv[1:i+1]...)
+			out = append(out, "--no-ext-diff", "--no-textconv")
+			out = append(out, argv[i+1:]...)
 			return out
 		}
+		break
 	}
 	out = append(out, argv[1:]...)
 	return out

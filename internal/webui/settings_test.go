@@ -349,8 +349,21 @@ func TestRevealClientToken(t *testing.T) {
 		r := httptest.NewRecorder()
 		q := httptest.NewRequest(http.MethodPost, "/settings/reveal-client-token", strings.NewReader(body))
 		q.Header.Set("Content-Type", "application/json")
+		q = q.WithContext(auth.WithPrincipal(q.Context(), auth.AdminPrincipal("ui", "ui", "ui_session")))
 		api.ServeHTTP(r, q)
 		return r
+	}
+
+	// Non-ui_session principal -> 403.
+	{
+		r := httptest.NewRecorder()
+		q := httptest.NewRequest(http.MethodPost, "/settings/reveal-client-token", strings.NewReader(`{"label":"gemini-web"}`))
+		q.Header.Set("Content-Type", "application/json")
+		q = q.WithContext(auth.WithPrincipal(q.Context(), auth.AdminPrincipal("key:1", "k", "api_key")))
+		api.ServeHTTP(r, q)
+		if r.Code != http.StatusForbidden {
+			t.Fatalf("non-ui_session status = %d, want 403 (%s)", r.Code, r.Body.String())
+		}
 	}
 
 	// Empty label -> 400.

@@ -124,8 +124,8 @@ func (a *Authenticator) allowsAPIKey() bool {
 }
 
 // SetAdminPasswordHash replaces the PBKDF2 hash used for Web UI login.
-// Passing an empty string clears the admin password hash and restores legacy
-// token fallback for Web UI login only when Token is non-empty.
+// Passing an empty string clears the admin password hash; Web UI login
+// remains fail-closed until a new admin password is configured.
 func (a *Authenticator) SetAdminPasswordHash(hash string) {
 	a.mu.Lock()
 	a.adminPasswordHash = strings.TrimSpace(hash)

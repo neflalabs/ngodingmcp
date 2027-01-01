@@ -40,6 +40,12 @@ jobs:
       - name: staticcheck
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
+      - name: test-js
+        run: |
+          for f in internal/webui/web/*.js internal/webui/web/components/*.js; do
+            [ -e "$f" ] && node --check "$f"
+          done
+
       - name: build
         run: go build ./...
 

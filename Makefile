@@ -92,7 +92,7 @@ test-race: ## Run uncached Go tests with race detector (matches CI)
 
 test-js: ## Syntax-check Web UI JavaScript files (requires node)
 	@command -v node >/dev/null 2>&1 || { echo "node not found; skipping test-js"; exit 0; }
-	@for f in internal/webui/web/*.js; do node --check "$$f" || exit 1; done
+	@for f in internal/webui/web/*.js internal/webui/web/components/*.js; do [ -e "$$f" ] && node --check "$$f" || exit 1; done
 	@echo "Web UI JS syntax OK"
 
 check: fmt vet lint test-js test-race ## Format with gofmt, then run full checks (fmt, vet, lint, test-js, test-race)
