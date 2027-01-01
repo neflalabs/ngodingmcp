@@ -79,6 +79,28 @@ func ResolveRoot(root string) (string, error) {
 	return resolved, nil
 }
 
+// IsStrictlyInside reports whether target lies strictly inside parent (not equal).
+// Both paths should be cleaned and symlink-resolved (e.g. via ResolveRoot).
+func IsStrictlyInside(parent, target string) bool {
+	if parent == "" || target == "" || parent == target {
+		return false
+	}
+	rel, err := filepath.Rel(parent, target)
+	if err != nil || rel == "." || rel == ".." {
+		return false
+	}
+	return !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// IsInsideOrEqual reports whether target equals parent or lies strictly inside it.
+// Both paths should be cleaned and symlink-resolved (e.g. via ResolveRoot).
+func IsInsideOrEqual(parent, target string) bool {
+	if parent == "" || target == "" {
+		return false
+	}
+	return parent == target || IsStrictlyInside(parent, target)
+}
+
 // Switch moves the workspace to s.Root with s's settings. It waits until no
 // Hold is left (or ctx ends, returning ErrBusy), then calls during while
 // nothing can use the workspace. When during returns an error the workspace

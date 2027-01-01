@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/procman"
@@ -254,23 +255,129 @@ type workspaceRootsRequest struct {
 }
 
 type browseDirEntry struct {
-	Name string `json:"name"`
-	Path string `json:"path"`
+	Name       string   `json:"name"`
+	Path       string   `json:"path"`
+	Registered string   `json:"registered,omitempty"`
+	Markers    []string `json:"markers,omitempty"`
 }
 
 type browseDirsResponse struct {
-	Path   string           `json:"path"`
-	Parent string           `json:"parent"`
-	Home   string           `json:"home"`
-	Dirs   []browseDirEntry `json:"dirs"`
+	Path        string           `json:"path"`
+	Parent      string           `json:"parent"`
+	Home        string           `json:"home"`
+	HomeInScope bool             `json:"homeInScope"`
+	Scope       string           `json:"scope"`
+	Roots       []string         `json:"roots,omitempty"`
+	Dirs        []browseDirEntry `json:"dirs"`
+}
+
+const maxFolderNameLen = 128
+
+func validateNewFolderName(name string) error {
+	if name == "" {
+		return errors.New("folder name must not be empty")
+	}
+	if name == "." || name == ".." {
+		return errors.New("invalid folder name")
+	}
+	if utf8.RuneCountInString(name) > maxFolderNameLen {
+		return errors.New("folder name is too long")
+	}
+	if strings.ContainsAny(name, "/\\") {
+		return errors.New("folder name must not contain path separators")
+	}
+	if strings.IndexFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
+		return errors.New("folder name contains invalid control characters")
+	}
+	return nil
+}
+
+func (u *UI) resolveConfiguredRoots() ([]string, map[string]string) {
+	if u.workspaces == nil {
+		return nil, nil
+	}
+	list, err := u.workspaces.List()
+	if err != nil {
+		return nil, nil
+	}
+	var roots []string
+	seen := make(map[string]bool, len(list.WorkspaceRoots))
+	for _, r := range list.WorkspaceRoots {
+		if resolved, err := workspace.ResolveRoot(r); err == nil && !seen[resolved] {
+			seen[resolved] = true
+			roots = append(roots, resolved)
+		}
+	}
+	reg := make(map[string]string, len(list.Workspaces))
+	for _, w := range list.Workspaces {
+		if resolved, err := workspace.ResolveRoot(w.Path); err == nil {
+			if w.Discovered {
+				if _, exists := reg[resolved]; !exists {
+					reg[resolved] = "discovered"
+				}
+			} else {
+				reg[resolved] = "saved"
+			}
+		}
+	}
+	return roots, reg
+}
+
+func isInsideAnyRoot(roots []string, target string) bool {
+	for _, r := range roots {
+		if workspace.IsInsideOrEqual(r, target) {
+			return true
+		}
+	}
+	return false
+}
+
+func dirProjectMarkers(dirPath string) []string {
+	var markers []string
+	if _, err := os.Stat(filepath.Join(dirPath, ".git")); err == nil {
+		markers = append(markers, "git")
+	}
+	if info, err := os.Stat(filepath.Join(dirPath, "SKILL.md")); err == nil && !info.IsDir() {
+		markers = append(markers, "skill")
+	}
+	return markers
 }
 
 func (u *UI) handleBrowseWorkspaceDirs(w http.ResponseWriter, r *http.Request) {
 	home, _ := os.UserHomeDir()
-	raw := strings.TrimSpace(r.URL.Query().Get("path"))
+	resolvedHome := ""
+	if home != "" {
+		if rh, err := workspace.ResolveRoot(home); err == nil {
+			resolvedHome = rh
+		}
+	}
+	q := r.URL.Query()
+	scope := strings.ToLower(strings.TrimSpace(q.Get("scope")))
+	if scope != "roots" {
+		scope = "all"
+	}
+	showHidden := q.Get("hidden") == "1" || strings.EqualFold(q.Get("hidden"), "true")
+	mode := strings.ToLower(strings.TrimSpace(q.Get("mode")))
+
+	roots, regMap := u.resolveConfiguredRoots()
+	enforceRoots := scope == "roots" && len(roots) > 0
+
+	raw := strings.TrimSpace(q.Get("path"))
 	target := raw
-	if target == "" || target == "~" {
-		if home != "" {
+	if target == "" {
+		if enforceRoots {
+			target = roots[0]
+		} else if resolvedHome != "" {
+			target = resolvedHome
+		} else if home != "" {
+			target = home
+		} else {
+			target = "/"
+		}
+	} else if target == "~" {
+		if resolvedHome != "" {
+			target = resolvedHome
+		} else if home != "" {
 			target = home
 		} else {
 			target = "/"
@@ -283,6 +390,18 @@ func (u *UI) handleBrowseWorkspaceDirs(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "path must be absolute"})
 		return
 	}
+	if resolved, err := workspace.ResolveRoot(target); err == nil {
+		target = resolved
+	} else if enforceRoots {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "directory is not readable or does not exist"})
+		return
+	}
+
+	if enforceRoots && !isInsideAnyRoot(roots, target) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "folder is outside configured workspaceRoots"})
+		return
+	}
+
 	entries, err := os.ReadDir(target)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "directory is not readable or does not exist"})
@@ -291,21 +410,40 @@ func (u *UI) handleBrowseWorkspaceDirs(w http.ResponseWriter, r *http.Request) {
 	dirs := make([]browseDirEntry, 0, len(entries))
 	for _, e := range entries {
 		name := e.Name()
-		if strings.HasPrefix(name, ".") {
+		if name == "." || name == ".." {
 			continue
 		}
+		if strings.HasPrefix(name, ".") && !showHidden {
+			continue
+		}
+		if mode == "form" && name == ".git" {
+			continue
+		}
+		full := filepath.Join(target, name)
 		isDir := e.IsDir()
-		if !isDir && e.Type()&os.ModeSymlink != 0 {
-			if info, statErr := os.Stat(filepath.Join(target, name)); statErr == nil && info.IsDir() {
+		isSymlink := e.Type()&os.ModeSymlink != 0
+		if !isDir && isSymlink {
+			if info, statErr := os.Stat(full); statErr == nil && info.IsDir() {
 				isDir = true
 			}
 		}
 		if !isDir {
 			continue
 		}
+		resolvedEntry := full
+		if isSymlink {
+			re, rerr := workspace.ResolveRoot(full)
+			if rerr != nil {
+				continue
+			}
+			if enforceRoots && !isInsideAnyRoot(roots, re) {
+				continue
+			}
+			resolvedEntry = re
+		}
 		dirs = append(dirs, browseDirEntry{
 			Name: name,
-			Path: filepath.Join(target, name),
+			Path: resolvedEntry,
 		})
 	}
 	sort.Slice(dirs, func(i, j int) bool {
@@ -314,65 +452,101 @@ func (u *UI) handleBrowseWorkspaceDirs(w http.ResponseWriter, r *http.Request) {
 	if len(dirs) > 200 {
 		dirs = dirs[:200]
 	}
+	for i := range dirs {
+		if reg, ok := regMap[dirs[i].Path]; ok {
+			dirs[i].Registered = reg
+		}
+		dirs[i].Markers = dirProjectMarkers(dirs[i].Path)
+	}
+
 	parent := filepath.Dir(target)
 	if parent == target {
 		parent = ""
 	}
+	if enforceRoots {
+		for _, root := range roots {
+			if target == root {
+				parent = ""
+				break
+			}
+		}
+	}
+	homeInScope := resolvedHome != "" && (!enforceRoots || isInsideAnyRoot(roots, resolvedHome))
+	respHome := home
+	if resolvedHome != "" {
+		respHome = resolvedHome
+	}
 	writeJSON(w, http.StatusOK, browseDirsResponse{
-		Path:   target,
-		Parent: parent,
-		Home:   home,
-		Dirs:   dirs,
+		Path:        target,
+		Parent:      parent,
+		Home:        respHome,
+		HomeInScope: homeInScope,
+		Scope:       scope,
+		Roots:       roots,
+		Dirs:        dirs,
 	})
 }
 
 type workspaceMkdirRequest struct {
-	Path string `json:"path"`
+	Parent string `json:"parent"`
+	Name   string `json:"name"`
+	Scope  string `json:"scope,omitempty"`
 }
 
-// handleCreateWorkspaceDir creates a missing workspace folder chosen in the
-// Add workspace form. Admin-only via /workspaces/* route authorization.
+// handleCreateWorkspaceDir creates one subfolder directly inside parent using
+// non-recursive os.Mkdir. Admin-only via /workspaces/* route authorization.
 func (u *UI) handleCreateWorkspaceDir(w http.ResponseWriter, r *http.Request) {
 	var in workspaceMkdirRequest
 	if err := decodeJSON(r, &in); err != nil {
 		writeErr(w, err)
 		return
 	}
-	raw := strings.TrimSpace(in.Path)
-	if raw == "" {
-		writeErr(w, errStr("folder path must not be empty"))
+	name := strings.TrimSpace(in.Name)
+	if err := validateNewFolderName(name); err != nil {
+		writeErr(w, err)
 		return
 	}
-	target := raw
-	if target == "~" || strings.HasPrefix(target, "~/") {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			writeErr(w, errStr("cannot resolve home folder"))
+	parent, err := workspace.ResolveRoot(in.Parent)
+	if err != nil {
+		writeErr(w, errStr("parent folder is invalid or does not exist"))
+		return
+	}
+	scope := strings.ToLower(strings.TrimSpace(in.Scope))
+	if scope == "roots" {
+		roots, _ := u.resolveConfiguredRoots()
+		if len(roots) > 0 && !isInsideAnyRoot(roots, parent) {
+			writeErr(w, errStr("parent folder is outside configured workspaceRoots"))
 			return
 		}
-		target = filepath.Join(home, strings.TrimPrefix(target, "~"))
 	}
-	if !filepath.IsAbs(target) {
-		writeErr(w, errStr("folder path must be absolute"))
-		return
-	}
-	target = filepath.Clean(target)
-	if filepath.Dir(target) == target {
-		writeErr(w, errStr("the filesystem root cannot be created as a workspace"))
-		return
-	}
-	info, err := os.Stat(target)
-	switch {
-	case err == nil && !info.IsDir():
-		writeErr(w, errStr("path exists and is not a folder"))
-		return
-	case err == nil:
-	case errors.Is(err, os.ErrNotExist):
-		if err := os.MkdirAll(target, 0o755); err != nil {
+	target := filepath.Join(parent, name)
+	if linfo, lerr := os.Lstat(target); lerr == nil {
+		if linfo.Mode()&os.ModeSymlink != 0 {
+			resolved, rerr := workspace.ResolveRoot(target)
+			if rerr != nil {
+				writeErr(w, errStr("path exists and is not a valid folder"))
+				return
+			}
+			if scope == "roots" {
+				roots, _ := u.resolveConfiguredRoots()
+				if len(roots) > 0 && !isInsideAnyRoot(roots, resolved) {
+					writeErr(w, errStr("folder escapes configured workspaceRoots"))
+					return
+				}
+			}
+			writeJSON(w, http.StatusOK, map[string]string{"path": resolved})
+			return
+		}
+		if !linfo.IsDir() {
+			writeErr(w, errStr("path exists and is not a folder"))
+			return
+		}
+	} else if errors.Is(lerr, os.ErrNotExist) {
+		if err := os.Mkdir(target, 0o755); err != nil {
 			writeErr(w, errStr("cannot create folder; check parent permissions"))
 			return
 		}
-	default:
+	} else {
 		writeErr(w, errStr("folder is not accessible"))
 		return
 	}

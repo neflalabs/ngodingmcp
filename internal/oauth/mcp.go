@@ -40,11 +40,12 @@ func (s *Server) MCP(next http.Handler) http.Handler {
 			s.tooManyRequests(w)
 			return
 		}
-		outcome, sessionID, principal := s.acceptMCP(r)
+		outcome, sessionID, principal, reason, verifyErr := s.acceptMCP(r)
 		if hasCred && s.auth != nil {
 			if outcome == mcpAccepted {
 				s.auth.ClearHeaderFailures(r)
 			} else if s.auth.RecordHeaderFailure(r) {
+				s.logger.Warn("mcp auth throttled", "reason", reason, "path", r.URL.Path, "issuer", s.Issuer(r))
 				s.tooManyRequests(w)
 				return
 			}
@@ -60,8 +61,24 @@ func (s *Server) MCP(next http.Handler) http.Handler {
 			}
 			next.ServeHTTP(w, r.WithContext(ctx))
 		case mcpRejectedInvalid:
+			attrs := []any{
+				"reason", reason,
+				"path", r.URL.Path,
+				"has_x_api_key", r.Header.Get("X-API-Key") != "",
+				"issuer", s.Issuer(r),
+			}
+			if verifyErr != nil {
+				attrs = append(attrs, "err", verifyErr.Error())
+			}
+			s.logger.Warn("mcp auth rejected", attrs...)
 			s.unauthorized(w, r, "invalid_token", "access token is invalid or expired")
 		default:
+			s.logger.Warn("mcp auth rejected",
+				"reason", reason,
+				"path", r.URL.Path,
+				"has_x_api_key", r.Header.Get("X-API-Key") != "",
+				"issuer", s.Issuer(r),
+			)
 			s.unauthorized(w, r, "", "")
 		}
 	})
@@ -81,34 +98,34 @@ const (
 	mcpRejectedInvalid
 )
 
-func (s *Server) acceptMCP(r *http.Request) (mcpOutcome, string, *auth.Principal) {
+func (s *Server) acceptMCP(r *http.Request) (mcpOutcome, string, *auth.Principal, string, error) {
 	// Machine credentials only: the UI session cookie is not accepted,
 	// so a leaked browser cookie cannot be replayed against /mcp.
 	if s.auth != nil {
 		if p, ok := s.auth.AuthenticateHeader(r); ok {
-			return mcpAccepted, "", &p
+			return mcpAccepted, "", &p, "", nil
 		}
 	}
 	h := r.Header.Get("Authorization")
 	if h == "" {
-		return mcpUnauthenticated, "", nil
+		return mcpUnauthenticated, "", nil, "missing_header", nil
 	}
 	if len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
 		if s.auth != nil && !s.auth.AllowsOAuth() {
-			return mcpRejectedInvalid, "", nil
+			return mcpRejectedInvalid, "", nil, "oauth_disabled", nil
 		}
 		token := auth.ExtractBearerToken(r)
 		if token == "" {
-			return mcpRejectedInvalid, "", nil
+			return mcpRejectedInvalid, "", nil, "empty_token", nil
 		}
 		claims, err := verifyAccessToken(token, s.key.Public(), s.Issuer(r))
 		if err != nil {
-			return mcpRejectedInvalid, "", nil
+			return mcpRejectedInvalid, "", nil, "jwt_verify_failed", err
 		}
 		// A token approved with a per-client credential stops working when
 		// that credential is removed from config.
 		if claims.SessionID != "" && (s.auth == nil || !s.auth.HasClientSession(claims.SessionID)) {
-			return mcpRejectedInvalid, "", nil
+			return mcpRejectedInvalid, "", nil, "client_session_missing", nil
 		}
 		p := auth.Principal{
 			ID:     "oauth:" + claims.Subject,
@@ -116,9 +133,9 @@ func (s *Server) acceptMCP(r *http.Request) (mcpOutcome, string, *auth.Principal
 			Method: "oauth",
 			Scopes: auth.MapOAuthScope(claims.Scope),
 		}
-		return mcpAccepted, claims.SessionID, &p
+		return mcpAccepted, claims.SessionID, &p, "", nil
 	}
-	return mcpUnauthenticated, "", nil
+	return mcpUnauthenticated, "", nil, "non_bearer", nil
 }
 
 // unauthorized writes the 401 JSON body with the RFC 9728 / RFC 6750 challenge

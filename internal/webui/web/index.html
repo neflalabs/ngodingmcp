@@ -778,11 +778,18 @@
               <input id="wsFormName" placeholder="e.g. my-app" maxlength="48" required>
             </div>
             <div class="form-group">
-              <label for="wsFormPath">Folder (absolute path)</label>
-              <div class="ws-path-row">
-                <input id="wsFormPath" placeholder="~/projects/app" required>
-                <button type="button" id="btnWsCreateFolder" class="ghost">Create folder</button>
+              <div class="ws-field-head">
+                <label for="wsFormPath">Folder</label>
+                <button type="button" id="btnWsToggleManualPath" class="ghost ws-link-btn" aria-expanded="false">Edit path manually</button>
               </div>
+              <div id="wsFormSelectedBar" class="ws-selected-bar">
+                <code id="wsFormPathDisplay" class="ws-selected-path">No folder selected</code>
+              </div>
+              <div id="wsFormManualWrap" class="ws-manual-wrap hidden">
+                <input id="wsFormPath" placeholder="~/projects/app" autocomplete="off" spellcheck="false">
+              </div>
+              <div id="wsFormLockNote" class="ws-lock-note hidden">Folder is locked while this workspace is active or used by an MCP session.</div>
+              <div id="wsFormPicker" class="ws-picker" aria-label="Folder selector"></div>
             </div>
             <div class="ws-form-row">
               <div class="form-group">
@@ -833,15 +840,7 @@
             </div>
             <p class="upload-hint">Direct subfolders appear as workspaces.</p>
             <ul id="wsRootsList" class="ws-roots-list"></ul>
-            <div class="ws-picker" aria-label="Folder selector">
-              <div class="ws-picker-bar">
-                <button type="button" id="btnWsPickerUp" class="ghost ws-picker-icon-btn" title="Parent folder" aria-label="Parent folder">↑</button>
-                <button type="button" id="btnWsPickerHome" class="ghost ws-picker-icon-btn" title="Home folder" aria-label="Home folder">~</button>
-                <code id="wsPickerPath" class="ws-picker-path" title="">~</code>
-                <button type="button" id="btnWsPickerAddCurrent" class="primary ws-picker-add-cur">+ Add this</button>
-              </div>
-              <ul id="wsPickerList" class="ws-picker-list"></ul>
-            </div>
+            <div id="wsRootsPicker" class="ws-picker" aria-label="Discovery root selector"></div>
             <div class="ws-roots-add">
               <input id="wsRootsAddInput" type="text" placeholder="~/projects" autocomplete="off" spellcheck="false" aria-label="Add root directory path">
               <button type="button" id="btnWsRootsAdd" class="ghost">Add</button>

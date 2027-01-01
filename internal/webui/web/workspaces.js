@@ -3,6 +3,31 @@
 import { $, searchResults, state, api, setStatus, formatBytes, ctx, iconEl, getActiveWorkspace, setActiveWorkspace } from "./core.js";
 import { uiConfirm, uiAlert } from "./dialog.js";
 
+const WS_COLLAPSE_KEY = "ngodingmcp.wsCollapsedGroups";
+
+function loadCollapsedGroups() {
+  try {
+    const raw = localStorage.getItem(WS_COLLAPSE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        return { saved: false, discovered: true, ...parsed };
+      }
+    }
+  } catch (_) {
+    // ignore storage errors
+  }
+  return { saved: false, discovered: true };
+}
+
+function saveCollapsedGroups(map) {
+  try {
+    localStorage.setItem(WS_COLLAPSE_KEY, JSON.stringify(map));
+  } catch (_) {
+    // ignore storage errors
+  }
+}
+
 export const wsState = {
   data: null,
   busy: false,
@@ -14,9 +39,37 @@ export const wsState = {
   dropQuery: "",
   dropFocusIdx: -1,
   rootsDraft: [],
-  picker: { path: "", parent: "", home: "", dirs: [], loading: false, error: "" },
-  collapsedGroups: { saved: false, discovered: true },
+  nameTouched: false,
+  manualPathOpen: false,
+  formLocked: false,
+  collapsedGroups: loadCollapsedGroups(),
 };
+
+function createPickerState(mode, defaultScope) {
+  return {
+    mode,
+    scope: defaultScope,
+    showHidden: false,
+    path: "",
+    parent: "",
+    home: "",
+    homeInScope: true,
+    roots: [],
+    dirs: [],
+    loading: false,
+    error: "",
+    filter: "",
+    creating: false,
+    newFolderName: "",
+    createBusy: false,
+    createError: "",
+    seq: 0,
+    locked: false,
+  };
+}
+
+const formPicker = createPickerState("form", "roots");
+const rootsPicker = createPickerState("roots", "all");
 
 export function isWorkspaceSettingsOpen() {
   const modal = $("settingsModal");
@@ -193,12 +246,15 @@ function switchWsTab(tab) {
   $("wsPaneForm").classList.toggle("hidden", !isForm);
   $("wsPaneRoots").classList.toggle("hidden", !isRoots);
   $("wsPaneStats").classList.toggle("hidden", !isStats);
+  if (isForm) {
+    renderFolderPicker("wsFormPicker", formPicker);
+  }
   if (isRoots && wsState.data) {
     const roots = Array.isArray(wsState.data.workspaceRoots) ? wsState.data.workspaceRoots : [];
     wsState.rootsDraft = [...roots];
     renderRootsList();
     updateRootsFormState();
-    loadPickerDirs(wsState.picker.path || "~");
+    loadFolderPicker("wsRootsPicker", rootsPicker, rootsPicker.path || "~");
   }
   if (isStats) {
     const nameEl = $("statsWsName");
@@ -251,79 +307,403 @@ function addRootPath(p) {
   }
   wsState.rootsDraft.push(val);
   renderRootsList();
-  renderPicker();
+  renderFolderPicker("wsRootsPicker", rootsPicker);
   updateRootsFormState();
   return true;
 }
 
-let pickerLoadSeq = 0;
+function pathBaseName(p) {
+  const clean = String(p || "").replace(/\/+$/, "");
+  if (!clean || clean === "/") return "/";
+  const parts = clean.split("/").filter(Boolean);
+  return parts[parts.length - 1] || clean;
+}
 
-async function loadPickerDirs(path) {
-  const seq = ++pickerLoadSeq;
-  wsState.picker.loading = true;
-  wsState.picker.error = "";
-  renderPicker();
+function isInsideOrEqualPath(parent, target) {
+  const p = normalizeRootForCompare(parent);
+  const t = normalizeRootForCompare(target);
+  if (!p || !t) return false;
+  return t === p || t.startsWith(p + "/");
+}
+
+function syncFormPathDisplay(val) {
+  const clean = String(val || "").trim();
+  const display = $("wsFormPathDisplay");
+  if (display) {
+    display.textContent = clean ? shortPath(clean) : "No folder selected";
+    display.title = clean;
+    display.classList.toggle("empty", !clean);
+  }
+}
+
+function setManualPathOpen(open) {
+  wsState.manualPathOpen = Boolean(open);
+  const wrap = $("wsFormManualWrap");
+  const btn = $("btnWsToggleManualPath");
+  if (wrap) wrap.classList.toggle("hidden", !wsState.manualPathOpen);
+  if (btn) {
+    btn.setAttribute("aria-expanded", String(wsState.manualPathOpen));
+    btn.textContent = wsState.manualPathOpen ? "Hide manual path" : "Edit path manually";
+  }
+  if (wsState.manualPathOpen && $("wsFormPath")) $("wsFormPath").focus();
+}
+
+function applyPickedFormPath(path, forceAutoName = false) {
+  const clean = normalizeRootForCompare(path);
+  if (!clean) return;
+  const input = $("wsFormPath");
+  if (input) input.value = clean;
+  syncFormPathDisplay(clean);
+  const nameInput = $("wsFormName");
+  if (nameInput && (forceAutoName || !wsState.nameTouched || !nameInput.value.trim())) {
+    nameInput.value = pathBaseName(clean);
+    wsState.nameTouched = false;
+  }
+  renderFolderPicker("wsFormPicker", formPicker);
+}
+
+async function loadFolderPicker(containerId, picker, targetPath) {
+  const seq = ++picker.seq;
+  picker.loading = true;
+  picker.error = "";
+  picker.createError = "";
+  renderFolderPicker(containerId, picker);
   try {
-    const target = path || "~";
-    const res = await api("/workspaces/browse?path=" + encodeURIComponent(target));
-    if (seq !== pickerLoadSeq) return;
-    wsState.picker.path = res.path || "";
-    wsState.picker.parent = res.parent || "";
-    wsState.picker.home = res.home || "";
-    wsState.picker.dirs = Array.isArray(res.dirs) ? res.dirs : [];
+    const params = new URLSearchParams();
+    if (targetPath) params.set("path", targetPath);
+    params.set("scope", picker.scope);
+    if (picker.showHidden) params.set("hidden", "1");
+    params.set("mode", picker.mode);
+    const res = await api("/workspaces/browse?" + params.toString());
+    if (seq !== picker.seq) return;
+    picker.path = res.path || "";
+    picker.parent = res.parent || "";
+    picker.home = res.home || "";
+    picker.homeInScope = res.homeInScope !== false;
+    picker.roots = Array.isArray(res.roots) ? res.roots : [];
+    picker.dirs = Array.isArray(res.dirs) ? res.dirs : [];
+    picker.filter = "";
+    picker.creating = false;
+    picker.newFolderName = "";
   } catch (err) {
-    if (seq !== pickerLoadSeq) return;
-    wsState.picker.error = err.message || "failed to load folders";
+    if (seq !== picker.seq) return;
+    picker.error = err.message || "failed to load folders";
   } finally {
-    if (seq === pickerLoadSeq) {
-      wsState.picker.loading = false;
-      renderPicker();
+    if (seq === picker.seq) {
+      picker.loading = false;
+      renderFolderPicker(containerId, picker);
     }
   }
 }
 
-function renderPicker() {
-  const pathEl = $("wsPickerPath");
-  const upBtn = $("btnWsPickerUp");
-  const homeBtn = $("btnWsPickerHome");
-  const addCurBtn = $("btnWsPickerAddCurrent");
-  const listEl = $("wsPickerList");
-  if (!listEl || !pathEl) return;
+async function submitNewFolder(containerId, picker) {
+  if (picker.createBusy) return;
+  const name = String(picker.newFolderName || "").trim();
+  if (!name) {
+    picker.createError = "Enter a folder name.";
+    renderFolderPicker(containerId, picker);
+    return;
+  }
+  picker.createBusy = true;
+  picker.createError = "";
+  renderFolderPicker(containerId, picker);
+  try {
+    const data = await api("/workspaces/mkdir", {
+      method: "POST",
+      body: { parent: picker.path, name, scope: picker.scope },
+    });
+    const createdPath = data.path || (picker.path.replace(/\/+$/, "") + "/" + name);
+    picker.creating = false;
+    picker.newFolderName = "";
+    picker.createBusy = false;
+    setStatus("Folder created: " + pathBaseName(createdPath));
+    await loadFolderPicker(containerId, picker, createdPath);
+    if (picker.mode === "form" && !picker.locked) {
+      applyPickedFormPath(createdPath);
+    }
+  } catch (err) {
+    picker.createBusy = false;
+    picker.createError = err.message || "cannot create folder";
+    renderFolderPicker(containerId, picker);
+  }
+}
 
-  const p = wsState.picker;
-  pathEl.textContent = p.path || "~";
-  pathEl.title = p.path || "";
-  if (upBtn) upBtn.disabled = p.loading || !p.parent;
-  if (homeBtn) homeBtn.disabled = p.loading || !p.home || p.path === p.home;
-  if (addCurBtn) {
-    const already = isRootSelected(p.path);
-    addCurBtn.disabled = p.loading || !p.path || already;
-    addCurBtn.textContent = already ? "Added" : "+ Add this";
+function buildBreadcrumbSegments(fullPath, roots, scope) {
+  const clean = normalizeRootForCompare(fullPath);
+  if (!clean) return [];
+  const parts = clean.split("/").filter(Boolean);
+  const enforce = scope === "roots" && Array.isArray(roots) && roots.length > 0;
+  const segs = [{ label: "/", path: "/" }];
+  let acc = "";
+  for (const part of parts) {
+    acc += "/" + part;
+    segs.push({ label: part, path: acc });
+  }
+  return segs.map((s, idx) => ({
+    ...s,
+    current: idx === segs.length - 1,
+    allowed: !enforce || roots.some((r) => isInsideOrEqualPath(r, s.path)),
+  }));
+}
+
+function renderFolderPicker(containerId, picker) {
+  const rootEl = $(containerId);
+  if (!rootEl) return;
+  rootEl.classList.toggle("locked", Boolean(picker.locked));
+  rootEl.innerHTML = "";
+
+  const configuredRoots = Array.isArray(picker.roots) && picker.roots.length
+    ? picker.roots
+    : (wsState.data && Array.isArray(wsState.data.workspaceRoots) ? wsState.data.workspaceRoots : []);
+
+  // Shortcut chips row (Home when in scope + configured workspaceRoots)
+  const showHomeChip = picker.home && picker.homeInScope;
+  if (showHomeChip || configuredRoots.length > 0) {
+    const shortcuts = document.createElement("div");
+    shortcuts.className = "ws-picker-shortcuts";
+    if (showHomeChip) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "ws-picker-chip" + (picker.path === picker.home ? " active" : "");
+      chip.textContent = "~ Home";
+      chip.title = picker.home;
+      chip.disabled = picker.loading || picker.locked;
+      chip.addEventListener("click", () => loadFolderPicker(containerId, picker, picker.home));
+      shortcuts.appendChild(chip);
+    }
+    for (const r of configuredRoots) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "ws-picker-chip" + (isInsideOrEqualPath(r, picker.path) ? " active" : "");
+      chip.textContent = pathBaseName(r);
+      chip.title = r;
+      chip.disabled = picker.loading || picker.locked;
+      chip.addEventListener("click", () => loadFolderPicker(containerId, picker, r));
+      shortcuts.appendChild(chip);
+    }
+    rootEl.appendChild(shortcuts);
   }
 
+  // Breadcrumb bar + primary action button
+  const bar = document.createElement("div");
+  bar.className = "ws-picker-bar";
+
+  const upBtn = document.createElement("button");
+  upBtn.type = "button";
+  upBtn.className = "ghost ws-picker-icon-btn";
+  upBtn.textContent = "↑";
+  upBtn.title = "Parent folder";
+  upBtn.setAttribute("aria-label", "Parent folder");
+  upBtn.disabled = picker.loading || picker.locked || !picker.parent;
+  upBtn.addEventListener("click", () => {
+    if (picker.parent) loadFolderPicker(containerId, picker, picker.parent);
+  });
+
+  const crumbs = document.createElement("div");
+  crumbs.className = "ws-picker-crumbs";
+  const segs = buildBreadcrumbSegments(picker.path, configuredRoots, picker.scope);
+  if (!segs.length) {
+    const emptyCrumb = document.createElement("span");
+    emptyCrumb.className = "ws-picker-crumb current";
+    emptyCrumb.textContent = picker.loading ? "Loading…" : "~";
+    crumbs.appendChild(emptyCrumb);
+  } else {
+    segs.forEach((seg, idx) => {
+      if (idx > 0 && !(idx === 1 && segs[0].label === "/")) {
+        const sep = document.createElement("span");
+        sep.className = "ws-picker-sep";
+        sep.textContent = "/";
+        crumbs.appendChild(sep);
+      }
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ws-picker-crumb" + (seg.current ? " current" : "");
+      btn.textContent = seg.label;
+      btn.title = seg.path;
+      btn.disabled = picker.loading || picker.locked || seg.current || !seg.allowed;
+      if (!btn.disabled) {
+        btn.addEventListener("click", () => loadFolderPicker(containerId, picker, seg.path));
+      }
+      crumbs.appendChild(btn);
+    });
+  }
+
+  const actionBtn = document.createElement("button");
+  actionBtn.type = "button";
+  actionBtn.className = "primary ws-picker-add-cur";
+  if (picker.mode === "roots") {
+    const already = isRootSelected(picker.path);
+    actionBtn.disabled = picker.loading || picker.locked || !picker.path || already;
+    actionBtn.textContent = already ? "Added" : "+ Add this";
+    actionBtn.addEventListener("click", () => {
+      if (picker.path) addRootPath(picker.path);
+    });
+  } else {
+    const currentSelected = normalizeRootForCompare($("wsFormPath") ? $("wsFormPath").value : "");
+    const isSame = Boolean(picker.path && currentSelected === normalizeRootForCompare(picker.path));
+    actionBtn.disabled = picker.loading || picker.locked || !picker.path;
+    actionBtn.textContent = isSame ? "Selected" : "Use this folder";
+    actionBtn.addEventListener("click", () => {
+      if (picker.path) applyPickedFormPath(picker.path);
+    });
+  }
+
+  bar.append(upBtn, crumbs, actionBtn);
+  rootEl.appendChild(bar);
+
+  // Tools bar: inline filter, Show hidden, Outside roots (form only), + New folder
+  const tools = document.createElement("div");
+  tools.className = "ws-picker-tools";
+
+  const filterInput = document.createElement("input");
+  filterInput.type = "search";
+  filterInput.className = "ws-picker-filter";
+  filterInput.placeholder = "Filter folders…";
+  filterInput.value = picker.filter;
+  filterInput.setAttribute("aria-label", "Filter folders");
+  filterInput.disabled = picker.locked;
+  filterInput.addEventListener("input", (ev) => {
+    picker.filter = ev.target.value;
+    renderPickerListItems(listEl, containerId, picker);
+  });
+  tools.appendChild(filterInput);
+
+  const hiddenBtn = document.createElement("button");
+  hiddenBtn.type = "button";
+  hiddenBtn.className = "ghost ws-picker-tool-btn" + (picker.showHidden ? " active" : "");
+  hiddenBtn.textContent = picker.showHidden ? "Hidden: on" : "Show hidden";
+  hiddenBtn.setAttribute("aria-pressed", String(picker.showHidden));
+  hiddenBtn.disabled = picker.loading || picker.locked;
+  hiddenBtn.addEventListener("click", () => {
+    picker.showHidden = !picker.showHidden;
+    loadFolderPicker(containerId, picker, picker.path);
+  });
+  tools.appendChild(hiddenBtn);
+
+  if (picker.mode === "form" && configuredRoots.length > 0) {
+    const scopeBtn = document.createElement("button");
+    scopeBtn.type = "button";
+    const outside = picker.scope === "all";
+    scopeBtn.className = "ghost ws-picker-tool-btn" + (outside ? " active" : "");
+    scopeBtn.textContent = outside ? "Outside roots: on" : "Outside roots";
+    scopeBtn.setAttribute("aria-pressed", String(outside));
+    scopeBtn.title = outside ? "Showing all folders (admin)" : "Browse outside configured workspaceRoots";
+    scopeBtn.disabled = picker.loading || picker.locked;
+    scopeBtn.addEventListener("click", () => {
+      picker.scope = outside ? "roots" : "all";
+      const nextTarget = picker.scope === "roots" && !configuredRoots.some((r) => isInsideOrEqualPath(r, picker.path))
+        ? configuredRoots[0]
+        : picker.path;
+      loadFolderPicker(containerId, picker, nextTarget);
+    });
+    tools.appendChild(scopeBtn);
+  }
+
+  const newBtn = document.createElement("button");
+  newBtn.type = "button";
+  newBtn.className = "ghost ws-picker-tool-btn" + (picker.creating ? " active" : "");
+  newBtn.textContent = "+ New folder";
+  newBtn.disabled = picker.loading || picker.locked || !picker.path;
+  newBtn.addEventListener("click", () => {
+    picker.creating = !picker.creating;
+    picker.newFolderName = "";
+    picker.createError = "";
+    renderFolderPicker(containerId, picker);
+    if (picker.creating) {
+      const inp = rootEl.querySelector(".ws-picker-new-input");
+      if (inp) inp.focus();
+    }
+  });
+  tools.appendChild(newBtn);
+  rootEl.appendChild(tools);
+
+  // Inline new folder row
+  if (picker.creating) {
+    const newRow = document.createElement("div");
+    newRow.className = "ws-picker-new-row";
+    const inp = document.createElement("input");
+    inp.type = "text";
+    inp.className = "ws-picker-new-input";
+    inp.placeholder = "New folder name…";
+    inp.value = picker.newFolderName;
+    inp.disabled = picker.createBusy;
+    inp.setAttribute("aria-label", "New folder name");
+    inp.addEventListener("input", (ev) => { picker.newFolderName = ev.target.value; });
+    inp.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        submitNewFolder(containerId, picker);
+      } else if (ev.key === "Escape") {
+        ev.preventDefault();
+        picker.creating = false;
+        picker.newFolderName = "";
+        picker.createError = "";
+        renderFolderPicker(containerId, picker);
+      }
+    });
+    const ok = document.createElement("button");
+    ok.type = "button";
+    ok.className = "primary ws-picker-tool-btn";
+    ok.textContent = picker.createBusy ? "Creating…" : "Create";
+    ok.disabled = picker.createBusy;
+    ok.addEventListener("click", () => submitNewFolder(containerId, picker));
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "ghost ws-picker-tool-btn";
+    cancel.textContent = "Cancel";
+    cancel.disabled = picker.createBusy;
+    cancel.addEventListener("click", () => {
+      picker.creating = false;
+      picker.newFolderName = "";
+      picker.createError = "";
+      renderFolderPicker(containerId, picker);
+    });
+    newRow.append(inp, ok, cancel);
+    rootEl.appendChild(newRow);
+    if (picker.createError) {
+      const errEl = document.createElement("div");
+      errEl.className = "ws-picker-new-err";
+      errEl.textContent = picker.createError;
+      rootEl.appendChild(errEl);
+    }
+  }
+
+  const listEl = document.createElement("ul");
+  listEl.className = "ws-picker-list";
+  renderPickerListItems(listEl, containerId, picker);
+  rootEl.appendChild(listEl);
+
+  requestAnimationFrame(() => {
+    crumbs.scrollLeft = crumbs.scrollWidth;
+  });
+}
+
+function renderPickerListItems(listEl, containerId, picker) {
   listEl.innerHTML = "";
-  if (p.loading) {
+  if (picker.loading) {
     const li = document.createElement("li");
     li.className = "ws-picker-empty";
     li.textContent = "Loading folders…";
     listEl.appendChild(li);
     return;
   }
-  if (p.error) {
+  if (picker.error) {
     const li = document.createElement("li");
     li.className = "ws-picker-empty";
-    li.textContent = p.error;
+    li.textContent = picker.error;
     listEl.appendChild(li);
     return;
   }
-  if (!p.dirs.length) {
+  const q = String(picker.filter || "").trim().toLowerCase();
+  const visible = q ? picker.dirs.filter((d) => d.name.toLowerCase().includes(q)) : picker.dirs;
+  if (!visible.length) {
     const li = document.createElement("li");
     li.className = "ws-picker-empty";
-    li.textContent = "No subfolders here.";
+    li.textContent = q ? "No matching folders." : "No subfolders here.";
     listEl.appendChild(li);
     return;
   }
-  for (const dir of p.dirs) {
+  for (const dir of visible) {
     const li = document.createElement("li");
     li.className = "ws-picker-item";
 
@@ -331,22 +711,36 @@ function renderPicker() {
     navBtn.type = "button";
     navBtn.className = "ws-picker-nav";
     navBtn.title = "Open " + dir.path;
+    navBtn.disabled = picker.locked;
     navBtn.append(iconEl("folder", "ws-root-icon"));
     const nameSpan = document.createElement("span");
     nameSpan.className = "ws-picker-name";
     nameSpan.textContent = dir.name;
     navBtn.append(nameSpan);
-    navBtn.addEventListener("click", () => loadPickerDirs(dir.path));
+    navBtn.addEventListener("click", () => loadFolderPicker(containerId, picker, dir.path));
 
-    const addBtn = document.createElement("button");
-    addBtn.type = "button";
-    const selected = isRootSelected(dir.path);
-    addBtn.className = selected ? "ghost ws-picker-add added" : "ghost ws-picker-add";
-    addBtn.textContent = selected ? "Added" : "+ Add";
-    addBtn.disabled = selected;
-    addBtn.addEventListener("click", () => addRootPath(dir.path));
+    const badges = document.createElement("span");
+    badges.className = "ws-picker-badges";
+    if (dir.registered === "saved") badges.appendChild(makeTag("saved", "on"));
+    else if (dir.registered === "discovered") badges.appendChild(makeTag("auto", "discovered"));
+    if (Array.isArray(dir.markers)) {
+      for (const m of dir.markers) badges.appendChild(makeTag(m));
+    }
 
-    li.append(navBtn, addBtn);
+    li.append(navBtn);
+    if (badges.childNodes.length > 0) li.append(badges);
+
+    if (picker.mode === "roots") {
+      const addBtn = document.createElement("button");
+      addBtn.type = "button";
+      const selected = isRootSelected(dir.path);
+      addBtn.className = selected ? "ghost ws-picker-add added" : "ghost ws-picker-add";
+      addBtn.textContent = selected ? "Added" : "+ Add";
+      addBtn.disabled = selected || picker.locked;
+      addBtn.addEventListener("click", () => addRootPath(dir.path));
+      li.append(addBtn);
+    }
+
     listEl.appendChild(li);
   }
 }
@@ -393,7 +787,7 @@ function renderRootsList() {
     del.addEventListener("click", () => {
       wsState.rootsDraft.splice(idx, 1);
       renderRootsList();
-      renderPicker();
+      renderFolderPicker("wsRootsPicker", rootsPicker);
       updateRootsFormState();
     });
 
@@ -770,6 +1164,7 @@ export function renderWorkspaces() {
       btn.append(iconEl("chevron", "ws-group-chev"), document.createTextNode("Saved (" + saved.length + ")"));
       btn.addEventListener("click", () => {
         wsState.collapsedGroups.saved = !wsState.collapsedGroups.saved;
+        saveCollapsedGroups(wsState.collapsedGroups);
         renderWorkspaces();
       });
       h.appendChild(btn);
@@ -780,24 +1175,57 @@ export function renderWorkspaces() {
     }
   }
   if (discovered.length > 0) {
-    const isCollapsed = showHeaders && !q && wsState.collapsedGroups.discovered;
-    if (showHeaders) {
-      const h = document.createElement("li");
-      h.className = "ws-group-label" + (isCollapsed ? " collapsed" : "");
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "ws-group-toggle";
-      btn.setAttribute("aria-expanded", String(!isCollapsed));
-      btn.append(iconEl("chevron", "ws-group-chev"), document.createTextNode("Auto-discovered (" + discovered.length + ")"));
-      btn.addEventListener("click", () => {
-        wsState.collapsedGroups.discovered = !wsState.collapsedGroups.discovered;
-        renderWorkspaces();
-      });
-      h.appendChild(btn);
-      list.appendChild(h);
+    const roots = Array.isArray(d.workspaceRoots) ? d.workspaceRoots : [];
+    const grouped = new Map();
+    for (const w of discovered) {
+      const matchedRoot = roots.find((r) => isInsideOrEqualPath(r, w.path)) || "";
+      const key = matchedRoot ? pathBaseName(matchedRoot) : "other";
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key).push(w);
     }
-    if (!isCollapsed) {
-      for (const w of discovered) list.appendChild(buildWorkspaceItem(w));
+    if (grouped.size > 1) {
+      for (const [groupName, items] of grouped.entries()) {
+        const gKey = "disc:" + groupName;
+        const isCollapsed = !q && Boolean(wsState.collapsedGroups[gKey]);
+        const h = document.createElement("li");
+        h.className = "ws-group-label" + (isCollapsed ? " collapsed" : "");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ws-group-toggle";
+        btn.setAttribute("aria-expanded", String(!isCollapsed));
+        btn.append(iconEl("chevron", "ws-group-chev"), document.createTextNode("Auto-discovered · " + groupName + " (" + items.length + ")"));
+        btn.addEventListener("click", () => {
+          wsState.collapsedGroups[gKey] = !wsState.collapsedGroups[gKey];
+          saveCollapsedGroups(wsState.collapsedGroups);
+          renderWorkspaces();
+        });
+        h.appendChild(btn);
+        list.appendChild(h);
+        if (!isCollapsed) {
+          for (const w of items) list.appendChild(buildWorkspaceItem(w));
+        }
+      }
+    } else {
+      const isCollapsed = showHeaders && !q && wsState.collapsedGroups.discovered;
+      if (showHeaders) {
+        const h = document.createElement("li");
+        h.className = "ws-group-label" + (isCollapsed ? " collapsed" : "");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ws-group-toggle";
+        btn.setAttribute("aria-expanded", String(!isCollapsed));
+        btn.append(iconEl("chevron", "ws-group-chev"), document.createTextNode("Auto-discovered (" + discovered.length + ")"));
+        btn.addEventListener("click", () => {
+          wsState.collapsedGroups.discovered = !wsState.collapsedGroups.discovered;
+          saveCollapsedGroups(wsState.collapsedGroups);
+          renderWorkspaces();
+        });
+        h.appendChild(btn);
+        list.appendChild(h);
+      }
+      if (!isCollapsed) {
+        for (const w of discovered) list.appendChild(buildWorkspaceItem(w));
+      }
     }
   }
 
@@ -815,6 +1243,27 @@ export function renderWorkspaces() {
     ", max " + formatBytes(d.defaults.maxFileBytes) + "/file. Blank inherits.";
 }
 
+function setFormPathLocked(locked) {
+  wsState.formLocked = Boolean(locked);
+  formPicker.locked = wsState.formLocked;
+  const note = $("wsFormLockNote");
+  const manualBtn = $("btnWsToggleManualPath");
+  const pathInput = $("wsFormPath");
+  const useCurBtn = $("btnWsUseCurrent");
+  if (note) note.classList.toggle("hidden", !wsState.formLocked);
+  if (manualBtn) manualBtn.disabled = wsState.formLocked;
+  if (pathInput) pathInput.disabled = wsState.formLocked;
+  if (useCurBtn) useCurBtn.disabled = wsState.formLocked;
+  if (wsState.formLocked) setManualPathOpen(false);
+}
+
+function isWorkspaceFolderLocked(w) {
+  if (!w) return false;
+  if (w.active) return true;
+  const sessions = wsState.data && Array.isArray(wsState.data.activeSessions) ? wsState.data.activeSessions : [];
+  return sessions.some((s) => s.name === w.name || (s.root && w.path && s.root === w.path));
+}
+
 export function resetWorkspaceForm() {
   $("wsOriginal").value = "";
   $("wsFormTitle").textContent = "Add workspace";
@@ -827,6 +1276,15 @@ export function resetWorkspaceForm() {
   $("wsFormRunTier").dispatchEvent(new Event("ui:sync"));
   $("wsFormCustomAllow").value = "";
   $("wsFormCustomDeny").value = "";
+  wsState.nameTouched = false;
+  setManualPathOpen(false);
+  setFormPathLocked(false);
+  syncFormPathDisplay("");
+  formPicker.scope = "roots";
+  formPicker.creating = false;
+  formPicker.newFolderName = "";
+  formPicker.createError = "";
+  renderFolderPicker("wsFormPicker", formPicker);
 }
 
 function editWorkspace(w) {
@@ -842,7 +1300,16 @@ function editWorkspace(w) {
   $("wsFormRunTier").dispatchEvent(new Event("ui:sync"));
   $("wsFormCustomAllow").value = formatRulesInput(w.customAllow);
   $("wsFormCustomDeny").value = formatRulesInput(w.customDeny);
+  wsState.nameTouched = true;
+  setManualPathOpen(false);
+  setFormPathLocked(isWorkspaceFolderLocked(w));
+  syncFormPathDisplay(w.path);
+  const roots = wsState.data && Array.isArray(wsState.data.workspaceRoots) ? wsState.data.workspaceRoots : [];
+  formPicker.scope = roots.length && !roots.some((r) => isInsideOrEqualPath(r, w.path)) ? "all" : "roots";
   switchWsTab("form");
+  if (!wsState.formLocked) {
+    loadFolderPicker("wsFormPicker", formPicker, w.path || "");
+  }
   $("wsFormName").focus();
 }
 
@@ -851,7 +1318,10 @@ function saveDiscoveredWorkspace(w) {
   $("wsFormTitle").textContent = "Save “" + w.name + "”";
   $("wsFormName").value = w.name;
   $("wsFormPath").value = w.path;
+  wsState.nameTouched = true;
+  syncFormPathDisplay(w.path);
   switchWsTab("form");
+  loadFolderPicker("wsFormPicker", formPicker, w.path || "");
   $("wsFormName").focus();
 }
 
@@ -870,32 +1340,22 @@ export async function openWorkspacesModal(subtab = "list") {
   try {
     await loadWorkspaces();
     renderWorkspaces();
+    if (subtab === "form") {
+      loadFolderPicker("wsFormPicker", formPicker, "");
+    }
   } catch (err) {
     setStatus(err.message, true);
-  }
-}
-
-async function createWorkspaceFolder() {
-  const input = $("wsFormPath");
-  const target = input.value.trim();
-  if (!target) {
-    await uiAlert("Enter an absolute folder path first.", { title: "Create folder" });
-    input.focus();
-    return;
-  }
-  try {
-    const data = await api("/workspaces/mkdir", { method: "POST", body: { path: target } });
-    input.value = data.path || target;
-    setStatus("Folder created: " + input.value);
-  } catch (err) {
-    setStatus(err.message, true);
-    await uiAlert(err.message, { title: "Create folder" });
   }
 }
 
 export async function saveWorkspace(ev) {
   ev.preventDefault();
   const original = $("wsOriginal").value;
+  const folderPath = $("wsFormPath").value.trim();
+  if (!folderPath) {
+    await uiAlert("Select a folder from the picker first (or edit the path manually).", { title: "Workspace" });
+    return;
+  }
   const sens = $("wsFormSensitive").value;
   const mb = parseFloat($("wsFormMaxMB").value);
   const runTier = $("wsFormRunTier").value;
@@ -903,7 +1363,7 @@ export async function saveWorkspace(ev) {
   const customDeny = parseRulesInput($("wsFormCustomDeny").value);
   const body = {
     name: $("wsFormName").value.trim(),
-    path: $("wsFormPath").value.trim(),
+    path: folderPath,
     allowSensitive: sens === "" ? null : sens === "allow",
     maxFileBytes: mb > 0 ? Math.round(mb * 1048576) : 0,
     runTier: runTier || "",
@@ -1006,7 +1466,7 @@ async function saveWorkspaceRoots(ev) {
     renderWorkspaceButton();
     renderWorkspaces();
     renderRootsList();
-    renderPicker();
+    renderFolderPicker("wsRootsPicker", rootsPicker);
     updateRootsFormState();
     switchWsTab("list");
     setStatus(lines.length ? "discovery roots saved" : "discovery roots cleared");
@@ -1065,7 +1525,12 @@ export function bindWorkspaceListeners() {
     $("settingsModal").addEventListener("close", stopSessionPolling);
   }
   $("wsTabList").addEventListener("click", () => switchWsTab("list"));
-  $("wsTabForm").addEventListener("click", () => switchWsTab("form"));
+  $("wsTabForm").addEventListener("click", () => {
+    switchWsTab("form");
+    if (!wsState.formLocked && !formPicker.path && !formPicker.loading) {
+      loadFolderPicker("wsFormPicker", formPicker, "");
+    }
+  });
   $("wsTabRoots").addEventListener("click", () => {
     switchWsTab("roots");
   });
@@ -1076,13 +1541,6 @@ export function bindWorkspaceListeners() {
     switchWsTab("roots");
   });
   $("wsRootsForm").addEventListener("submit", saveWorkspaceRoots);
-  $("btnWsPickerUp").addEventListener("click", () => {
-    if (wsState.picker.parent) loadPickerDirs(wsState.picker.parent);
-  });
-  $("btnWsPickerHome").addEventListener("click", () => loadPickerDirs(wsState.picker.home || "~"));
-  $("btnWsPickerAddCurrent").addEventListener("click", () => {
-    if (wsState.picker.path) addRootPath(wsState.picker.path);
-  });
   $("btnWsRootsAdd").addEventListener("click", addRootFromInput);
   $("wsRootsAddInput").addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") {
@@ -1093,8 +1551,17 @@ export function bindWorkspaceListeners() {
   $("btnWsRootsClear").addEventListener("click", () => {
     wsState.rootsDraft = [];
     renderRootsList();
-    renderPicker();
+    renderFolderPicker("wsRootsPicker", rootsPicker);
     updateRootsFormState();
+  });
+  $("btnWsToggleManualPath").addEventListener("click", () => {
+    setManualPathOpen(!wsState.manualPathOpen);
+  });
+  $("wsFormPath").addEventListener("input", (ev) => {
+    syncFormPathDisplay(ev.target.value);
+  });
+  $("wsFormName").addEventListener("input", () => {
+    wsState.nameTouched = true;
   });
   $("btnWsClearFilter").addEventListener("click", () => {
     wsState.filter = "";
@@ -1130,6 +1597,7 @@ export function bindWorkspaceListeners() {
   $("btnWsAddNew").addEventListener("click", () => {
     resetWorkspaceForm();
     switchWsTab("form");
+    loadFolderPicker("wsFormPicker", formPicker, "");
     $("wsFormName").focus();
   });
   let wsFilterTimer = null;
@@ -1142,17 +1610,12 @@ export function bindWorkspaceListeners() {
     }, 120);
   });
   $("wsForm").addEventListener("submit", saveWorkspace);
-  $("btnWsCreateFolder").addEventListener("click", createWorkspaceFolder);
   $("btnWsCancelEdit").addEventListener("click", () => {
     resetWorkspaceForm();
     switchWsTab("list");
   });
   $("btnWsUseCurrent").addEventListener("click", () => {
-    if (!wsState.data) return;
-    $("wsFormPath").value = wsState.data.activeRoot;
-    if (!$("wsFormName").value) {
-      const parts = wsState.data.activeRoot.split("/").filter(Boolean);
-      $("wsFormName").value = parts[parts.length - 1] || "";
-    }
+    if (!wsState.data || wsState.formLocked) return;
+    applyPickedFormPath(wsState.data.activeRoot);
   });
 }

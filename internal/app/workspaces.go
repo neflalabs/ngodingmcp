@@ -978,7 +978,7 @@ func discoverWorkspaces(roots []string, saved []config.SavedWorkspace) []config.
 			if err != nil {
 				continue
 			}
-			if !isStrictlyInside(parent, resolved) {
+			if !workspace.IsStrictlyInside(parent, resolved) {
 				continue
 			}
 			if seenPaths[resolved] || seenNames[strings.ToLower(name)] {
@@ -990,17 +990,6 @@ func discoverWorkspaces(roots []string, saved []config.SavedWorkspace) []config.
 		}
 	}
 	return out
-}
-
-func isStrictlyInside(parent, target string) bool {
-	if parent == target {
-		return false
-	}
-	rel, err := filepath.Rel(parent, target)
-	if err != nil || rel == "." || rel == ".." {
-		return false
-	}
-	return !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // resolveRelUnderRoots resolves a relative subfolder path against the configured
@@ -1036,7 +1025,7 @@ func resolveRelUnderRoots(roots []string, relPath string) (string, error) {
 		if err != nil {
 			continue
 		}
-		if !isStrictlyInside(parent, resolved) {
+		if !workspace.IsStrictlyInside(parent, resolved) {
 			return "", errors.New("path escapes workspaceRoots via symlink")
 		}
 		return resolved, nil
