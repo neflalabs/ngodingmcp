@@ -384,12 +384,16 @@ func responseTypesOrDefault(in []string) []string {
 // stateSnapshot pairs a copied persistedState with a monotonic sequence number
 // so out-of-order writes outside s.mu cannot overwrite a newer state on disk.
 type stateSnapshot struct {
-	seq uint64
-	st  *persistedState
+	seq      uint64
+	at       time.Time
+	live     []persistedRefreshToken
+	consumed []persistedConsumedToken
+	st       *persistedState
 }
 
 // persistLocked writes the whole OAuth state (signing key, clients, refresh
-// token hashes) to oauth.json. Caller must hold s.mu.
+// token hashes) to oauth.json (or splits tokens atomically to tokenSink when
+// configured). Caller must hold s.mu.
 func (s *Server) persistLocked() error {
 	snap, err := s.snapshotStateLocked()
 	if err != nil {
@@ -413,18 +417,25 @@ func (s *Server) snapshotStateLocked() (*stateSnapshot, error) {
 		s.signingKeyPEM = pemStr
 	}
 	pemBytes := s.signingKeyPEM
-	live, consumed := s.snapshotRefreshLocked(time.Now())
+	now := time.Now()
+	live, consumed := s.snapshotRefreshLocked(now)
+	st := &persistedState{
+		Version:       stateVersion,
+		SigningKeyPEM: pemBytes,
+		SigningKeyID:  s.kid,
+		Clients:       clients,
+	}
+	if s.tokenSink == nil {
+		st.RefreshTokens = live
+		st.ConsumedRefreshTokens = consumed
+	}
 	s.stateSeq++
 	return &stateSnapshot{
-		seq: s.stateSeq,
-		st: &persistedState{
-			Version:               stateVersion,
-			SigningKeyPEM:         pemBytes,
-			SigningKeyID:          s.kid,
-			Clients:               clients,
-			RefreshTokens:         live,
-			ConsumedRefreshTokens: consumed,
-		},
+		seq:      s.stateSeq,
+		at:       now,
+		live:     live,
+		consumed: consumed,
+		st:       st,
 	}, nil
 }
 
@@ -439,6 +450,11 @@ func (s *Server) persistSnapshot(snap *stateSnapshot) error {
 	defer s.persistMu.Unlock()
 	if snap.seq <= s.lastPersistedSeq {
 		return nil
+	}
+	if s.tokenSink != nil {
+		if err := s.tokenSink.Save(snap.live, snap.consumed, snap.at); err != nil {
+			return err
+		}
 	}
 	if err := saveState(s.statePath, snap.st); err != nil {
 		return err

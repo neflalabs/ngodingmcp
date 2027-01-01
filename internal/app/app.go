@@ -264,11 +264,19 @@ func New(cfg Config) (*Server, error) {
 	var oauthServer *oauth.Server
 	var mcpAuth func(http.Handler) http.Handler
 	if !cfg.OAuthDisabled {
+		var tokenSink oauth.TokenSink
+		if core.Store != nil {
+			if op, oerr := oauth.DefaultStatePath(); oerr == nil {
+				importLegacyOAuthTokens(core.Store, op, logger)
+			}
+			tokenSink = newStoreOAuthTokenSink(core.Store)
+		}
 		oauthServer, err = oauth.New(oauth.Config{
 			PublicURL:      cfg.PublicURL,
 			TrustedProxies: cfg.TrustedProxies,
 			Auth:           authn,
 			Logger:         logger,
+			TokenSink:      tokenSink,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("init OAuth: %w", err)
@@ -539,6 +547,13 @@ func (s *Server) runRetentionPass(parent context.Context) {
 		}
 	} else if n > 0 && s.logger != nil {
 		s.logger.Info("cleaned expired ui_sessions", "count", n)
+	}
+	if n, oerr := s.store.DeleteExpiredOAuthTokens(retCtx, time.Now()); oerr != nil {
+		if s.logger != nil {
+			s.logger.Warn("expired oauth tokens cleanup failed", "err", oerr)
+		}
+	} else if n > 0 && s.logger != nil {
+		s.logger.Info("cleaned expired oauth tokens", "count", n)
 	}
 }
 

@@ -56,6 +56,10 @@ type Config struct {
 	// ~/.config/ngodingmcp/oauth.json is used. Tests should point it at a
 	// temporary directory.
 	StatePath string
+	// TokenSink optionally persists refresh tokens and replay-consumed hashes
+	// atomically in SQLite. When set, oauth.json stores only the signing key
+	// and registered clients.
+	TokenSink TokenSink
 }
 
 // Server is the embedded authorization server and resource-server helper.
@@ -81,6 +85,7 @@ type Server struct {
 	lastSweep  time.Time
 
 	statePath string
+	tokenSink TokenSink
 
 	stateSeq         uint64 // guarded by mu; bumped on each state snapshot
 	persistMu        sync.Mutex
@@ -195,7 +200,19 @@ func New(cfg Config) (*Server, error) {
 
 	// Refresh tokens survive restarts (hashes only); auth codes and CSRF
 	// tokens are short-lived and stay in memory.
-	refresh, consumed, skipped := restoreRefreshTokens(persisted, time.Now())
+	now := time.Now()
+	tokenSource := persisted
+	if cfg.TokenSink != nil {
+		live, consumedList, err := cfg.TokenSink.Load(now)
+		if err != nil {
+			return nil, fmt.Errorf("load OAuth tokens from store: %w", err)
+		}
+		tokenSource = &persistedState{
+			RefreshTokens:         live,
+			ConsumedRefreshTokens: consumedList,
+		}
+	}
+	refresh, consumed, skipped := restoreRefreshTokens(tokenSource, now)
 	if skipped > 0 {
 		cfg.Logger.Warn("ignored malformed refresh token entries in oauth state", "count", skipped)
 	}
@@ -208,6 +225,7 @@ func New(cfg Config) (*Server, error) {
 		kid:        kid,
 		clients:    map[string]registeredClient{},
 		statePath:  p,
+		tokenSink:  cfg.TokenSink,
 		trusted:    trusted,
 		authCodes:  map[string]*authCode{},
 		refresh:    refresh,

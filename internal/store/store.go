@@ -379,6 +379,30 @@ CREATE TABLE IF NOT EXISTS api_keys (
 );
 `,
 	},
+	{
+		version: 5,
+		name:    "oauth_tokens",
+		sql: `
+CREATE TABLE IF NOT EXISTS oauth_refresh_tokens (
+    token_hash  TEXT PRIMARY KEY,
+    client_id   TEXT NOT NULL,
+    scope       TEXT NOT NULL,
+    family_id   TEXT NOT NULL,
+    session_id  TEXT,
+    expires_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_refresh_family ON oauth_refresh_tokens(family_id);
+CREATE INDEX IF NOT EXISTS idx_oauth_refresh_exp ON oauth_refresh_tokens(expires_at);
+
+CREATE TABLE IF NOT EXISTS oauth_replay_consumed (
+    token_hash  TEXT PRIMARY KEY,
+    family_id   TEXT NOT NULL,
+    expires_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_oauth_replay_family ON oauth_replay_consumed(family_id);
+CREATE INDEX IF NOT EXISTS idx_oauth_replay_exp ON oauth_replay_consumed(expires_at);
+`,
+	},
 }
 
 func (s *Store) migrate(ctx context.Context) error {
