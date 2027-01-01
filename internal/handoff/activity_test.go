@@ -2,171 +2,78 @@ package handoff
 
 import (
 	"context"
-	"encoding/json"
-	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"ngodingmcp/internal/audit"
 )
 
-func TestLastActivityFromAuditFilteringAndRotation(t *testing.T) {
-	dir := t.TempDir()
-	auditPath := filepath.Join(dir, "audit.jsonl")
-	rootA := "/tmp/ws-a"
-	rootB := "/tmp/ws-b"
-	keyA := KeyForRoot(rootA)
-	keyB := KeyForRoot(rootB)
+type fakeAuditSink struct {
+	entry *audit.Entry
+	err   error
+	calls int
+}
 
-	t1 := time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)
-	t2 := t1.Add(time.Minute)
-	t3 := t2.Add(time.Minute)
+func (f *fakeAuditSink) RecordAuditEvent(audit.Entry) error { return nil }
 
-	writeLines := func(path string, lines ...any) {
-		t.Helper()
-		var b strings.Builder
-		for _, item := range lines {
-			if s, ok := item.(string); ok {
-				b.WriteString(s + "\n")
-				continue
-			}
-			raw, err := json.Marshal(item)
-			if err != nil {
-				t.Fatal(err)
-			}
-			b.Write(raw)
-			b.WriteByte('\n')
-		}
-		if err := os.WriteFile(path, []byte(b.String()), 0o600); err != nil {
-			t.Fatal(err)
-		}
+func (f *fakeAuditSink) LatestMutatingEvent(ctx context.Context, rootKey string, tools []string) (*audit.Entry, error) {
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
 	}
+	if f.entry == nil || f.entry.RootKey != rootKey {
+		return nil, nil
+	}
+	return f.entry, nil
+}
 
-	// Older matching entry in rotated audit.jsonl.1
-	writeLines(auditPath+".1",
-		audit.Entry{TS: t1, RootKey: keyA, Tool: "edit_file", Path: "old.go", PrincipalID: "tok-1", Session: "s1", Result: "ok"},
-	)
-	// Current audit.jsonl has only non-matching entries (wrong root, dry_run, read-only, corrupt line)
-	writeLines(auditPath,
-		"{corrupt json line",
-		audit.Entry{TS: t2, RootKey: keyB, Tool: "write_file", Path: "other.go", PrincipalID: "tok-2", Result: "ok"},
-		audit.Entry{TS: t2.Add(time.Second), RootKey: keyA, Tool: "edit_file", Path: "dry.go", DryRun: true, PrincipalID: "tok-1", Result: "ok"},
-		audit.Entry{TS: t3, RootKey: keyA, Tool: "read_file", Path: "old.go", PrincipalID: "tok-1", Result: "ok"},
-		audit.Entry{TS: t3, RootKey: keyA, Tool: "handoff", Path: "get", PrincipalID: "tok-1", Result: "ok"},
-	)
+func TestLastActivityFromLoggerUsesSink(t *testing.T) {
+	root := "/tmp/ws-a"
+	key := KeyForRoot(root)
+	wantTime := time.Date(2026, 12, 30, 12, 30, 0, 0, time.UTC)
 
-	act := LastActivityFromAudit(context.Background(), auditPath, rootA)
+	sink := &fakeAuditSink{
+		entry: &audit.Entry{
+			TS:          wantTime,
+			RootKey:     key,
+			Tool:        "edit_file",
+			Path:        "main.go",
+			PrincipalID: "oauth:tok-1",
+			Session:     "s1",
+			Result:      "ok",
+		},
+	}
+	logger := audit.NewWithSink(sink)
+
+	act := LastActivityFromLogger(context.Background(), logger, root)
 	if act == nil {
-		t.Fatal("expected fallback match in audit.jsonl.1")
+		t.Fatal("expected activity from sink")
 	}
-	if act.Tool != "edit_file" || act.Target != "old.go" || act.FromClient != "tok-1 (s1)" || act.Result != "ok" {
+	if act.Tool != "edit_file" || act.Target != "main.go" || act.FromClient != "tok-1 (s1)" || act.Result != "ok" || !act.At.Equal(wantTime) {
 		t.Fatalf("unexpected activity: %+v", act)
 	}
 
-	// Cancelled context returns nil immediately
+	// Wrong root returns nil.
+	if got := LastActivityFromLogger(context.Background(), logger, "/tmp/ws-b"); got != nil {
+		t.Fatalf("expected nil for unmatched root, got %+v", got)
+	}
+
+	// Canceled context skips sink query.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if got := LastActivityFromAudit(ctx, auditPath, rootA); got != nil {
+	before := sink.calls
+	if got := LastActivityFromLogger(ctx, logger, root); got != nil {
 		t.Fatalf("expected nil on canceled context, got %+v", got)
 	}
-}
-
-func TestLastActivityFromAuditTailSeekTruncatedFirstLine(t *testing.T) {
-	dir := t.TempDir()
-	auditPath := filepath.Join(dir, "audit.jsonl")
-	root := "/tmp/ws-big"
-	key := KeyForRoot(root)
-
-	// Write >512 KiB of padding entries so seek lands mid-line
-	var b strings.Builder
-	pad, _ := json.Marshal(audit.Entry{
-		TS:      time.Now().UTC(),
-		RootKey: key,
-		Tool:    "read_file",
-		Path:    strings.Repeat("x", 120),
-		Result:  "ok",
-	})
-	for b.Len() < int(maxAuditTailBytes)+8192 {
-		b.Write(pad)
-		b.WriteByte('\n')
-	}
-	wantTime := time.Date(2026, 12, 30, 12, 30, 0, 0, time.UTC)
-	last, _ := json.Marshal(audit.Entry{
-		TS:          wantTime,
-		RootKey:     key,
-		Tool:        "run_command",
-		Path:        "go (+2 args)",
-		PrincipalID: "key:abc",
-		Result:      "error",
-	})
-	b.Write(last)
-	b.WriteByte('\n')
-	if err := os.WriteFile(auditPath, []byte(b.String()), 0o600); err != nil {
-		t.Fatal(err)
+	if sink.calls != before {
+		t.Fatalf("expected sink not to be called on canceled context")
 	}
 
-	act := LastActivityFromAudit(context.Background(), auditPath, root)
-	if act == nil {
-		t.Fatal("expected newest entry after tail seek")
-	}
-	if act.Tool != "run_command" || act.Target != "go (+2 args)" || act.Result != "error" || !act.At.Equal(wantTime) {
-		t.Fatalf("unexpected activity after seek: %+v", act)
-	}
-}
-
-func TestLastActivityFromAuditSkipsRotatedFallbackWhenActiveTruncated(t *testing.T) {
-	dir := t.TempDir()
-	auditPath := filepath.Join(dir, "audit.jsonl")
-	root := "/tmp/ws-trunc-fallback"
-	key := KeyForRoot(root)
-
-	tOld := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
-	tNew := tOld.Add(time.Hour)
-
-	oldEntry, _ := json.Marshal(audit.Entry{
-		TS:          tOld,
-		RootKey:     key,
-		Tool:        "edit_file",
-		Path:        "stale.go",
-		PrincipalID: "tok-old",
-		Result:      "ok",
-	})
-	if err := os.WriteFile(auditPath+".1", append(oldEntry, '\n'), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	// Put a newer mutation at the start of audit.jsonl, followed by >512 KiB of read_file calls.
-	var b strings.Builder
-	newEntry, _ := json.Marshal(audit.Entry{
-		TS:          tNew,
-		RootKey:     key,
-		Tool:        "write_file",
-		Path:        "newer.go",
-		PrincipalID: "tok-new",
-		Result:      "ok",
-	})
-	b.Write(newEntry)
-	b.WriteByte('\n')
-
-	pad, _ := json.Marshal(audit.Entry{
-		TS:      tNew.Add(time.Minute),
-		RootKey: key,
-		Tool:    "read_file",
-		Path:    strings.Repeat("y", 120),
-		Result:  "ok",
-	})
-	for b.Len() < int(maxAuditTailBytes)+8192 {
-		b.Write(pad)
-		b.WriteByte('\n')
-	}
-	if err := os.WriteFile(auditPath, []byte(b.String()), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	if act := LastActivityFromAudit(context.Background(), auditPath, root); act != nil {
-		t.Fatalf("expected nil instead of stale rotated entry from audit.jsonl.1, got %+v", act)
+	// Logger without SQLite sink returns nil (no JSONL tail fallback).
+	noSinkLogger := audit.New(filepath.Join(t.TempDir(), "audit.jsonl"))
+	if got := LastActivityFromLogger(context.Background(), noSinkLogger, root); got != nil {
+		t.Fatalf("expected nil without sink, got %+v", got)
 	}
 }
 
