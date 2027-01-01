@@ -25,6 +25,7 @@ import (
 	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/buildinfo"
 	"ngodingmcp/internal/config"
+	"ngodingmcp/internal/oauth"
 	"ngodingmcp/internal/store"
 )
 
@@ -224,6 +225,13 @@ func Export(opts ExportOptions) (ExportReport, error) {
 				continue
 			}
 			return ExportReport{}, fmt.Errorf("read %s: %w", name, err)
+		}
+		if name == "oauth.json" {
+			if overlaid, oerr := overlayOAuthTokensFromStore(cfgDir, data); oerr != nil {
+				return ExportReport{}, fmt.Errorf("read oauth tokens from store: %w", oerr)
+			} else {
+				data = overlaid
+			}
 		}
 		entries = append(entries, archiveEntry{name: name, data: data, mode: 0o600})
 	}
@@ -722,6 +730,11 @@ func Import(opts ImportOptions) (ImportReport, error) {
 			report.Warnings = append(report.Warnings, fmt.Sprintf("sync keys.json to SQLite failed: %v", err))
 		}
 	}
+	if e, hasOAuth := entries["oauth.json"]; hasOAuth && !opts.NewIdentity {
+		if err := importOAuthTokensIntoStore(cfgDir, e.data); err != nil {
+			report.Warnings = append(report.Warnings, fmt.Sprintf("sync oauth.json tokens to SQLite failed: %v", err))
+		}
+	}
 	report.BackupDir = backupDir
 	return report, nil
 }
@@ -811,6 +824,111 @@ func importKeysIntoStore(cfgDir string, raw []byte) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return st.ReplaceAPIKeysAtomic(ctx, recs)
+}
+
+func overlayOAuthTokensFromStore(cfgDir string, raw []byte) ([]byte, error) {
+	dbPath := filepath.Join(cfgDir, store.DefaultDBFile)
+	if _, err := os.Stat(dbPath); err != nil {
+		return raw, nil
+	}
+	st, err := store.Open(dbPath)
+	if err != nil {
+		return nil, err
+	}
+	defer st.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	now := time.Now().UTC()
+	liveRecs, consRecs, err := st.LoadOAuthTokens(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+	if len(liveRecs) == 0 && len(consRecs) == 0 {
+		done, _ := st.HasImportMarker(ctx, "legacy_oauth_tokens")
+		if !done {
+			return raw, nil
+		}
+	}
+
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return raw, nil
+	}
+	live := make([]oauth.PersistedRefreshToken, len(liveRecs))
+	for i, r := range liveRecs {
+		live[i] = oauth.PersistedRefreshToken{
+			Hash:      r.TokenHash,
+			ClientID:  r.ClientID,
+			Scope:     r.Scope,
+			Family:    r.FamilyID,
+			SessionID: r.SessionID,
+			ExpiresAt: r.ExpiresAt.Unix(),
+		}
+	}
+	consumed := make([]oauth.PersistedConsumedToken, len(consRecs))
+	for i, r := range consRecs {
+		consumed[i] = oauth.PersistedConsumedToken{
+			Hash:      r.TokenHash,
+			Family:    r.FamilyID,
+			ExpiresAt: r.ExpiresAt.Unix(),
+		}
+	}
+	if len(live) > 0 {
+		doc["refreshTokens"] = live
+	} else {
+		delete(doc, "refreshTokens")
+	}
+	if len(consumed) > 0 {
+		doc["consumedRefreshTokens"] = consumed
+	} else {
+		delete(doc, "consumedRefreshTokens")
+	}
+	b, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(b, '\n'), nil
+}
+
+func importOAuthTokensIntoStore(cfgDir string, raw []byte) error {
+	dbPath := filepath.Join(cfgDir, store.DefaultDBFile)
+	if _, err := os.Stat(dbPath); err != nil {
+		return nil
+	}
+	var payload struct {
+		RefreshTokens         []oauth.PersistedRefreshToken  `json:"refreshTokens"`
+		ConsumedRefreshTokens []oauth.PersistedConsumedToken `json:"consumedRefreshTokens"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return err
+	}
+	st, err := store.Open(dbPath)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	liveRecs := make([]store.OAuthRefreshTokenRecord, len(payload.RefreshTokens))
+	for i, r := range payload.RefreshTokens {
+		liveRecs[i] = store.OAuthRefreshTokenRecord{
+			TokenHash: r.Hash,
+			ClientID:  r.ClientID,
+			Scope:     r.Scope,
+			FamilyID:  r.Family,
+			SessionID: r.SessionID,
+			ExpiresAt: time.Unix(r.ExpiresAt, 0).UTC(),
+		}
+	}
+	consRecs := make([]store.OAuthConsumedTokenRecord, len(payload.ConsumedRefreshTokens))
+	for i, r := range payload.ConsumedRefreshTokens {
+		consRecs[i] = store.OAuthConsumedTokenRecord{
+			TokenHash: r.Hash,
+			FamilyID:  r.Family,
+			ExpiresAt: time.Unix(r.ExpiresAt, 0).UTC(),
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return st.ReplaceOAuthTokensAtomic(ctx, liveRecs, consRecs, time.Now().UTC())
 }
 
 func stripEnvKey(raw, target string, skipped []string) (string, []string) {
