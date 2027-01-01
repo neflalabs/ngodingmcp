@@ -214,6 +214,8 @@ func NewCore(cfg Config) (*Core, error) {
 		if err != nil {
 			return nil, err
 		}
+		// StatePath is intentionally left unset so managed background processes
+		// remain scoped to this server instance rather than restored across restarts.
 		procMgr, err = procman.New(procman.Options{Root: ws.Root(), Runner: cmdRunner})
 		if err != nil {
 			return nil, err

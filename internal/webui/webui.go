@@ -52,6 +52,7 @@ type UI struct {
 	onAllowSensitive       func(bool)
 	onLockScripts          func(bool)
 	onTrustedProxies       func([]string)
+	onClientTokens         func()
 	envFile                string
 	bootstrapMu            sync.Mutex
 	bootstrapToken         string
@@ -136,6 +137,13 @@ func (u *UI) SetTrustedProxies(list []string) error {
 // without a restart.
 func (u *UI) SetOnTrustedProxies(fn func([]string)) {
 	u.onTrustedProxies = fn
+}
+
+// SetOnClientTokens registers a callback invoked whenever clientTokens is
+// updated in Settings, so auth state updates immediately rather than lazily
+// on the next auth-sensitive request.
+func (u *UI) SetOnClientTokens(fn func()) {
+	u.onClientTokens = fn
 }
 
 // SetOnAllowSensitive registers a callback invoked whenever allowSensitive is
@@ -227,6 +235,8 @@ func apiScope(r *http.Request) auth.Scope {
 // authorizeAPI enforces Principal method and scope checks on /api/* when a
 // Principal has been attached to the request context by auth middleware.
 // Client tokens are restricted to machine endpoints (/mcp) and rejected here.
+// Production mounts /api/ behind authn.API (fail-closed) in internal/app/app.go;
+// direct unit tests may call ui.API() without a Principal.
 func authorizeAPI(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p, ok := auth.PrincipalFrom(r.Context())

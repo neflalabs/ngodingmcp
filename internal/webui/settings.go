@@ -519,6 +519,9 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	if in.Token != nil && u.auth != nil {
 		u.auth.SetToken(saved.Token)
 	}
+	if in.ClientTokens != nil && u.onClientTokens != nil {
+		u.onClientTokens()
+	}
 	u.recordSettingsAudit(r, "settings_update", "ok")
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, u.settingsResponse(saved))

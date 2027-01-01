@@ -146,12 +146,36 @@ func New(cfg Config) (*Server, error) {
 	}
 	authn.SetAuthMode(cfg.AuthMode)
 	authn.SetUIReadOnly(cfg.UIReadOnly)
+	var (
+		trustedMu   sync.RWMutex
+		trustedNets []*net.IPNet
+	)
+	setTrustedNets := func(nets []*net.IPNet) {
+		trustedMu.Lock()
+		trustedNets = nets
+		trustedMu.Unlock()
+	}
+	isTrustedProxy := func(ip net.IP) bool {
+		if ip == nil {
+			return false
+		}
+		trustedMu.RLock()
+		nets := trustedNets
+		trustedMu.RUnlock()
+		for _, n := range nets {
+			if n.Contains(ip) {
+				return true
+			}
+		}
+		return false
+	}
 	trustedInput := cfg.TrustedProxies
 	if len(trustedInput) == 0 {
 		trustedInput = []string{"loopback"}
 	}
 	if nets, terr := oauth.ParseTrustedProxies(trustedInput); terr == nil {
 		authn.SetTrustedProxies(nets)
+		setTrustedNets(nets)
 	} else {
 		logger.Warn("trusted proxies ignored for auth throttling", "err", terr)
 	}
@@ -302,6 +326,7 @@ func New(cfg Config) (*Server, error) {
 		}
 		if nets, terr := oauth.ParseTrustedProxies(input); terr == nil {
 			authn.SetTrustedProxies(nets)
+			setTrustedNets(nets)
 		} else if logger != nil {
 			logger.Warn("trusted proxies ignored for auth throttling", "err", terr)
 		}
@@ -311,6 +336,7 @@ func New(cfg Config) (*Server, error) {
 			}
 		}
 	})
+	ui.SetOnClientTokens(syncClientTokens)
 	mux := http.NewServeMux()
 	ui.RegisterOnboardingRoutes(mux)
 	if ui.NeedsOnboarding() && !isLoopbackAddr(cfg.Addr) {
@@ -406,10 +432,12 @@ func New(cfg Config) (*Server, error) {
 			// CrossOriginProtection rejects state-changing cross-origin browser
 			// requests (Go 1.26, no trusted origins); curl and MCP clients
 			// without Origin/Sec-Fetch-Site headers are unaffected.
-			Handler:           http.NewCrossOriginProtection().Handler(securityHeaders(oauth.GuardHost(logRequests(logger, syncAuthTokens(mux))))),
+			Handler:           http.NewCrossOriginProtection().Handler(securityHeaders(oauth.GuardHost(logRequests(logger, isTrustedProxy, syncAuthTokens(mux))))),
 			ReadHeaderTimeout: 10 * time.Second,
 			ReadTimeout:       30 * time.Second,
-			IdleTimeout:       120 * time.Second,
+			// WriteTimeout is intentionally unset so long-lived SSE and
+			// Streamable HTTP MCP streams are not cut off mid-session.
+			IdleTimeout: 120 * time.Second,
 		},
 	}, nil
 }
@@ -660,12 +688,12 @@ func securityHeaders(next http.Handler) http.Handler {
 	})
 }
 
-func clientIPFromRequest(r *http.Request) string {
+func clientIPFromRequest(r *http.Request, isTrusted func(net.IP) bool) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	if ip := net.ParseIP(strings.TrimSpace(host)); ip != nil && ip.IsLoopback() {
+	if ip := net.ParseIP(strings.TrimSpace(host)); ip != nil && isTrusted != nil && isTrusted(ip) {
 		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
 			return cf
 		}
@@ -679,11 +707,11 @@ func clientIPFromRequest(r *http.Request) string {
 	return host
 }
 
-func logRequests(logger *slog.Logger, next http.Handler) http.Handler {
+func logRequests(logger *slog.Logger, isTrusted func(net.IP) bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		sr := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		ip := clientIPFromRequest(r)
+		ip := clientIPFromRequest(r, isTrusted)
 		ua := r.UserAgent()
 		next.ServeHTTP(sr, r)
 		if skipRequestLog(r.URL.Path, sr.status) {
