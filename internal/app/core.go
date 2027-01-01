@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	mayamcpapi "github.com/neflalabs/mayamcp/api"
@@ -159,6 +160,7 @@ func NewCore(cfg Config) (*Core, error) {
 	}
 
 	restarter := selfrestart.New(logger)
+	var sharedYoloUntil atomic.Int64
 
 	buildRunner := func(root string) (*runner.Runner, error) {
 		skillsDir, _ := skills.DefaultDir()
@@ -183,6 +185,7 @@ func NewCore(cfg Config) (*Core, error) {
 				CustomDeny:     customDeny,
 				Timeout:        cfg.RunTimeout,
 				Restart:        restarter.Schedule,
+				YoloUntil:      &sharedYoloUntil,
 			})
 		}
 		tier := runner.TierOps
@@ -201,6 +204,7 @@ func NewCore(cfg Config) (*Core, error) {
 			SkillsDir:   skillsDir,
 			Timeout:     cfg.RunTimeout,
 			Restart:     restarter.Schedule,
+			YoloUntil:   &sharedYoloUntil,
 		})
 	}
 

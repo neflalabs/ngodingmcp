@@ -2,6 +2,7 @@ package runner
 
 import (
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -120,5 +121,45 @@ func TestYoloCheckBypassesAndDenylist(t *testing.T) {
 		if err := r.Check(argv); err == nil {
 			t.Errorf("yolo must block %v", argv)
 		}
+	}
+}
+
+func TestYoloSharedStateAcrossRunners(t *testing.T) {
+	var shared atomic.Int64
+	uiRunner, err := New(Options{Root: t.TempDir(), Tier: TierRead, YoloUntil: &shared})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pooledRunner, err := New(Options{Root: t.TempDir(), Tier: TierOps, CustomDeny: []string{"docker compose down"}, YoloUntil: &shared})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := pooledRunner.Check([]string{"go", "get", "modernc.org/sqlite"}); err == nil {
+		t.Fatal("expected go get to be blocked before YOLO is enabled")
+	}
+
+	if err := uiRunner.EnableYolo(5 * time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if active, _ := pooledRunner.YoloStatus(); !active {
+		t.Fatal("expected pooled runner to observe YOLO enabled on uiRunner")
+	}
+	if err := pooledRunner.Check([]string{"go", "get", "modernc.org/sqlite"}); err != nil {
+		t.Fatalf("expected pooled runner to allow go get during shared YOLO: %v", err)
+	}
+	if err := pooledRunner.Check([]string{"docker", "compose", "down"}); err == nil {
+		t.Fatal("expected customDeny to remain blocked during shared YOLO")
+	}
+	if err := pooledRunner.Check([]string{"sudo", "ls"}); err == nil {
+		t.Fatal("expected fatal denylist to remain blocked during shared YOLO")
+	}
+
+	uiRunner.DisableYolo()
+	if active, _ := pooledRunner.YoloStatus(); active {
+		t.Fatal("expected pooled runner to observe YOLO disabled on uiRunner")
+	}
+	if err := pooledRunner.Check([]string{"go", "get", "modernc.org/sqlite"}); err == nil {
+		t.Fatal("expected go get to be blocked after YOLO is disabled")
 	}
 }

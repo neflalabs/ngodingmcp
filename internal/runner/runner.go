@@ -83,6 +83,9 @@ type Options struct {
 	// When set on TierBuild or TierOps, Python scripts at <SkillsDir>/<skill>/scripts/*.py
 	// are auto-allowed while remaining arguments stay confined to the workspace root.
 	SkillsDir string
+	// YoloUntil optionally shares the in-memory YOLO expiration timestamp
+	// across multiple Runner instances (e.g. per-session workspace pools).
+	YoloUntil *atomic.Int64
 }
 
 // Result describes one finished command.
@@ -103,7 +106,7 @@ type Runner struct {
 	exact        [][]string
 	exactLabels  []string
 	tier         Tier
-	yoloUntil    atomic.Int64 // Unix nano; 0 means inactive (in-memory only)
+	yoloUntil    *atomic.Int64 // Unix nano; 0 means inactive (in-memory only, optionally shared)
 	customAllow  []string
 	customDeny   []string
 	skillsDir    string
@@ -165,12 +168,17 @@ func New(opts Options) (*Runner, error) {
 		return nil, errors.New("runner: allowlist is empty (add at least one prefix or exact command)")
 	}
 
+	yoloUntil := opts.YoloUntil
+	if yoloUntil == nil {
+		yoloUntil = &atomic.Int64{}
+	}
 	r := &Runner{
 		prefix:       prefix,
 		prefixLabels: prefixLabels,
 		exact:        exact,
 		exactLabels:  exactLabels,
 		tier:         tier,
+		yoloUntil:    yoloUntil,
 		customAllow:  customAllow,
 		customDeny:   customDeny,
 		skillsDir:    strings.TrimSpace(opts.SkillsDir),
