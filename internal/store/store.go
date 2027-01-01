@@ -1,0 +1,386 @@
+// Package store provides the unified SQLite persistence layer for NgodingMCP
+// using the pure-Go modernc.org/sqlite driver (compatible with CGO_ENABLED=0).
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+const (
+	// DefaultDBFile is the SQLite database filename under the config dir.
+	DefaultDBFile = "ngodingmcp.db"
+	// DefaultBusyTimeoutMS bounds SQLite lock waits before returning SQLITE_BUSY.
+	DefaultBusyTimeoutMS = 5000
+	// DefaultRetentionChunk limits rows deleted per batch so cleanup never stalls writers.
+	DefaultRetentionChunk = 500
+)
+
+// DefaultDBPath returns ~/.config/ngodingmcp/ngodingmcp.db.
+func DefaultDBPath() (string, error) {
+	cfgDir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(cfgDir, "ngodingmcp", DefaultDBFile), nil
+}
+
+// Store wraps separate writer (1 conn) and reader (mode=ro, multi-conn) pools
+// backed by a single WAL-mode SQLite file.
+type Store struct {
+	path    string
+	writeMu sync.Mutex // serializes explicit multi-statement write helpers inside this process
+	writeDB *sql.DB
+	readDB  *sql.DB
+}
+
+// Open creates or opens the SQLite database at path with strict 0700/0600
+// permissions, WAL mode, security pragmas, and runs pending schema migrations.
+func Open(path string) (*Store, error) {
+	if path == "" {
+		return nil, errors.New("store: empty database path")
+	}
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("store: abs path: %w", err)
+	}
+	dir := filepath.Dir(absPath)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, fmt.Errorf("store: mkdir %s: %w", dir, err)
+	}
+	_ = os.Chmod(dir, 0o700)
+
+	// Pre-create DB file with 0600 so SQLite never initializes it world-readable.
+	if f, err := os.OpenFile(absPath, os.O_CREATE|os.O_RDWR, 0o600); err == nil {
+		_ = f.Close()
+	} else {
+		return nil, fmt.Errorf("store: create db file: %w", err)
+	}
+	_ = os.Chmod(absPath, 0o600)
+
+	writeDSN := buildDSN(absPath, "rwc", true)
+	writeDB, err := sql.Open("sqlite", writeDSN)
+	if err != nil {
+		return nil, fmt.Errorf("store: open writer: %w", err)
+	}
+	writeDB.SetMaxOpenConns(1)
+	writeDB.SetMaxIdleConns(1)
+	writeDB.SetConnMaxLifetime(0)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	if err := writeDB.PingContext(ctx); err != nil {
+		_ = writeDB.Close()
+		return nil, fmt.Errorf("store: ping writer: %w", err)
+	}
+	// Ensure WAL mode is active on the database header before opening read pool.
+	if _, err := writeDB.ExecContext(ctx, "PRAGMA journal_mode = WAL"); err != nil {
+		_ = writeDB.Close()
+		return nil, fmt.Errorf("store: enable WAL: %w", err)
+	}
+
+	s := &Store{
+		path:    absPath,
+		writeDB: writeDB,
+	}
+	if err := s.migrate(ctx); err != nil {
+		_ = writeDB.Close()
+		return nil, fmt.Errorf("store: migrate: %w", err)
+	}
+
+	readDSN := buildDSN(absPath, "ro", false)
+	readDB, err := sql.Open("sqlite", readDSN)
+	if err != nil {
+		_ = writeDB.Close()
+		return nil, fmt.Errorf("store: open reader: %w", err)
+	}
+	readDB.SetMaxOpenConns(4)
+	readDB.SetMaxIdleConns(2)
+	readDB.SetConnMaxLifetime(0)
+
+	if err := readDB.PingContext(ctx); err != nil {
+		_ = readDB.Close()
+		_ = writeDB.Close()
+		return nil, fmt.Errorf("store: ping reader: %w", err)
+	}
+	s.readDB = readDB
+
+	s.tightenSidecarPerms()
+	return s, nil
+}
+
+func buildDSN(absPath, mode string, writer bool) string {
+	u := url.URL{
+		Scheme: "file",
+		Path:   filepath.ToSlash(absPath),
+	}
+	q := url.Values{}
+	q.Set("mode", mode)
+	q.Add("_pragma", fmt.Sprintf("busy_timeout(%d)", DefaultBusyTimeoutMS))
+	q.Add("_pragma", "foreign_keys(1)")
+	q.Add("_pragma", "trusted_schema(0)")
+	if writer {
+		q.Add("_pragma", "journal_mode(WAL)")
+		q.Add("_pragma", "synchronous(NORMAL)")
+		q.Add("_pragma", "secure_delete(1)")
+		q.Add("_txlock", "immediate")
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+func (s *Store) tightenSidecarPerms() {
+	for _, p := range []string{s.path, s.path + "-wal", s.path + "-shm"} {
+		if _, err := os.Stat(p); err == nil {
+			_ = os.Chmod(p, 0o600)
+		}
+	}
+}
+
+// Path returns the absolute path to the database file.
+func (s *Store) Path() string { return s.path }
+
+// Close cleanly closes reader and writer connection pools.
+func (s *Store) Close() error {
+	var firstErr error
+	if s.readDB != nil {
+		if err := s.readDB.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	if s.writeDB != nil {
+		if err := s.writeDB.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// BackupTo writes a consistent snapshot of the database to destPath using
+// SQLite's VACUUM INTO (safe while WAL mode is active).
+func (s *Store) BackupTo(ctx context.Context, destPath string) error {
+	if destPath == "" {
+		return errors.New("store: empty backup path")
+	}
+	absDest, err := filepath.Abs(destPath)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(absDest), 0o700); err != nil {
+		return err
+	}
+	// Remove existing destination so VACUUM INTO does not fail on overwrite.
+	if err := os.Remove(absDest); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	if _, err := s.writeDB.ExecContext(ctx, "VACUUM INTO ?", absDest); err != nil {
+		return fmt.Errorf("store: backup: %w", err)
+	}
+	_ = os.Chmod(absDest, 0o600)
+	return nil
+}
+
+// RetentionOptions specifies cutoff ages for chunked background cleanup.
+// Zero values skip cleanup for that table.
+type RetentionOptions struct {
+	SystemLogsMaxAge    time.Duration
+	AuditEventsMaxAge   time.Duration
+	ChangeHistoryMaxAge time.Duration
+	ChunkSize           int
+}
+
+// RetentionReport counts rows deleted per table in a RunRetention pass.
+type RetentionReport struct {
+	SystemLogsDeleted    int64
+	AuditEventsDeleted   int64
+	ChangeHistoryDeleted int64
+}
+
+// RunRetention deletes expired rows in small chunks to avoid blocking writers,
+// then triggers a passive WAL checkpoint.
+func (s *Store) RunRetention(ctx context.Context, opts RetentionOptions) (RetentionReport, error) {
+	chunk := opts.ChunkSize
+	if chunk <= 0 {
+		chunk = DefaultRetentionChunk
+	}
+	now := time.Now()
+	var rep RetentionReport
+	var err error
+
+	if opts.SystemLogsMaxAge > 0 {
+		cutoff := now.Add(-opts.SystemLogsMaxAge).UnixMilli()
+		rep.SystemLogsDeleted, err = s.deleteChunked(ctx, "system_logs", "id", cutoff, chunk)
+		if err != nil {
+			return rep, err
+		}
+	}
+	if opts.AuditEventsMaxAge > 0 {
+		cutoff := now.Add(-opts.AuditEventsMaxAge).UnixMilli()
+		rep.AuditEventsDeleted, err = s.deleteChunked(ctx, "audit_events", "id", cutoff, chunk)
+		if err != nil {
+			return rep, err
+		}
+	}
+	if opts.ChangeHistoryMaxAge > 0 {
+		cutoff := now.Add(-opts.ChangeHistoryMaxAge).UnixMilli()
+		rep.ChangeHistoryDeleted, err = s.deleteChunked(ctx, "change_history", "id", cutoff, chunk)
+		if err != nil {
+			return rep, err
+		}
+	}
+	if rep.SystemLogsDeleted > 0 || rep.AuditEventsDeleted > 0 || rep.ChangeHistoryDeleted > 0 {
+		s.writeMu.Lock()
+		_, _ = s.writeDB.ExecContext(ctx, "PRAGMA wal_checkpoint(PASSIVE)")
+		s.writeMu.Unlock()
+	}
+	return rep, nil
+}
+
+func (s *Store) deleteChunked(ctx context.Context, table, pkCol string, cutoffMS int64, chunk int) (int64, error) {
+	// Only internal constants are passed as table/pkCol.
+	query := fmt.Sprintf("DELETE FROM %s WHERE %s IN (SELECT %s FROM %s WHERE ts < ? ORDER BY ts ASC LIMIT ?)", table, pkCol, pkCol, table)
+	var total int64
+	for {
+		s.writeMu.Lock()
+		res, err := s.writeDB.ExecContext(ctx, query, cutoffMS, chunk)
+		s.writeMu.Unlock()
+		if err != nil {
+			return total, fmt.Errorf("store: retention %s: %w", table, err)
+		}
+		n, _ := res.RowsAffected()
+		total += n
+		if n < int64(chunk) {
+			break
+		}
+		if ctx.Err() != nil {
+			return total, ctx.Err()
+		}
+	}
+	return total, nil
+}
+
+type migration struct {
+	version int
+	name    string
+	sql     string
+}
+
+var migrations = []migration{
+	{
+		version: 1,
+		name:    "init_observability",
+		sql: `
+CREATE TABLE IF NOT EXISTS system_logs (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    seq         INTEGER NOT NULL,
+    ts          INTEGER NOT NULL,
+    level       TEXT NOT NULL CHECK (level IN ('debug','info','warn','error')),
+    category    TEXT NOT NULL,
+    msg         TEXT NOT NULL,
+    attrs_json  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_system_logs_ts ON system_logs(ts DESC);
+CREATE INDEX IF NOT EXISTS idx_system_logs_cat_ts ON system_logs(category, ts DESC);
+CREATE INDEX IF NOT EXISTS idx_system_logs_lvl_ts ON system_logs(level, ts DESC);
+
+CREATE TABLE IF NOT EXISTS audit_events (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts            INTEGER NOT NULL,
+    principal_id  TEXT,
+    auth_method   TEXT,
+    session       TEXT,
+    workspace     TEXT,
+    root_key      TEXT,
+    tool          TEXT NOT NULL,
+    path          TEXT,
+    dry_run       INTEGER NOT NULL DEFAULT 0 CHECK (dry_run IN (0,1)),
+    yolo          INTEGER NOT NULL DEFAULT 0 CHECK (yolo IN (0,1)),
+    result        TEXT NOT NULL CHECK (result IN ('ok','error')),
+    error         TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_events(ts DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_ws_ts ON audit_events(workspace, ts DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_root_ts ON audit_events(root_key, ts DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_tool_ts ON audit_events(tool, ts DESC);
+
+CREATE TABLE IF NOT EXISTS change_history (
+    id            TEXT PRIMARY KEY,
+    seq           INTEGER NOT NULL,
+    workspace_key TEXT NOT NULL,
+    ts            INTEGER NOT NULL,
+    op            TEXT NOT NULL,
+    source        TEXT,
+    path          TEXT NOT NULL,
+    old_path      TEXT,
+    added         INTEGER NOT NULL DEFAULT 0,
+    removed       INTEGER NOT NULL DEFAULT 0,
+    is_binary     INTEGER NOT NULL DEFAULT 0 CHECK (is_binary IN (0,1)),
+    truncated     INTEGER NOT NULL DEFAULT 0 CHECK (truncated IN (0,1)),
+    has_snapshot  INTEGER NOT NULL DEFAULT 0 CHECK (has_snapshot IN (0,1)),
+    UNIQUE(workspace_key, seq)
+);
+CREATE INDEX IF NOT EXISTS idx_change_ws_ts ON change_history(workspace_key, ts DESC);
+
+CREATE TABLE IF NOT EXISTS change_diffs (
+    change_id     TEXT PRIMARY KEY REFERENCES change_history(id) ON DELETE CASCADE,
+    diff          TEXT NOT NULL
+);
+`,
+	},
+}
+
+func (s *Store) migrate(ctx context.Context) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
+	if _, err := s.writeDB.ExecContext(ctx, `
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    version    INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    applied_at INTEGER NOT NULL
+)`); err != nil {
+		return err
+	}
+
+	var current int
+	if err := s.writeDB.QueryRowContext(ctx, "SELECT COALESCE(MAX(version), 0) FROM schema_migrations").Scan(&current); err != nil {
+		return err
+	}
+
+	for _, m := range migrations {
+		if m.version <= current {
+			continue
+		}
+		tx, err := s.writeDB.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, m.sql); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("migration %d (%s): %w", m.version, m.name, err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			"INSERT INTO schema_migrations(version, name, applied_at) VALUES (?, ?, ?)",
+			m.version, m.name, time.Now().UnixMilli(),
+		); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("record migration %d: %w", m.version, err)
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit migration %d: %w", m.version, err)
+		}
+	}
+	return nil
+}

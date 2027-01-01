@@ -7,11 +7,14 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	mayamcpapi "github.com/neflalabs/mayamcp/api"
@@ -28,6 +31,7 @@ import (
 	"ngodingmcp/internal/runner"
 	"ngodingmcp/internal/selfrestart"
 	"ngodingmcp/internal/skills"
+	"ngodingmcp/internal/store"
 	"ngodingmcp/internal/updater"
 	"ngodingmcp/internal/webui"
 	"ngodingmcp/internal/workspace"
@@ -47,6 +51,7 @@ type Core struct {
 	ToolCount  int
 	Logger     *slog.Logger
 	LogBuffer  *logbuf.Buffer
+	Store      *store.Store
 	Disabled   []mcpserver.Module
 }
 
@@ -142,6 +147,62 @@ func NewCore(cfg Config) (*Core, error) {
 	})
 	logBuf := logbuf.New(logbuf.DefaultCapacity)
 	logger = slog.New(logbuf.NewHandler(logger.Handler(), logBuf))
+
+	var dbStore *store.Store
+	if !strings.EqualFold(strings.TrimSpace(cfg.DBFile), "off") {
+		dbPath := strings.TrimSpace(cfg.DBFile)
+		if dbPath == "" {
+			dbPath = strings.TrimSpace(os.Getenv("NGODINGMCP_DB_PATH"))
+		}
+		if dbPath == "" {
+			if p, perr := store.DefaultDBPath(); perr == nil {
+				dbPath = p
+			}
+		}
+		if dbPath != "" {
+			st, serr := store.Open(dbPath)
+			if serr != nil {
+				// Report store errors directly to stderr so logbuf never recurses.
+				fmt.Fprintf(os.Stderr, "store: disabled (open %s failed): %v\n", dbPath, serr)
+			} else {
+				dbStore = st
+				seedCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				recent, rerr := dbStore.LoadRecentSystemLogs(seedCtx, logbuf.DefaultCapacity)
+				maxSeq, _ := dbStore.MaxSystemLogSeq(seedCtx)
+				cancel()
+				if rerr == nil && len(recent) > 0 {
+					seeded := make([]logbuf.Entry, len(recent))
+					for i, rec := range recent {
+						seeded[i] = logbuf.Entry{
+							Seq:      rec.Seq,
+							Time:     rec.Time,
+							Level:    rec.Level,
+							Category: rec.Category,
+							Msg:      rec.Msg,
+							Attrs:    rec.Attrs,
+						}
+					}
+					logBuf.Seed(seeded, maxSeq)
+				}
+				logBuf.EnablePersistence(func(batch []logbuf.Entry) error {
+					recs := make([]store.SystemLogRecord, len(batch))
+					for i, e := range batch {
+						recs[i] = store.SystemLogRecord{
+							Seq:      e.Seq,
+							Time:     e.Time,
+							Level:    e.Level,
+							Category: e.Category,
+							Msg:      e.Msg,
+							Attrs:    e.Attrs,
+						}
+					}
+					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					defer cancel()
+					return dbStore.InsertSystemLogs(ctx, recs)
+				})
+			}
+		}
+	}
 
 	disabled, err := mcpserver.ParseModules(cfg.DisableTools)
 	if err != nil {
@@ -419,6 +480,7 @@ func NewCore(cfg Config) (*Core, error) {
 		ToolCount:  toolCount,
 		Logger:     logger,
 		LogBuffer:  logBuf,
+		Store:      dbStore,
 		Disabled:   disabled,
 	}, nil
 }

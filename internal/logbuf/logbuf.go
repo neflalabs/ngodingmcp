@@ -43,6 +43,7 @@ type Buffer struct {
 	capacity int
 	nextSeq  uint64
 	subs     map[chan Entry]struct{}
+	persist  *persistWorker
 }
 
 // New creates a Buffer with the given capacity. Values <= 0 use DefaultCapacity.
@@ -93,7 +94,11 @@ func (b *Buffer) Append(e Entry) Entry {
 			// Slow subscriber: drop instead of blocking the logger.
 		}
 	}
+	pw := b.persist
 	b.mu.Unlock()
+	if pw != nil {
+		pw.enqueue(cloneEntry(e))
+	}
 	return e
 }
 
@@ -227,7 +232,7 @@ func (h *Handler) Handle(ctx context.Context, r slog.Record) error {
 			Time:     r.Time,
 			Level:    levelString(r.Level),
 			Category: classifyCategory(r.Message, attrs),
-			Msg:      r.Message,
+			Msg:      redactMessage(r.Message),
 			Attrs:    attrs,
 		}
 		h.buf.Append(bEntry)
@@ -370,7 +375,23 @@ func isSensitiveKey(key string) bool {
 	return false
 }
 
-var sensitiveQueryRE = regexp.MustCompile(`(?i)([?&](?:token|access_token|refresh_token|id_token|code|code_verifier|api_key|apikey|secret|key|client_secret|password|passwd|authorization|cookie)=)[^&#\s]+`)
+var (
+	sensitiveQueryRE = regexp.MustCompile(`(?i)([?&](?:token|access_token|refresh_token|id_token|code|code_verifier|api_key|apikey|secret|key|client_secret|password|passwd|authorization|cookie)=)[^&#\s]+`)
+	bearerHeaderRE   = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[^\s,;"']+`)
+	apiKeyTokenRE    = regexp.MustCompile(`\bngm_[A-Za-z0-9_-]{8,}`)
+)
+
+func redactMessage(s string) string {
+	if s == "" {
+		return s
+	}
+	s = bearerHeaderRE.ReplaceAllString(s, "$1 "+redactedValue)
+	s = apiKeyTokenRE.ReplaceAllString(s, redactedValue)
+	if strings.Contains(s, "?") || strings.Contains(s, "&") {
+		s = sensitiveQueryRE.ReplaceAllString(s, "${1}"+redactedValue)
+	}
+	return s
+}
 
 func redactValue(s string) string {
 	ls := strings.ToLower(s)

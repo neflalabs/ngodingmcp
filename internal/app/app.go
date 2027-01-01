@@ -24,8 +24,10 @@ import (
 	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/config"
 	"ngodingmcp/internal/mcpserver"
+	"ngodingmcp/internal/logbuf"
 	"ngodingmcp/internal/oauth"
 	"ngodingmcp/internal/procman"
+	"ngodingmcp/internal/store"
 	"ngodingmcp/internal/updater"
 	"ngodingmcp/internal/webui"
 	"ngodingmcp/internal/workspace"
@@ -89,6 +91,9 @@ type Config struct {
 	// AuditFile overrides the path to audit.jsonl (defaults to ~/.config/ngodingmcp/audit.jsonl).
 	// Set to "off" to disable audit logging.
 	AuditFile string
+	// DBFile overrides the path to ngodingmcp.db (defaults to NGODINGMCP_DB_PATH
+	// or ~/.config/ngodingmcp/ngodingmcp.db). Set to "off" to disable SQLite persistence.
+	DBFile string
 	// DisableTools names core tool modules left out of tools/list (see
 	// mcpserver.ModuleNames). An unknown name fails New.
 	DisableTools []string
@@ -114,6 +119,8 @@ type Server struct {
 	http        *http.Server
 	listener    net.Listener
 	logger      *slog.Logger
+	logBuf      *logbuf.Buffer
+	store       *store.Store
 	serveErr    chan error
 }
 
@@ -372,6 +379,8 @@ func New(cfg Config) (*Server, error) {
 		download:  core.Downloader != nil,
 		tools:     core.ToolCount,
 		logger:    logger,
+		logBuf:    core.LogBuffer,
+		store:     core.Store,
 		serveErr:  make(chan error, 1),
 		http: &http.Server{
 			Addr: cfg.Addr,
@@ -481,7 +490,16 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	} else if s.procs != nil {
 		_ = s.procs.Shutdown(ctx)
 	}
-	return s.http.Shutdown(ctx)
+	err := s.http.Shutdown(ctx)
+	if s.logBuf != nil {
+		s.logBuf.Close()
+	}
+	if s.store != nil {
+		if cerr := s.store.Close(); cerr != nil && err == nil {
+			err = cerr
+		}
+	}
+	return err
 }
 
 // BaseURL is the HTTP origin the server is reachable at.
