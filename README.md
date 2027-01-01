@@ -131,7 +131,7 @@ Compatible with **Sesame AI**, **Google**, **Claude (Anthropic)**, and **ChatGPT
 - Sensitive files (`.env`, private keys, `.git`) are blocked by default unless `--allow-sensitive` / `allowSensitive` is enabled.
 - `run_command` only runs allowlisted commands in trusted workspaces; optional time-boxed temporary YOLO mode requires re-auth and enforces a fatal denylist.
 - Per-client tokens (`clientTokens`) isolate client sessions; API keys (`ngodingmcp key`) enforce action-aware scopes across single and consolidated tools.
-- Runtime state, logs, audit events, change history, sessions, API keys, OAuth tokens, and config are persisted in a single unified SQLite database (`~/.config/ngodingmcp/ngodingmcp.db`, WAL mode, `0600` permissions, `VACUUM INTO` backup via `GET /api/db/backup`, read-only audit viewer/CSV export via `GET /api/db/audit`). Set `NGODINGMCP_DB_PATH=off` or `--db-file=off` to disable.
+- Runtime state, logs, audit events, change history, sessions, API keys, OAuth tokens, and config are persisted in a single unified SQLite database (`~/.config/ngodingmcp/ngodingmcp.db`, WAL mode, `0600` permissions, `VACUUM INTO` backup via `GET /api/db/backup`, read-only audit viewer/CSV export via `GET /api/db/audit`). Set `NGODINGMCP_DB_PATH=off` to disable.
 
 ## Documentation
 

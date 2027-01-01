@@ -113,8 +113,20 @@ func openCLIKeyStore(flagPath string) (*auth.KeyStore, func(), error) {
 			// One-shot idempotent import of legacy keys.json if not yet migrated.
 			if kp, kerr := auth.DefaultKeysPath(); kerr == nil {
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-				if done, derr := st.HasImportMarker(ctx, "legacy_keys_json"); derr == nil && !done {
-					if legacy, lerr := auth.LoadLegacyKeysFile(kp); lerr == nil {
+				done, derr := st.HasImportMarker(ctx, "legacy_keys_json")
+				if derr != nil {
+					cancel()
+					_ = st.Close()
+					return nil, func() {}, fmt.Errorf("check legacy api_keys import marker: %w", derr)
+				}
+				if !done {
+					legacy, lerr := auth.LoadLegacyKeysFile(kp)
+					if lerr != nil && !errors.Is(lerr, os.ErrNotExist) {
+						cancel()
+						_ = st.Close()
+						return nil, func() {}, fmt.Errorf("load legacy keys.json: %w", lerr)
+					}
+					if lerr == nil {
 						recs := make([]store.APIKeyRecord, len(legacy))
 						for i, k := range legacy {
 							scopes := make([]string, len(k.Scopes))
@@ -132,7 +144,11 @@ func openCLIKeyStore(flagPath string) (*auth.KeyStore, func(), error) {
 								RevokedAt: k.RevokedAt,
 							}
 						}
-						_ = st.ImportAPIKeysAtomic(ctx, "legacy_keys_json", recs)
+						if ierr := st.ImportAPIKeysAtomic(ctx, "legacy_keys_json", recs); ierr != nil {
+							cancel()
+							_ = st.Close()
+							return nil, func() {}, fmt.Errorf("import legacy keys.json into SQLite: %w", ierr)
+						}
 					}
 				}
 				cancel()

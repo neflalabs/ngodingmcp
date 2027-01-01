@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/store"
 )
 
@@ -142,5 +143,51 @@ func TestDBBackupDownloadAndRestore(t *testing.T) {
 	}
 	if len(events) != 1 || events[0].Tool != "edit_file" {
 		t.Fatalf("unexpected restored events: %+v", events)
+	}
+}
+
+func TestDBRoutesRequireAdminScope(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), store.DefaultDBFile))
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+
+	ui := New(nil, nil, "test")
+	ui.SetStore(st)
+	handler := ui.API()
+
+	for _, path := range []string{"/db/audit", "/db/backup"} {
+		if got := apiScope(httptest.NewRequest(http.MethodGet, path, nil)); got != auth.ScopeAdmin {
+			t.Fatalf("apiScope(%s) = %q, want %q", path, got, auth.ScopeAdmin)
+		}
+
+		// Read/Write API key without ScopeAdmin must be rejected.
+		readOnly := auth.Principal{
+			ID:     "key-ro",
+			Method: "api_key",
+			Scopes: map[auth.Scope]bool{auth.ScopeRead: true, auth.ScopeWrite: true},
+		}
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req = req.WithContext(auth.WithPrincipal(req.Context(), readOnly))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("non-admin GET %s = %d, want 403: %s", path, rec.Code, rec.Body.String())
+		}
+
+		// Admin principal must be allowed.
+		admin := auth.Principal{
+			ID:     "admin-ui",
+			Method: "ui_session",
+			Scopes: map[auth.Scope]bool{auth.ScopeAdmin: true},
+		}
+		reqOK := httptest.NewRequest(http.MethodGet, path, nil)
+		reqOK = reqOK.WithContext(auth.WithPrincipal(reqOK.Context(), admin))
+		recOK := httptest.NewRecorder()
+		handler.ServeHTTP(recOK, reqOK)
+		if recOK.Code != http.StatusOK {
+			t.Fatalf("admin GET %s = %d, want 200: %s", path, recOK.Code, recOK.Body.String())
+		}
 	}
 }

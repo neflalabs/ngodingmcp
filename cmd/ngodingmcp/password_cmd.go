@@ -119,15 +119,18 @@ func runPasswordCommand(args []string, stdin io.Reader, stdout, stderr io.Writer
 		}
 		if dbPath != "" {
 			if _, statErr := os.Stat(dbPath); statErr == nil {
-				if st, oerr := store.Open(dbPath); oerr == nil {
-					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-					if derr := st.DeleteUISessionsExcept(ctx, ""); derr != nil {
-						fmt.Fprintf(stderr, "warning: could not clear ui_sessions in %s: %v\n", dbPath, derr)
-					}
-					cancel()
-					_ = st.Close()
-				} else {
-					fmt.Fprintf(stderr, "warning: could not open %s to clear sessions: %v\n", dbPath, oerr)
+				st, oerr := store.Open(dbPath)
+				if oerr != nil {
+					fmt.Fprintf(stderr, "error: could not open %s to clear sessions: %v\n", dbPath, oerr)
+					return 1
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				derr := st.DeleteUISessionsExcept(ctx, "")
+				cancel()
+				_ = st.Close()
+				if derr != nil {
+					fmt.Fprintf(stderr, "error: could not clear ui_sessions in %s: %v\n", dbPath, derr)
+					return 1
 				}
 			}
 		}
