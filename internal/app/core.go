@@ -57,11 +57,15 @@ type Core struct {
 
 type changeHistoryCache struct {
 	mu      sync.Mutex
+	db      *store.Store
 	buffers map[string]*changehistory.Buffer
 }
 
-func newChangeHistoryCache() *changeHistoryCache {
-	return &changeHistoryCache{buffers: make(map[string]*changehistory.Buffer)}
+func newChangeHistoryCache(db *store.Store) *changeHistoryCache {
+	return &changeHistoryCache{
+		db:      db,
+		buffers: make(map[string]*changehistory.Buffer),
+	}
 }
 
 func (c *changeHistoryCache) evict(root string) {
@@ -101,12 +105,24 @@ func attachChangeHistory(cache *changeHistoryCache, ws *workspace.Workspace, log
 		return
 	}
 	snapDir, _ := changehistory.DefaultSnapshotDir(key)
-	chBuf, err := changehistory.New(changehistory.Options{Path: histPath, SnapshotDir: snapDir})
-	if err != nil {
-		if logger != nil {
-			logger.Warn("change history disabled: load failed", "err", err)
+	var chBuf *changehistory.Buffer
+	if cache != nil && cache.db != nil {
+		wsKey := changehistory.WorkspaceKey(key)
+		importLegacyChangeHistory(cache.db, wsKey, histPath, logger)
+		chBuf = changehistory.NewWithSink(
+			newStoreChangeHistorySink(cache.db, wsKey),
+			wsKey,
+			snapDir,
+			changehistory.DefaultCapacity,
+		)
+	} else {
+		chBuf, err = changehistory.New(changehistory.Options{Path: histPath, SnapshotDir: snapDir})
+		if err != nil {
+			if logger != nil {
+				logger.Warn("change history disabled: load failed", "err", err)
+			}
+			return
 		}
-		return
 	}
 	if cache != nil {
 		cache.mu.Lock()
@@ -212,7 +228,7 @@ func NewCore(cfg Config) (*Core, error) {
 	if err != nil {
 		return nil, err
 	}
-	historyCache := newChangeHistoryCache()
+	historyCache := newChangeHistoryCache(dbStore)
 	ws.SetAllowSensitive(cfg.AllowSensitive)
 	ws.SetLockScripts(cfg.LockScripts)
 	attachChangeHistory(historyCache, ws, logger)

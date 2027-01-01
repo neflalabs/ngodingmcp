@@ -75,6 +75,8 @@ type Buffer struct {
 	maxFileBytes     int64
 	fileEntries      int
 	fileBytes        int64
+	sink             Sink
+	workspaceKey     string
 }
 
 // DefaultHistoryPath returns ~/.config/ngodingmcp/history/<sha256(root)[:16]>.jsonl.
@@ -148,22 +150,62 @@ func (b *Buffer) Record(c Change) Change {
 // Disk I/O (snapshot writes, eviction, JSONL append/compaction) runs without
 // holding b.mu so concurrent readers and writers are never blocked on disk.
 func (b *Buffer) RecordWithSnapshot(c Change, preImage []byte) Change {
-	b.mu.Lock()
-	b.nextSeq++
-	c.Seq = b.nextSeq
-	if c.ID == "" {
-		c.ID = fmt.Sprintf("chg-%d", c.Seq)
-	}
 	if c.Time.IsZero() {
 		c.Time = time.Now()
 	}
 	if c.Source == "" {
 		c.Source = "mcp"
 	}
+	wantSnap := preImage != nil && (c.Op == "edit" || c.Op == "delete")
+
+	b.mu.RLock()
+	sink := b.sink
 	snapshotDir := b.snapshotDir
 	logPath := b.path
 	capacity := b.capacity
-	wantSnap := preImage != nil && (c.Op == "edit" || c.Op == "delete")
+	b.mu.RUnlock()
+
+	if sink != nil {
+		inserted, err := sink.InsertChange(c)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "changehistory: store insert failed: %v\n", err)
+		} else {
+			c = inserted
+		}
+		if wantSnap && snapshotDir == "" {
+			b.mu.Lock()
+			if b.saveSnapshotMemLocked(c.ID, preImage) {
+				c.HasSnapshot = true
+			}
+			b.mu.Unlock()
+			if c.HasSnapshot && err == nil {
+				_ = sink.SetHasSnapshot(c.ID, true)
+			}
+		} else if wantSnap && snapshotDir != "" && c.ID != "" && !strings.ContainsAny(c.ID, `/\.`) {
+			if b.writeSnapshotFile(snapshotDir, c.ID, preImage, capacity) {
+				c.HasSnapshot = true
+				if err == nil {
+					if serr := sink.SetHasSnapshot(c.ID, true); serr != nil {
+						fmt.Fprintf(os.Stderr, "changehistory: update has_snapshot failed: %v\n", serr)
+					}
+				}
+			}
+		}
+		b.mu.Lock()
+		if c.Seq > b.nextSeq {
+			b.nextSeq = c.Seq
+		}
+		b.insertRingLocked(c)
+		b.mu.Unlock()
+		return c
+	}
+
+	b.mu.Lock()
+	b.nextSeq++
+	c.Seq = b.nextSeq
+	if c.ID == "" {
+		c.ID = fmt.Sprintf("chg-%d", c.Seq)
+	}
 	if wantSnap && snapshotDir == "" {
 		if b.saveSnapshotMemLocked(c.ID, preImage) {
 			c.HasSnapshot = true
@@ -184,6 +226,16 @@ func (b *Buffer) RecordWithSnapshot(c Change, preImage []byte) Change {
 
 	b.mu.Lock()
 	delete(b.pendingSnapshots, c.ID)
+	b.insertRingLocked(c)
+	b.mu.Unlock()
+
+	if logPath != "" {
+		b.appendAndMaybeCompact(logPath, c)
+	}
+	return c
+}
+
+func (b *Buffer) insertRingLocked(c Change) {
 	cur := b.head
 	b.entries[cur] = c
 	b.head = (b.head + 1) % b.capacity
@@ -200,12 +252,6 @@ func (b *Buffer) RecordWithSnapshot(c Change, preImage []byte) Change {
 		b.entries[prev], b.entries[cur] = b.entries[cur], b.entries[prev]
 		cur = prev
 	}
-	b.mu.Unlock()
-
-	if logPath != "" {
-		b.appendAndMaybeCompact(logPath, c)
-	}
-	return c
 }
 
 func (b *Buffer) saveSnapshotMemLocked(id string, data []byte) bool {
@@ -287,6 +333,7 @@ func (b *Buffer) writeSnapshotFile(snapshotDir, id string, data []byte, capacity
 func (b *Buffer) LoadSnapshot(id string) ([]byte, bool) {
 	b.mu.RLock()
 	dir := b.snapshotDir
+	wsKey := b.workspaceKey
 	mem, ok := b.snapshots[id]
 	b.mu.RUnlock()
 	if ok {
@@ -299,6 +346,18 @@ func (b *Buffer) LoadSnapshot(id string) ([]byte, bool) {
 		if err == nil {
 			return data, true
 		}
+		// Fallback for legacy pre-SQLite snapshot files named chg-<seq>.bak.
+		if wsKey != "" {
+			prefix := "chg-" + wsKey + "-"
+			if strings.HasPrefix(id, prefix) {
+				legacyID := "chg-" + strings.TrimPrefix(id, prefix)
+				if !strings.ContainsAny(legacyID, "/\\.") {
+					if data, err := os.ReadFile(filepath.Join(dir, legacyID+".bak")); err == nil {
+						return data, true
+					}
+				}
+			}
+		}
 	}
 	return nil, false
 }
@@ -306,6 +365,17 @@ func (b *Buffer) LoadSnapshot(id string) ([]byte, bool) {
 // List returns up to limit recent changes in reverse-chronological (newest first)
 // order without diff payloads.
 func (b *Buffer) List(limit int, opFilter, pathFilter string) []Change {
+	b.mu.RLock()
+	sink := b.sink
+	b.mu.RUnlock()
+	if sink != nil {
+		items, err := sink.ListChanges(limit, opFilter, pathFilter)
+		if err == nil {
+			return items
+		}
+		fmt.Fprintf(os.Stderr, "changehistory: store list failed: %v\n", err)
+	}
+
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 
@@ -336,6 +406,17 @@ func (b *Buffer) List(limit int, opFilter, pathFilter string) []Change {
 // Get returns a single Change (including its Diff) by ID.
 func (b *Buffer) Get(id string) (Change, bool) {
 	b.mu.RLock()
+	sink := b.sink
+	b.mu.RUnlock()
+	if sink != nil {
+		chg, ok, err := sink.GetChange(id)
+		if err == nil {
+			return chg, ok
+		}
+		fmt.Fprintf(os.Stderr, "changehistory: store get failed: %v\n", err)
+	}
+
+	b.mu.RLock()
 	defer b.mu.RUnlock()
 
 	for i := 0; i < b.count; i++ {
@@ -354,34 +435,41 @@ func (b *Buffer) Len() int {
 	return b.count
 }
 
-// Clear empties the in-memory buffer and truncates the backing JSONL file if set.
+// Clear empties the in-memory buffer, deletes backing SQLite rows (when a Sink
+// is attached), and truncates the legacy JSONL file if set.
 func (b *Buffer) Clear() error {
 	b.ioMu.Lock()
 	defer b.ioMu.Unlock()
 	b.mu.Lock()
-	defer b.mu.Unlock()
-
+	sink := b.sink
 	b.entries = make([]Change, b.capacity)
 	b.head = 0
 	b.count = 0
 	b.fileEntries = 0
 	b.fileBytes = 0
 	b.snapshots = make(map[string][]byte)
+	snapDir := b.snapshotDir
+	logPath := b.path
+	b.mu.Unlock()
 
-	if b.snapshotDir != "" {
-		if ents, err := os.ReadDir(b.snapshotDir); err == nil {
+	if snapDir != "" {
+		if ents, err := os.ReadDir(snapDir); err == nil {
 			for _, ent := range ents {
 				if !ent.IsDir() && strings.HasSuffix(ent.Name(), ".bak") {
-					_ = os.Remove(filepath.Join(b.snapshotDir, ent.Name()))
+					_ = os.Remove(filepath.Join(snapDir, ent.Name()))
 				}
 			}
 		}
 	}
 
-	if b.path == "" {
+	if sink != nil {
+		return sink.ClearChanges()
+	}
+
+	if logPath == "" {
 		return nil
 	}
-	if err := os.Truncate(b.path, 0); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := os.Truncate(logPath, 0); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil
