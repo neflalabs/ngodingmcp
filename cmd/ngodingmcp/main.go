@@ -163,6 +163,12 @@ type serverOptions struct {
 }
 
 func parseServerFlags(args []string) (*serverOptions, error) {
+	cleanupStore, _, serr := attachConfigStore(false)
+	if serr != nil {
+		return nil, serr
+	}
+	defer cleanupStore()
+
 	opts := &serverOptions{}
 	fs := flag.NewFlagSet("ngodingmcp serve", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
@@ -242,11 +248,16 @@ func parseTUIFlags(args []string) (root, addr, token string, err error) {
 	}
 	if lan && strings.TrimSpace(addr) == "" {
 		addr = "0.0.0.0:8080"
-		if s, serr := config.Resolve(config.LoadForRead()); serr == nil && strings.TrimSpace(s.Addr) != "" {
+		cleanupStore, _, serr := attachConfigStore(false)
+		if serr != nil {
+			return "", "", "", serr
+		}
+		if s, rerr := config.Resolve(config.LoadForRead()); rerr == nil && strings.TrimSpace(s.Addr) != "" {
 			if _, port, perr := net.SplitHostPort(strings.TrimSpace(s.Addr)); perr == nil && port != "" {
 				addr = "0.0.0.0:" + port
 			}
 		}
+		cleanupStore()
 	}
 	return root, addr, token, nil
 }
@@ -274,7 +285,7 @@ func runServer(opts *serverOptions) error {
 		Addr:               opts.addr,
 		Root:               opts.root,
 		Token:              opts.token,
-		AdminPasswordHash:  config.LoadForRead().AdminPasswordHash,
+		AdminPasswordHash:  "",
 		MaxFileBytes:       opts.maxFileBytes,
 		AllowRun:           opts.allowRun,
 		RunTier:            opts.runTier,

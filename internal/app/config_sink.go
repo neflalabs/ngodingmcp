@@ -172,19 +172,65 @@ func (b *storeConfigBackend) Update(fn func(*config.Config)) error {
 	return b.saveLocked(c)
 }
 
+// NewConfigBackend exposes the SQLite-backed config.Backend for CLI tools.
+func NewConfigBackend(db *store.Store) config.Backend {
+	return newStoreConfigBackend(db)
+}
+
+// ImportLegacyConfig performs a one-shot, atomic, idempotent import of
+// config.json into SQLite. Unlike the earlier best-effort helper, it returns
+// errors so callers can fail closed instead of mounting an empty config.
+func ImportLegacyConfig(db *store.Store, jsonPath string, logger *slog.Logger) error {
+	return importLegacyConfig(db, jsonPath, logger)
+}
+
+// LoadConfigFromStore reads the unified config snapshot from db.
+func LoadConfigFromStore(ctx context.Context, db *store.Store) (config.Config, bool, error) {
+	rec, ok, err := db.GetSetting(ctx, configSettingKey)
+	if err != nil {
+		return config.Config{}, false, err
+	}
+	wsRecs, err := db.ListWorkspaces(ctx)
+	if err != nil {
+		return config.Config{}, false, err
+	}
+	tokRecs, err := db.ListClientTokens(ctx)
+	if err != nil {
+		return config.Config{}, false, err
+	}
+	if !ok && len(wsRecs) == 0 && len(tokRecs) == 0 {
+		return config.Config{}, false, nil
+	}
+	c, err := joinConfigFromStore(rec.ValueJSON, wsRecs, tokRecs)
+	return c, true, err
+}
+
+// SaveConfigToStore writes the unified config snapshot to db atomically.
+func SaveConfigToStore(ctx context.Context, db *store.Store, c config.Config) error {
+	valJSON, wsRecs, tokRecs, err := splitConfigForStore(c)
+	if err != nil {
+		return err
+	}
+	return db.SaveConfigAtomic(ctx, configSettingKey, valJSON, wsRecs, tokRecs)
+}
+
 // importLegacyConfig performs a one-shot, atomic, idempotent import of
 // config.json into settings, workspaces, and client_tokens without deleting
-// the legacy file on disk.
-func importLegacyConfig(db *store.Store, jsonPath string, logger *slog.Logger) {
+// the legacy file on disk. It returns an error on any read, parse, encode, or
+// database failure so callers fail closed instead of mounting an empty config.
+func importLegacyConfig(db *store.Store, jsonPath string, logger *slog.Logger) error {
 	if db == nil || jsonPath == "" {
-		return
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	done, err := db.HasImportMarker(ctx, configImportMarker)
-	if err != nil || done {
-		return
+	if err != nil {
+		return err
+	}
+	if done {
+		return nil
 	}
 
 	var valJSON string
@@ -196,36 +242,25 @@ func importLegacyConfig(db *store.Store, jsonPath string, logger *slog.Logger) {
 	case err == nil:
 		var c config.Config
 		if uerr := json.Unmarshal(data, &c); uerr != nil {
-			if logger != nil {
-				logger.Warn("legacy config.json skipped: invalid JSON", "path", jsonPath, "err", uerr)
-			}
-			return
+			return uerr
 		}
 		var serr error
 		valJSON, wsRecs, tokRecs, serr = splitConfigForStore(c)
 		if serr != nil {
-			if logger != nil {
-				logger.Warn("legacy config.json import encode failed", "err", serr)
-			}
-			return
+			return serr
 		}
 	case errors.Is(err, os.ErrNotExist):
 		// Record marker even when no legacy file exists so we never re-import
 		// a stale file placed later.
 	default:
-		if logger != nil {
-			logger.Warn("legacy config.json read failed", "path", jsonPath, "err", err)
-		}
-		return
+		return err
 	}
 
 	if err := db.ImportConfigAtomic(ctx, configImportMarker, configSettingKey, valJSON, wsRecs, tokRecs); err != nil {
-		if logger != nil {
-			logger.Warn("legacy config.json import failed", "err", err)
-		}
-		return
+		return err
 	}
 	if logger != nil && valJSON != "" {
 		logger.Info("imported legacy config.json into SQLite", "workspaces", len(wsRecs), "client_tokens", len(tokRecs))
 	}
+	return nil
 }

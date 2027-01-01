@@ -178,49 +178,53 @@ func NewCore(cfg Config) (*Core, error) {
 		if dbPath != "" {
 			st, serr := store.Open(dbPath)
 			if serr != nil {
-				// Report store errors directly to stderr so logbuf never recurses.
-				fmt.Fprintf(os.Stderr, "store: disabled (open %s failed): %v\n", dbPath, serr)
-			} else {
-				dbStore = st
-				seedCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-				recent, rerr := dbStore.LoadRecentSystemLogs(seedCtx, logbuf.DefaultCapacity)
-				maxSeq, _ := dbStore.MaxSystemLogSeq(seedCtx)
-				cancel()
-				if rerr == nil && len(recent) > 0 {
-					seeded := make([]logbuf.Entry, len(recent))
-					for i, rec := range recent {
-						seeded[i] = logbuf.Entry{
-							Seq:      rec.Seq,
-							Time:     rec.Time,
-							Level:    rec.Level,
-							Category: rec.Category,
-							Msg:      rec.Msg,
-							Attrs:    rec.Attrs,
-						}
-					}
-					logBuf.Seed(seeded, maxSeq)
-				}
-				logBuf.EnablePersistence(func(batch []logbuf.Entry) error {
-					recs := make([]store.SystemLogRecord, len(batch))
-					for i, e := range batch {
-						recs[i] = store.SystemLogRecord{
-							Seq:      e.Seq,
-							Time:     e.Time,
-							Level:    e.Level,
-							Category: e.Category,
-							Msg:      e.Msg,
-							Attrs:    e.Attrs,
-						}
-					}
-					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-					defer cancel()
-					return dbStore.InsertSystemLogs(ctx, recs)
-				})
-				if cfgPath, cerr := config.Path(); cerr == nil {
-					importLegacyConfig(dbStore, cfgPath, logger)
-				}
-				config.SetBackend(newStoreConfigBackend(dbStore))
+				// Fail closed: never fall back to legacy JSON/JSONL files when
+				// the SQLite store is enabled but cannot be opened (prevents
+				// resurrecting revoked tokens/keys/sessions).
+				return nil, fmt.Errorf("open SQLite store %s: %w (set NGODINGMCP_DB_PATH=off to bypass)", dbPath, serr)
 			}
+			dbStore = st
+			seedCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			recent, rerr := dbStore.LoadRecentSystemLogs(seedCtx, logbuf.DefaultCapacity)
+			maxSeq, _ := dbStore.MaxSystemLogSeq(seedCtx)
+			cancel()
+			if rerr == nil && len(recent) > 0 {
+				seeded := make([]logbuf.Entry, len(recent))
+				for i, rec := range recent {
+					seeded[i] = logbuf.Entry{
+						Seq:      rec.Seq,
+						Time:     rec.Time,
+						Level:    rec.Level,
+						Category: rec.Category,
+						Msg:      rec.Msg,
+						Attrs:    rec.Attrs,
+					}
+				}
+				logBuf.Seed(seeded, maxSeq)
+			}
+			if cfgPath, cerr := config.Path(); cerr == nil {
+				if ierr := importLegacyConfig(dbStore, cfgPath, logger); ierr != nil {
+					_ = dbStore.Close()
+					return nil, fmt.Errorf("import legacy config.json into SQLite: %w", ierr)
+				}
+			}
+			logBuf.EnablePersistence(func(batch []logbuf.Entry) error {
+				recs := make([]store.SystemLogRecord, len(batch))
+				for i, e := range batch {
+					recs[i] = store.SystemLogRecord{
+						Seq:      e.Seq,
+						Time:     e.Time,
+						Level:    e.Level,
+						Category: e.Category,
+						Msg:      e.Msg,
+						Attrs:    e.Attrs,
+					}
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				return dbStore.InsertSystemLogs(ctx, recs)
+			})
+			config.SetBackend(newStoreConfigBackend(dbStore))
 		}
 	}
 

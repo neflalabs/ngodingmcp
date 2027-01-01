@@ -187,19 +187,25 @@ func Export(opts ExportOptions) (ExportReport, error) {
 	var skipped []string
 	var warnings []string
 
-	// config.json -> config.portable.json (always stripped of workspace paths).
-	cfgPath := filepath.Join(cfgDir, "config.json")
-	cfgData, err := os.ReadFile(cfgPath)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			cfgData = []byte("{}")
-		} else {
-			return ExportReport{}, fmt.Errorf("read config.json: %w", err)
-		}
-	}
+	// config.json -> config.portable.json (prefer SQLite when present; always stripped of workspace paths).
 	var cfg config.Config
-	if err := json.Unmarshal(cfgData, &cfg); err != nil {
-		return ExportReport{}, fmt.Errorf("parse config.json: %w", err)
+	if dbCfg, ok, cerr := loadConfigFromStore(cfgDir); cerr != nil {
+		return ExportReport{}, fmt.Errorf("read config from store: %w", cerr)
+	} else if ok {
+		cfg = dbCfg
+	} else {
+		cfgPath := filepath.Join(cfgDir, "config.json")
+		cfgData, err := os.ReadFile(cfgPath)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				cfgData = []byte("{}")
+			} else {
+				return ExportReport{}, fmt.Errorf("read config.json: %w", err)
+			}
+		}
+		if err := json.Unmarshal(cfgData, &cfg); err != nil {
+			return ExportReport{}, fmt.Errorf("parse config.json: %w", err)
+		}
 	}
 	portableCfg := config.StripWorkspaces(cfg)
 	portableJSON, err := json.MarshalIndent(portableCfg, "", "  ")
@@ -560,7 +566,11 @@ func Import(opts ImportOptions) (ImportReport, error) {
 
 	var localCfg config.Config
 	cfgPath := filepath.Join(cfgDir, "config.json")
-	if raw, readErr := os.ReadFile(cfgPath); readErr == nil {
+	if dbCfg, ok, cerr := loadConfigFromStore(cfgDir); cerr != nil {
+		return ImportReport{}, fmt.Errorf("read local config from store: %w", cerr)
+	} else if ok {
+		localCfg = dbCfg
+	} else if raw, readErr := os.ReadFile(cfgPath); readErr == nil {
 		if err := json.Unmarshal(raw, &localCfg); err != nil {
 			return ImportReport{}, fmt.Errorf("local config.json is invalid JSON; fix or remove it first: %w", err)
 		}
@@ -724,6 +734,9 @@ func Import(opts ImportOptions) (ImportReport, error) {
 			return ImportReport{}, fmt.Errorf("apply %s: %w", sf.plan.rel, err)
 		}
 		applied++
+	}
+	if err := saveConfigToStore(cfgDir, merged); err != nil {
+		report.Warnings = append(report.Warnings, fmt.Sprintf("sync config.json to SQLite failed: %v", err))
 	}
 	if e, hasKeys := entries["keys.json"]; hasKeys {
 		if err := importKeysIntoStore(cfgDir, e.data); err != nil {
@@ -929,6 +942,123 @@ func importOAuthTokensIntoStore(cfgDir string, raw []byte) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return st.ReplaceOAuthTokensAtomic(ctx, liveRecs, consRecs, time.Now().UTC())
+}
+
+const (
+	bundleConfigSettingKey   = "app_config"
+	bundleConfigImportMarker = "legacy_config_json"
+)
+
+type bundleWorkspaceExtra struct {
+	AllowSensitive *bool    `json:"allowSensitive,omitempty"`
+	MaxFileBytes   int64    `json:"maxFileBytes,omitempty"`
+	RunTier        string   `json:"runTier,omitempty"`
+	CustomAllow    []string `json:"customAllow,omitempty"`
+	CustomDeny     []string `json:"customDeny,omitempty"`
+}
+
+func loadConfigFromStore(cfgDir string) (config.Config, bool, error) {
+	dbPath := filepath.Join(cfgDir, store.DefaultDBFile)
+	if _, err := os.Stat(dbPath); err != nil {
+		return config.Config{}, false, nil
+	}
+	st, err := store.Open(dbPath)
+	if err != nil {
+		return config.Config{}, false, err
+	}
+	defer st.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	rec, ok, err := st.GetSetting(ctx, bundleConfigSettingKey)
+	if err != nil {
+		return config.Config{}, false, err
+	}
+	wsRecs, err := st.ListWorkspaces(ctx)
+	if err != nil {
+		return config.Config{}, false, err
+	}
+	tokRecs, err := st.ListClientTokens(ctx)
+	if err != nil {
+		return config.Config{}, false, err
+	}
+	if !ok && len(wsRecs) == 0 && len(tokRecs) == 0 {
+		done, _ := st.HasImportMarker(ctx, bundleConfigImportMarker)
+		if !done {
+			return config.Config{}, false, nil
+		}
+	}
+	var c config.Config
+	if rec.ValueJSON != "" {
+		if err := json.Unmarshal([]byte(rec.ValueJSON), &c); err != nil {
+			return config.Config{}, false, err
+		}
+	}
+	for _, r := range wsRecs {
+		sw := config.SavedWorkspace{Name: r.Name, Path: r.Path}
+		if r.SettingsJSON != "" {
+			var extra bundleWorkspaceExtra
+			if err := json.Unmarshal([]byte(r.SettingsJSON), &extra); err == nil {
+				sw.AllowSensitive = extra.AllowSensitive
+				sw.MaxFileBytes = extra.MaxFileBytes
+				sw.RunTier = extra.RunTier
+				sw.CustomAllow = extra.CustomAllow
+				sw.CustomDeny = extra.CustomDeny
+			}
+		}
+		c.Workspaces = append(c.Workspaces, sw)
+	}
+	for _, t := range tokRecs {
+		c.ClientTokens = append(c.ClientTokens, config.ClientToken{Label: t.Label, Token: t.TokenValue})
+	}
+	return c, true, nil
+}
+
+func saveConfigToStore(cfgDir string, c config.Config) error {
+	dbPath := filepath.Join(cfgDir, store.DefaultDBFile)
+	if _, err := os.Stat(dbPath); err != nil {
+		return nil
+	}
+	st, err := store.Open(dbPath)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+
+	base := c
+	base.Workspaces = nil
+	base.ClientTokens = nil
+	data, err := json.Marshal(base)
+	if err != nil {
+		return err
+	}
+	wsRecs := make([]store.WorkspaceRecord, 0, len(c.Workspaces))
+	for _, w := range c.Workspaces {
+		if w.Name == "" || w.Path == "" {
+			continue
+		}
+		extraJSON, err := json.Marshal(bundleWorkspaceExtra{
+			AllowSensitive: w.AllowSensitive,
+			MaxFileBytes:   w.MaxFileBytes,
+			RunTier:        w.RunTier,
+			CustomAllow:    w.CustomAllow,
+			CustomDeny:     w.CustomDeny,
+		})
+		if err != nil {
+			return err
+		}
+		wsRecs = append(wsRecs, store.WorkspaceRecord{Name: w.Name, Path: w.Path, SettingsJSON: string(extraJSON)})
+	}
+	tokRecs := make([]store.ClientTokenRecord, 0, len(c.ClientTokens))
+	for _, t := range c.ClientTokens {
+		if t.Label == "" {
+			continue
+		}
+		tokRecs = append(tokRecs, store.ClientTokenRecord{Label: t.Label, TokenValue: t.Token})
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return st.SaveConfigAtomic(ctx, bundleConfigSettingKey, string(data), wsRecs, tokRecs)
 }
 
 func stripEnvKey(raw, target string, skipped []string) (string, []string) {

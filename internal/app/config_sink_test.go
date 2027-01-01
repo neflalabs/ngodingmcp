@@ -97,3 +97,40 @@ func TestConfigSinkImportAndRoundTrip(t *testing.T) {
 		t.Fatalf("expected LockScripts=true after Update")
 	}
 }
+
+func TestNewCoreFailsClosedOnCorruptDB(t *testing.T) {
+	cfgDir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfgDir)
+	dbDir := filepath.Join(cfgDir, "ngodingmcp")
+	if err := os.MkdirAll(dbDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(dbDir, store.DefaultDBFile)
+	if err := os.WriteFile(dbPath, []byte("not a valid sqlite database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Legacy config.json exists, but NewCore must NOT fall back to it.
+	if err := os.WriteFile(filepath.Join(dbDir, "config.json"), []byte(`{"token":"stale-revoked-token"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := NewCore(Config{Root: t.TempDir(), Version: "test"})
+	if err == nil {
+		t.Fatal("expected NewCore to fail closed when SQLite DB is corrupt, got nil")
+	}
+}
+
+func TestNewCoreFailsClosedOnInvalidLegacyConfigImport(t *testing.T) {
+	cfgDir := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", cfgDir)
+	dbDir := filepath.Join(cfgDir, "ngodingmcp")
+	if err := os.MkdirAll(dbDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dbDir, "config.json"), []byte(`{invalid json`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := NewCore(Config{Root: t.TempDir(), Version: "test"})
+	if err == nil {
+		t.Fatal("expected NewCore to fail closed when legacy config.json import fails, got nil")
+	}
+}

@@ -136,6 +136,11 @@ func New(cfg Config) (*Server, error) {
 
 	token := strings.TrimSpace(cfg.Token)
 	adminHash := strings.TrimSpace(cfg.AdminPasswordHash)
+	if adminHash == "" && core.Store != nil {
+		if roCfg, err := config.LoadReadOnly(); err == nil {
+			adminHash = strings.TrimSpace(roCfg.AdminPasswordHash)
+		}
+	}
 	generated := false
 	if token == "" && adminHash == "" {
 		token, err = randomToken()
