@@ -379,14 +379,21 @@ func NewCore(cfg Config) (*Core, error) {
 
 	var auditLogger *audit.Logger
 	if cfg.AuditFile != "off" && cfg.AuditFile != "none" {
-		auditPath := cfg.AuditFile
-		if auditPath == "" {
+		if dbStore != nil && cfg.AuditFile == "" {
 			if p, aerr := audit.DefaultAuditPath(); aerr == nil {
-				auditPath = p
+				importLegacyAudit(dbStore, p, logger)
 			}
-		}
-		if auditPath != "" {
-			auditLogger = audit.New(auditPath)
+			auditLogger = audit.NewWithSink(newStoreAuditSink(dbStore))
+		} else {
+			auditPath := cfg.AuditFile
+			if auditPath == "" {
+				if p, aerr := audit.DefaultAuditPath(); aerr == nil {
+					auditPath = p
+				}
+			}
+			if auditPath != "" {
+				auditLogger = audit.New(auditPath)
+			}
 		}
 	}
 	var handoffStore *handoff.Store

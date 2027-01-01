@@ -173,7 +173,7 @@ func handleHandoffGet(ctx context.Context, store *handoff.Store, ws Workspace, w
 	snap.Processes = facts.Processes
 	snap.Elsewhere = facts.Elsewhere
 	if auditLogger != nil {
-		if act := handoff.LastActivityFromAudit(ctx, auditLogger.Path(), canonicalRoot); act != nil {
+		if act := handoff.LastActivityFromLogger(ctx, auditLogger, canonicalRoot); act != nil {
 			act.Target = ws.ScrubPaths(act.Target)
 			snap.LastActivity = act
 			facts.LastActivityTime = act.At

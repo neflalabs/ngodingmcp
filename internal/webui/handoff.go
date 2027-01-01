@@ -61,7 +61,7 @@ func (u *UI) handleHandoffGet(w http.ResponseWriter, r *http.Request) {
 	active, older := handoff.SelectActiveNote(notes)
 	var lastAct *handoff.LastActivity
 	if u.audit != nil {
-		if act := handoff.LastActivityFromAudit(r.Context(), u.audit.Path(), canon); act != nil {
+		if act := handoff.LastActivityFromLogger(r.Context(), u.audit, canon); act != nil {
 			act.Target = ws.ScrubPaths(act.Target)
 			act.FromClient = u.resolveHandoffClient(act.FromClient)
 			lastAct = act

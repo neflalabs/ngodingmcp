@@ -59,6 +59,33 @@ func FormatClientLabel(label, principal, session string) string {
 	}
 }
 
+// LastActivityFromLogger returns the newest non-dry-run mutating tool call
+// matching canonicalRoot. It queries the SQLite-backed Sink synchronously when
+// available and falls back to LastActivityFromAudit for JSONL loggers.
+func LastActivityFromLogger(ctx context.Context, logger *audit.Logger, canonicalRoot string) *LastActivity {
+	if logger == nil || canonicalRoot == "" || ctx.Err() != nil {
+		return nil
+	}
+	if logger.HasSink() {
+		tools := make([]string, 0, len(mutatingAuditTools))
+		for t := range mutatingAuditTools {
+			tools = append(tools, t)
+		}
+		e, err := logger.LatestMutating(ctx, KeyForRoot(canonicalRoot), tools)
+		if err != nil || e == nil {
+			return nil
+		}
+		return &LastActivity{
+			Tool:       e.Tool,
+			Target:     RedactSecrets(e.Path),
+			Result:     e.Result,
+			FromClient: FormatClientLabel("", e.PrincipalID, e.Session),
+			At:         e.TS.UTC(),
+		}
+	}
+	return LastActivityFromAudit(ctx, logger.Path(), canonicalRoot)
+}
+
 // LastActivityFromAudit reads up to 512 KiB from the tail of auditPath and
 // auditPath+".1" to find the newest non-dry-run mutating tool call matching
 // canonicalRoot's RootKey. If the active audit log exceeds maxAuditTailBytes

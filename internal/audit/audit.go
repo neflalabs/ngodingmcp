@@ -32,6 +32,7 @@ type Entry struct {
 type Logger struct {
 	mu   sync.Mutex
 	path string
+	sink Sink
 }
 
 // DefaultAuditPath returns ~/.config/ngodingmcp/audit.jsonl.
@@ -61,11 +62,17 @@ const maxAuditBytes int64 = 10 << 20
 
 // Record appends e as a single JSON line.
 func (l *Logger) Record(e Entry) error {
-	if l == nil || l.path == "" {
+	if l == nil {
 		return nil
 	}
 	if e.TS.IsZero() {
 		e.TS = time.Now().UTC()
+	}
+	if l.sink != nil {
+		return l.sink.RecordAuditEvent(e)
+	}
+	if l.path == "" {
+		return nil
 	}
 	line, err := json.Marshal(e)
 	if err != nil {
