@@ -201,8 +201,13 @@ func New(cfg Config) (*Server, error) {
 	}
 	if cfgDir, err := os.UserConfigDir(); err == nil {
 		sessPath := filepath.Join(cfgDir, "ngodingmcp", "ui-sessions.json")
-		if err := authn.Sessions().EnablePersistence(sessPath); err != nil {
-			logger.Warn("persistent sessions disabled: load failed", "err", err)
+		if core.Store != nil {
+			importLegacyUISessions(core.Store, sessPath, logger)
+			authn.Sessions().EnableSink(newStoreSessionSink(core.Store))
+		} else {
+			if err := authn.Sessions().EnablePersistence(sessPath); err != nil {
+				logger.Warn("persistent sessions disabled: load failed", "err", err)
+			}
 		}
 	}
 	syncClientTokens := newClientTokenSyncer(authn, adminHash, config.LoadReadOnly)
@@ -522,6 +527,13 @@ func (s *Server) runRetentionPass(parent context.Context) {
 			"audit_events_deleted", rep.AuditEventsDeleted,
 			"change_history_deleted", rep.ChangeHistoryDeleted,
 		)
+	}
+	if n, serr := s.store.DeleteExpiredUISessions(retCtx, time.Now()); serr != nil {
+		if s.logger != nil {
+			s.logger.Warn("expired ui_sessions cleanup failed", "err", serr)
+		}
+	} else if n > 0 && s.logger != nil {
+		s.logger.Info("cleaned expired ui_sessions", "count", n)
 	}
 }
 

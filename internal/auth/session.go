@@ -37,6 +37,8 @@ type SessionStore struct {
 	lastSave       time.Time
 	snapSeq        uint64 // guarded by mu; bumped on each snapshotLocked call
 	lastWrittenSeq uint64 // guarded by saveMu; skips out-of-order stale snapshots
+	sink           SessionSink
+	lastSinkTouch  map[string]time.Time // guarded by mu; throttles sliding-exp DB updates
 }
 
 // NewSessionStore returns an empty session store.
@@ -172,15 +174,21 @@ func (s *SessionStore) CreateWithRemember(remember bool) (string, error) {
 		delete(s.m, oldest)
 	}
 	s.m[id] = sessionRecord{Exp: time.Now().Add(s.ttl), Remember: remember}
+	exp := s.m[id].Exp
+	sink := s.sink
 	var savePath string
 	var saveData []byte
 	var saveSeq uint64
 	var shouldSave bool
-	if remember {
+	if remember && sink == nil {
 		savePath, saveData, saveSeq, shouldSave = s.snapshotLocked()
 	}
 	s.mu.Unlock()
-	if shouldSave {
+	if remember && sink != nil {
+		if err := sink.Put(HashSessionID(id), exp, true); err != nil {
+			slog.Default().Warn("persist ui session to store failed", "err", err)
+		}
+	} else if shouldSave {
 		s.writeSnapshot(savePath, saveData, saveSeq)
 	}
 	return id, nil
@@ -194,17 +202,43 @@ func (s *SessionStore) Valid(id string) bool {
 	now := time.Now()
 	s.mu.Lock()
 	rec, ok := s.m[id]
+	sink := s.sink
+	if !ok && sink != nil {
+		s.mu.Unlock()
+		exp, rem, found, err := sink.Get(HashSessionID(id))
+		if err != nil || !found || now.After(exp) {
+			if found && now.After(exp) {
+				_ = sink.Delete(HashSessionID(id))
+			}
+			return false
+		}
+		newExp := now.Add(s.ttl)
+		s.mu.Lock()
+		s.m[id] = sessionRecord{Exp: newExp, Remember: rem}
+		if s.lastSinkTouch == nil {
+			s.lastSinkTouch = make(map[string]time.Time)
+		}
+		s.lastSinkTouch[id] = now
+		s.mu.Unlock()
+		if rem {
+			_ = sink.Put(HashSessionID(id), newExp, true)
+		}
+		return true
+	}
 	if !ok || now.After(rec.Exp) {
 		delete(s.m, id)
+		delete(s.lastSinkTouch, id)
 		var savePath string
 		var saveData []byte
 		var saveSeq uint64
 		var shouldSave bool
-		if ok && rec.Remember {
+		if ok && rec.Remember && sink == nil {
 			savePath, saveData, saveSeq, shouldSave = s.snapshotLocked()
 		}
 		s.mu.Unlock()
-		if shouldSave {
+		if ok && rec.Remember && sink != nil {
+			_ = sink.Delete(HashSessionID(id))
+		} else if shouldSave {
 			s.writeSnapshot(savePath, saveData, saveSeq)
 		}
 		return false
@@ -215,11 +249,23 @@ func (s *SessionStore) Valid(id string) bool {
 	var saveData []byte
 	var saveSeq uint64
 	var shouldSave bool
-	if rec.Remember && (s.lastSave.IsZero() || now.Sub(s.lastSave) >= sessionSaveInterval) {
+	var touchSink bool
+	if rec.Remember && sink != nil {
+		last := s.lastSinkTouch[id]
+		if last.IsZero() || now.Sub(last) >= sessionSaveInterval {
+			if s.lastSinkTouch == nil {
+				s.lastSinkTouch = make(map[string]time.Time)
+			}
+			s.lastSinkTouch[id] = now
+			touchSink = true
+		}
+	} else if rec.Remember && (s.lastSave.IsZero() || now.Sub(s.lastSave) >= sessionSaveInterval) {
 		savePath, saveData, saveSeq, shouldSave = s.snapshotLocked()
 	}
 	s.mu.Unlock()
-	if shouldSave {
+	if touchSink {
+		_ = sink.Put(HashSessionID(id), rec.Exp, true)
+	} else if shouldSave {
 		s.writeSnapshot(savePath, saveData, saveSeq)
 	}
 	return true
@@ -229,16 +275,20 @@ func (s *SessionStore) Valid(id string) bool {
 func (s *SessionStore) Revoke(id string) {
 	s.mu.Lock()
 	rec, existed := s.m[id]
+	sink := s.sink
 	delete(s.m, id)
+	delete(s.lastSinkTouch, id)
 	var savePath string
 	var saveData []byte
 	var saveSeq uint64
 	var shouldSave bool
-	if existed && rec.Remember {
+	if existed && rec.Remember && sink == nil {
 		savePath, saveData, saveSeq, shouldSave = s.snapshotLocked()
 	}
 	s.mu.Unlock()
-	if shouldSave {
+	if sink != nil {
+		_ = sink.Delete(HashSessionID(id))
+	} else if shouldSave {
 		s.writeSnapshot(savePath, saveData, saveSeq)
 	}
 }
@@ -247,6 +297,7 @@ func (s *SessionStore) Revoke(id string) {
 // flushes persisted state when any remembered session was removed.
 func (s *SessionStore) RevokeAllExcept(keepID string) {
 	s.mu.Lock()
+	sink := s.sink
 	removedRemembered := false
 	for id, rec := range s.m {
 		if keepID != "" && id == keepID {
@@ -256,16 +307,23 @@ func (s *SessionStore) RevokeAllExcept(keepID string) {
 			removedRemembered = true
 		}
 		delete(s.m, id)
+		delete(s.lastSinkTouch, id)
 	}
 	var savePath string
 	var saveData []byte
 	var saveSeq uint64
 	var shouldSave bool
-	if removedRemembered {
+	if removedRemembered && sink == nil {
 		savePath, saveData, saveSeq, shouldSave = s.snapshotLocked()
 	}
 	s.mu.Unlock()
-	if shouldSave {
+	if sink != nil {
+		keepHash := ""
+		if keepID != "" {
+			keepHash = HashSessionID(keepID)
+		}
+		_ = sink.DeleteAllExcept(keepHash)
+	} else if shouldSave {
 		s.writeSnapshot(savePath, saveData, saveSeq)
 	}
 }

@@ -350,6 +350,19 @@ CREATE TABLE IF NOT EXISTS import_markers (
 );
 `,
 	},
+	{
+		version: 3,
+		name:    "ui_sessions",
+		sql: `
+CREATE TABLE IF NOT EXISTS ui_sessions (
+    id_hash    TEXT PRIMARY KEY,
+    expires_at INTEGER NOT NULL,
+    remember   INTEGER NOT NULL DEFAULT 0 CHECK (remember IN (0,1)),
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ui_sessions_exp ON ui_sessions(expires_at);
+`,
+	},
 }
 
 func (s *Store) migrate(ctx context.Context) error {

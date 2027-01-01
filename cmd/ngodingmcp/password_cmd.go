@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -9,9 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/config"
+	"ngodingmcp/internal/store"
 )
 
 const passwordUsage = `usage: ngodingmcp password <set|reset> [flags]
@@ -105,6 +108,27 @@ func runPasswordCommand(args []string, stdin io.Reader, stdout, stderr io.Writer
 			sessPath := filepath.Join(filepath.Dir(cfgPath), "ui-sessions.json")
 			if rerr := os.Remove(sessPath); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
 				fmt.Fprintf(stderr, "warning: could not remove %s: %v\n", sessPath, rerr)
+			}
+		}
+		if dbPath := strings.TrimSpace(os.Getenv("NGODINGMCP_DB_PATH")); !strings.EqualFold(dbPath, "off") {
+			if dbPath == "" {
+				if p, perr := store.DefaultDBPath(); perr == nil {
+					dbPath = p
+				}
+			}
+			if dbPath != "" {
+				if _, statErr := os.Stat(dbPath); statErr == nil {
+					if st, serr := store.Open(dbPath); serr == nil {
+						ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+						if derr := st.DeleteUISessionsExcept(ctx, ""); derr != nil {
+							fmt.Fprintf(stderr, "warning: could not clear ui_sessions in %s: %v\n", dbPath, derr)
+						}
+						cancel()
+						_ = st.Close()
+					} else {
+						fmt.Fprintf(stderr, "warning: could not open %s to clear sessions: %v\n", dbPath, serr)
+					}
+				}
 			}
 		}
 		fmt.Fprintln(stdout, "Admin password reset and saved Web UI sessions cleared.")
