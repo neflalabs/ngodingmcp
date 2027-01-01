@@ -403,6 +403,32 @@ CREATE INDEX IF NOT EXISTS idx_oauth_replay_family ON oauth_replay_consumed(fami
 CREATE INDEX IF NOT EXISTS idx_oauth_replay_exp ON oauth_replay_consumed(expires_at);
 `,
 	},
+	{
+		version: 6,
+		name:    "config_tables",
+		sql: `
+CREATE TABLE IF NOT EXISTS settings (
+    key        TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL,
+    version    INTEGER NOT NULL DEFAULT 1,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS workspaces (
+    name          TEXT PRIMARY KEY,
+    path          TEXT NOT NULL UNIQUE,
+    root_key      TEXT,
+    settings_json TEXT,
+    updated_at    INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS client_tokens (
+    label       TEXT PRIMARY KEY,
+    token_value TEXT NOT NULL,
+    updated_at  INTEGER NOT NULL
+);
+`,
+	},
 }
 
 func (s *Store) migrate(ctx context.Context) error {
