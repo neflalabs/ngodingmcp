@@ -49,14 +49,14 @@ func TestAuditEventsInsertAndLatestMutating(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-		got, err = s.LatestMutatingAuditEvent(ctx, "rootA", []string{"write_file", "edit_file"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got == nil || got.Path != "latest.go" || got.PrincipalID != "p2" {
-			t.Fatalf("expected latest.go, got %+v", got)
-		}
+	got, err = s.LatestMutatingAuditEvent(ctx, "rootA", []string{"write_file", "edit_file"})
+	if err != nil {
+		t.Fatal(err)
 	}
+	if got == nil || got.Path != "latest.go" || got.PrincipalID != "p2" {
+		t.Fatalf("expected latest.go, got %+v", got)
+	}
+}
 
 func TestImportAuditEventsAtomicMarkerAndRedaction(t *testing.T) {
 	ctx := context.Background()

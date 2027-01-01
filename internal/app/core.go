@@ -502,8 +502,8 @@ func NewCore(cfg Config) (*Core, error) {
 		Logger:     logger,
 		StatePath:  statePath,
 		StateStore: stateStore,
-		InUnit:    func() bool { return selfrestart.InUnit("/proc/self/cgroup", selfrestart.Unit) },
-		Restart:   restarter.Schedule,
+		InUnit:     func() bool { return selfrestart.InUnit("/proc/self/cgroup", selfrestart.Unit) },
+		Restart:    restarter.Schedule,
 		AutoCheck: func() bool {
 			c := config.LoadForRead()
 			if c.AutoUpdateCheck != nil {
