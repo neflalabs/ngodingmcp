@@ -147,6 +147,12 @@ func Path() (string, error) {
 // file that Save() is mid-way through replacing atomically; that window only
 // shows a missing or complete file.
 func Load() Config {
+	if b := activeBackend(); b != nil {
+		if c, err := b.Load(); err == nil {
+			return c
+		}
+		return Config{}
+	}
 	p, err := Path()
 	if err != nil {
 		return Config{}
@@ -211,6 +217,13 @@ var readOnlyCache struct {
 // Results are cached by path, size, and mtime to avoid re-reading and
 // unmarshaling unchanged config on every request.
 func LoadReadOnly() (Config, error) {
+	if b := activeBackend(); b != nil {
+		c, err := b.Load()
+		if err != nil {
+			return Config{}, err
+		}
+		return cloneConfig(c), nil
+	}
 	p, err := Path()
 	if err != nil {
 		return Config{}, err
@@ -275,6 +288,9 @@ func cloneConfig(c Config) Config {
 // files and directories with looser permissions are tightened, and the file is
 // replaced atomically so a crash never leaves a half-written token behind.
 func Save(c Config) error {
+	if b := activeBackend(); b != nil {
+		return b.Save(c)
+	}
 	p, err := Path()
 	if err != nil {
 		return err

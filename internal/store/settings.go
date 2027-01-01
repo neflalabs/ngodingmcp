@@ -208,3 +208,125 @@ func (s *Store) ReplaceClientTokensAtomic(ctx context.Context, tokens []ClientTo
 	}
 	return nil
 }
+
+// SaveConfigAtomic writes settings[configKey], replaces workspaces, and replaces
+// client_tokens inside a single transaction.
+func (s *Store) SaveConfigAtomic(ctx context.Context, configKey, valueJSON string, workspaces []WorkspaceRecord, tokens []ClientTokenRecord) error {
+	if configKey == "" {
+		return errors.New("store: empty config key")
+	}
+	nowMS := time.Now().UTC().UnixMilli()
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin save config tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if err := writeConfigTx(ctx, tx, configKey, valueJSON, workspaces, tokens, nowMS); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: commit save config tx: %w", err)
+	}
+	return nil
+}
+
+// ImportConfigAtomic imports settings, workspaces, and client_tokens once,
+// guarded by markerName in import_markers inside the same transaction.
+func (s *Store) ImportConfigAtomic(ctx context.Context, markerName, configKey, valueJSON string, workspaces []WorkspaceRecord, tokens []ClientTokenRecord) error {
+	if markerName == "" || configKey == "" {
+		return errors.New("store: marker name and config key are required")
+	}
+	nowMS := time.Now().UTC().UnixMilli()
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin import config tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var exists int
+	if err := tx.QueryRowContext(ctx, "SELECT 1 FROM import_markers WHERE name = ? LIMIT 1", markerName).Scan(&exists); err == nil {
+		return nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("store: check config import marker: %w", err)
+	}
+
+	if valueJSON != "" {
+		if err := writeConfigTx(ctx, tx, configKey, valueJSON, workspaces, tokens, nowMS); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx,
+		"INSERT INTO import_markers (name, row_count, completed_at) VALUES (?, ?, ?)",
+		markerName, 1+len(workspaces)+len(tokens), nowMS,
+	); err != nil {
+		return fmt.Errorf("store: record config import marker: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: commit import config tx: %w", err)
+	}
+	return nil
+}
+
+func writeConfigTx(ctx context.Context, tx *sql.Tx, configKey, valueJSON string, workspaces []WorkspaceRecord, tokens []ClientTokenRecord, nowMS int64) error {
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO settings(key, value_json, version, updated_at)
+VALUES (?, ?, 1, ?)
+ON CONFLICT(key) DO UPDATE SET
+    value_json = excluded.value_json,
+    version    = settings.version + 1,
+    updated_at = excluded.updated_at`,
+		configKey, valueJSON, nowMS,
+	); err != nil {
+		return fmt.Errorf("store: upsert config setting %q: %w", configKey, err)
+	}
+
+	if _, err := tx.ExecContext(ctx, "DELETE FROM workspaces"); err != nil {
+		return fmt.Errorf("store: clear workspaces: %w", err)
+	}
+	if len(workspaces) > 0 {
+		stmt, err := tx.PrepareContext(ctx,
+			"INSERT INTO workspaces(name, path, root_key, settings_json, updated_at) VALUES (?, ?, ?, ?, ?)",
+		)
+		if err != nil {
+			return fmt.Errorf("store: prepare workspaces insert: %w", err)
+		}
+		defer stmt.Close()
+		for _, w := range workspaces {
+			if w.Name == "" || w.Path == "" {
+				continue
+			}
+			if _, err := stmt.ExecContext(ctx, w.Name, w.Path, nullIfEmpty(w.RootKey), nullIfEmpty(w.SettingsJSON), nowMS); err != nil {
+				return fmt.Errorf("store: insert workspace %q: %w", w.Name, err)
+			}
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx, "DELETE FROM client_tokens"); err != nil {
+		return fmt.Errorf("store: clear client_tokens: %w", err)
+	}
+	if len(tokens) > 0 {
+		stmt, err := tx.PrepareContext(ctx,
+			"INSERT INTO client_tokens(label, token_value, updated_at) VALUES (?, ?, ?)",
+		)
+		if err != nil {
+			return fmt.Errorf("store: prepare client_tokens insert: %w", err)
+		}
+		defer stmt.Close()
+		for _, t := range tokens {
+			if t.Label == "" {
+				continue
+			}
+			if _, err := stmt.ExecContext(ctx, t.Label, t.TokenValue, nowMS); err != nil {
+				return fmt.Errorf("store: insert client_token %q: %w", t.Label, err)
+			}
+		}
+	}
+	return nil
+}

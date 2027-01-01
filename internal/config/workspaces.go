@@ -39,6 +39,9 @@ type SavedWorkspace struct {
 // continue when the file exists but cannot be parsed, so a damaged file is
 // never silently replaced by an almost empty one.
 func Update(fn func(*Config)) error {
+	if b := activeBackend(); b != nil {
+		return b.Update(fn)
+	}
 	updateMu.Lock()
 	defer updateMu.Unlock()
 	p, err := Path()

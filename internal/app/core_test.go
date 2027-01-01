@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"ngodingmcp/internal/config"
 )
 
 func closeTestCore(t *testing.T, core *Core) {
@@ -13,6 +15,7 @@ func closeTestCore(t *testing.T, core *Core) {
 			core.LogBuffer.Close()
 		}
 		if core.Store != nil {
+			config.SetBackend(nil)
 			_ = core.Store.Close()
 		}
 	})

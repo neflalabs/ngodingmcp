@@ -573,6 +573,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		s.logBuf.Close()
 	}
 	if s.store != nil {
+		config.SetBackend(nil)
 		if cerr := s.store.Close(); cerr != nil && err == nil {
 			err = cerr
 		}

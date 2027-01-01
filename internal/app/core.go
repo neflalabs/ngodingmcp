@@ -216,6 +216,10 @@ func NewCore(cfg Config) (*Core, error) {
 					defer cancel()
 					return dbStore.InsertSystemLogs(ctx, recs)
 				})
+				if cfgPath, cerr := config.Path(); cerr == nil {
+					importLegacyConfig(dbStore, cfgPath, logger)
+				}
+				config.SetBackend(newStoreConfigBackend(dbStore))
 			}
 		}
 	}

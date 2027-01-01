@@ -253,6 +253,15 @@ func TestRestartRestoresActiveWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		config.SetBackend(nil)
+		if other.store != nil {
+			_ = other.store.Close()
+		}
+		if srv.store != nil {
+			_ = srv.store.Close()
+		}
+	})
 	if other.ws.MaxRead() != 1<<20 || other.ws.AllowSensitive() {
 		t.Errorf("unsaved root got overrides: maxRead=%d allowSensitive=%v", other.ws.MaxRead(), other.ws.AllowSensitive())
 	}
@@ -543,6 +552,7 @@ func TestPerWorkspaceRunnerPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewCore: %v", err)
 	}
+	closeTestCore(t, core)
 
 	// readonly-ws should enforce tier "read", workspace customDeny ("git log"),
 	// and allow both workspace customAllow ("make custom-check") and global customAllow.
