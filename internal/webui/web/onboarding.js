@@ -131,6 +131,13 @@
     });
   }
 
+  function flushPendingWsRoot() {
+    const v = state.wsRootInput.trim();
+    if (!v) return;
+    if (!state.workspaceRoots.includes(v)) state.workspaceRoots.push(v);
+    state.wsRootInput = "";
+  }
+
   function renderNavFoot() {
     const foot = $("obFoot");
     foot.classList.remove("ob-hidden");
@@ -144,6 +151,9 @@
       render();
     });
     $("obNext").addEventListener("click", () => {
+      if (state.step === 3) {
+        flushPendingWsRoot();
+      }
       const err = validateStep(state.step);
       if (err) {
         state.error = err;
@@ -251,7 +261,7 @@
           <input id="obRoot" type="text" value="${esc(state.root)}" placeholder="/path/to/workspace">
           <label class="ob-check">
             <input type="checkbox" id="obCreateRoot" ${state.createRootIfMissing ? "checked" : ""}>
-            <span>Create if missing</span>
+            <span>Create missing directories (workspace root &amp; discovery roots)</span>
           </label>
         </div>
         <div class="ob-field">
@@ -268,10 +278,8 @@
       $("obCreateRoot").addEventListener("change", (e) => { state.createRootIfMissing = e.target.checked; });
       $("obWsRoot").addEventListener("input", (e) => { state.wsRootInput = e.target.value; });
       const addWs = () => {
-        const v = state.wsRootInput.trim();
-        if (!v) return;
-        if (!state.workspaceRoots.includes(v)) state.workspaceRoots.push(v);
-        state.wsRootInput = "";
+        if (!state.wsRootInput.trim()) return;
+        flushPendingWsRoot();
         render();
       };
       $("obAddWs").addEventListener("click", addWs);
@@ -443,6 +451,7 @@
   }
 
   async function submitOnboarding() {
+    flushPendingWsRoot();
     state.error = "";
     state.step = "applying";
     render();

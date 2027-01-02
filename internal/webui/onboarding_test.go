@@ -371,3 +371,111 @@ func TestOnboardingPairingPINFlow(t *testing.T) {
 		t.Fatalf("expected pairing PIN cleared after onboarding complete")
 	}
 }
+
+func TestOnboardingResolveDirAndWorkspaceRoots(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	// Invalid inputs rejected by resolveOnboardingDir.
+	regularFile := filepath.Join(home, "not-a-dir.txt")
+	if err := os.WriteFile(regularFile, []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		path string
+	}{
+		{"empty", "   "},
+		{"relative", "projects/app"},
+		{"other user tilde", "~otheruser/projects"},
+		{"filesystem root", "/"},
+		{"regular file", regularFile},
+	} {
+		if _, err := resolveOnboardingDir(tc.path, true); err == nil {
+			t.Errorf("resolveOnboardingDir(%s=%q) succeeded, want error", tc.name, tc.path)
+		}
+	}
+
+	// Setup onboarding UI with empty prev.Root and active u.ws.Root().
+	ui, wsDir, _ := setupOnboardingEnv(t, config.Config{Token: "initial-generated-tok", Onboarded: boolPtr(false)})
+	// Override HOME to a separate temp home dir so ~/ expansion tests are explicit.
+	t.Setenv("HOME", home)
+
+	doPost := func(payload map[string]any) *httptest.ResponseRecorder {
+		b, _ := json.Marshal(payload)
+		req := httptest.NewRequest(http.MethodPost, "/api/onboarding/complete", bytes.NewReader(b))
+		req.RemoteAddr = "127.0.0.1:54321"
+		req.Host = "127.0.0.1:8080"
+		req.Header.Set("Origin", "http://127.0.0.1:8080")
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		ui.handleOnboardingComplete(rec, req)
+		return rec
+	}
+
+	// Missing discovery root rejected when createRootIfMissing is false, naming the path.
+	missingDisc := filepath.Join(home, "missing-disc")
+	rec := doPost(map[string]any{
+		"tokenMode":           "keep",
+		"root":                wsDir,
+		"createRootIfMissing": false,
+		"workspaceRoots":      []string{missingDisc},
+		"oauth":               true,
+	})
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), missingDisc) {
+		t.Fatalf("missing workspaceRoot = %d body=%s, want 400 naming path", rec.Code, rec.Body.String())
+	}
+
+	// Regular file in workspaceRoots rejected.
+	if rec := doPost(map[string]any{
+		"tokenMode":           "keep",
+		"root":                wsDir,
+		"createRootIfMissing": true,
+		"workspaceRoots":      []string{regularFile},
+		"oauth":               true,
+	}); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), regularFile) {
+		t.Fatalf("file workspaceRoot = %d body=%s, want 400 naming path", rec.Code, rec.Body.String())
+	}
+
+	// Happy path: keep active wsDir (prev.Root == "") -> restartRequired must be false;
+	// expand ~/ for workspaceRoots, auto-create missing dir, and deduplicate via symlink.
+	projAbs := filepath.Join(home, "projects")
+	if err := os.MkdirAll(projAbs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	symProj := filepath.Join(home, "projects-link")
+	if err := os.Symlink(projAbs, symProj); err != nil {
+		t.Fatal(err)
+	}
+
+	rec = doPost(map[string]any{
+		"tokenMode":           "keep",
+		"root":                wsDir,
+		"createRootIfMissing": true,
+		"workspaceRoots":      []string{"~/projects", "~/projects/", projAbs, symProj, "~/auto-created"},
+		"oauth":               true,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("complete = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var resp onboardingCompleteResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if !resp.OK || resp.RestartRequired {
+		t.Fatalf("unexpected response %+v, want OK=true RestartRequired=false", resp)
+	}
+
+	wantProj, err := workspace.ResolveRoot(projAbs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAuto, err := workspace.ResolveRoot(filepath.Join(home, "auto-created"))
+	if err != nil {
+		t.Fatalf("expected ~/auto-created to exist: %v", err)
+	}
+	cfg := config.Load()
+	if len(cfg.WorkspaceRoots) != 2 || cfg.WorkspaceRoots[0] != wantProj || cfg.WorkspaceRoots[1] != wantAuto {
+		t.Fatalf("workspaceRoots = %v, want [%s %s]", cfg.WorkspaceRoots, wantProj, wantAuto)
+	}
+}

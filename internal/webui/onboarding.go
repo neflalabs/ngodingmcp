@@ -17,6 +17,7 @@ import (
 
 	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/config"
+	"ngodingmcp/internal/workspace"
 )
 
 const (
@@ -435,28 +436,9 @@ func (u *UI) handleOnboardingComplete(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	root := strings.TrimSpace(req.Root)
-	if root == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "workspace root is required"})
-		return
-	}
-	absRoot, err := filepath.Abs(root)
+	absRoot, err := resolveOnboardingDir(req.Root, req.CreateRootIfMissing)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid workspace root path"})
-		return
-	}
-	if info, statErr := os.Stat(absRoot); statErr != nil {
-		if errors.Is(statErr, os.ErrNotExist) && req.CreateRootIfMissing {
-			if mkErr := os.MkdirAll(absRoot, 0o755); mkErr != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "could not create workspace directory"})
-				return
-			}
-		} else {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "workspace directory does not exist"})
-			return
-		}
-	} else if !info.IsDir() {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "workspace root must be a directory"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "workspace root: " + err.Error()})
 		return
 	}
 
@@ -477,11 +459,16 @@ func (u *UI) handleOnboardingComplete(w http.ResponseWriter, r *http.Request) {
 		if p == "" {
 			continue
 		}
-		if _, dup := seen[p]; dup {
+		resolved, err := resolveOnboardingDir(p, req.CreateRootIfMissing)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("workspace discovery root %q: %s", p, err.Error())})
+			return
+		}
+		if _, dup := seen[resolved]; dup {
 			continue
 		}
-		seen[p] = struct{}{}
-		wsRoots = append(wsRoots, p)
+		seen[resolved] = struct{}{}
+		wsRoots = append(wsRoots, resolved)
 	}
 
 	tokenChanged := !isCustomHumanPassword && finalToken != strings.TrimSpace(prev.Token)
@@ -560,7 +547,16 @@ func (u *UI) handleOnboardingComplete(w http.ResponseWriter, r *http.Request) {
 	})
 
 	prevOAuth := prev.OAuth == nil || *prev.OAuth
-	restartRequired := absRoot != strings.TrimSpace(prev.Root) ||
+	prevRoot := strings.TrimSpace(prev.Root)
+	if prevRoot == "" && u.ws != nil {
+		prevRoot = u.ws.Root()
+	}
+	if prevRoot != "" {
+		if resolved, err := workspace.ResolveRoot(prevRoot); err == nil {
+			prevRoot = resolved
+		}
+	}
+	restartRequired := absRoot != prevRoot ||
 		oauthEnabled != prevOAuth ||
 		pubURL != strings.TrimSpace(prev.PublicURL)
 
@@ -580,6 +576,39 @@ func (u *UI) handleOnboardingComplete(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// resolveOnboardingDir expands "~" / "~/", enforces absolute non-root paths,
+// optionally creates missing directories, and finalizes via workspace.ResolveRoot.
+func resolveOnboardingDir(raw string, createIfMissing bool) (string, error) {
+	p := strings.TrimSpace(raw)
+	if p == "" {
+		return "", errors.New("path is required")
+	}
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("cannot resolve ~: %w", err)
+		}
+		p = filepath.Join(home, strings.TrimPrefix(p, "~"))
+	} else if strings.HasPrefix(p, "~") {
+		return "", errors.New("only ~/ is supported for home expansion")
+	}
+	if !filepath.IsAbs(p) {
+		return "", errors.New("path must be absolute (start with / or ~/)")
+	}
+	clean := filepath.Clean(p)
+	if filepath.Dir(clean) == clean {
+		return "", errors.New("the filesystem root cannot be a workspace")
+	}
+	if createIfMissing {
+		if _, err := os.Stat(clean); errors.Is(err, os.ErrNotExist) {
+			if mkErr := os.MkdirAll(clean, 0o755); mkErr != nil {
+				return "", fmt.Errorf("could not create directory: %w", mkErr)
+			}
+		}
+	}
+	return workspace.ResolveRoot(clean)
 }
 
 func generateOnboardingToken(n int) (string, error) {
