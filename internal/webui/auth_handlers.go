@@ -116,10 +116,16 @@ func (u *UI) clearLoginFailures(key string) {
 	delete(u.loginFailures, key)
 }
 
-// clientIP returns the apparent client IP, honoring X-Forwarded-For / X-Real-IP
-// only when the direct peer is in trustedProxies.
+// clientIP returns the apparent client IP, honoring CF-Connecting-IP,
+// X-Forwarded-For, and X-Real-IP (in that order) only when the direct peer
+// is in trustedProxies.
 func (u *UI) clientIP(r *http.Request) string {
 	if u != nil && u.peerTrusted(r) {
+		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
+			if ip := net.ParseIP(cf); ip != nil {
+				return ip.String()
+			}
+		}
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 			if first, _, _ := strings.Cut(xff, ","); first != "" {
 				if ip := net.ParseIP(strings.TrimSpace(first)); ip != nil {
