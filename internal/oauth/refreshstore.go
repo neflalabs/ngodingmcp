@@ -25,6 +25,7 @@ type persistedRefreshToken struct {
 	ClientID  string `json:"client_id"`
 	Scope     string `json:"scope"`
 	Family    string `json:"family"`               // grant family shared by rotated tokens
+	Resource  string `json:"resource,omitempty"`   // RFC 8707 canonical resource bound at grant
 	SessionID string `json:"session_id,omitempty"` // per-client workspace session
 	ExpiresAt int64  `json:"expires_at"`           // Unix seconds
 }
@@ -68,6 +69,7 @@ func (s *Server) snapshotRefreshLocked(now time.Time) ([]persistedRefreshToken, 
 			ClientID:  rt.clientID,
 			Scope:     rt.scope,
 			Family:    rt.grant,
+			Resource:  rt.resource,
 			SessionID: rt.sessionID,
 			ExpiresAt: rt.expiresAt.Unix(),
 		})
@@ -108,6 +110,7 @@ func restoreRefreshTokens(st *persistedState, now time.Time) (live map[string]*r
 			clientID:  p.ClientID,
 			scope:     p.Scope,
 			grant:     p.Family,
+			resource:  p.Resource,
 			sessionID: p.SessionID,
 			expiresAt: exp,
 		}

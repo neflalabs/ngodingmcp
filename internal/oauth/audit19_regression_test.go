@@ -79,7 +79,7 @@ func TestRefreshTokenGrantPreservesTokenOnRNGFailure(t *testing.T) {
 	raw := "refresh-raw-keep-me"
 	key := hashSecret(raw)
 	s.mu.Lock()
-	s.storeRefreshTokenLocked(clientID, "mcp", "grant-1", raw, "", time.Now())
+	s.storeRefreshTokenLocked(clientID, "mcp", "grant-1", "", raw, "", time.Now())
 	s.testRandomSecret = func() (string, error) {
 		return "", errors.New("rng failure")
 	}

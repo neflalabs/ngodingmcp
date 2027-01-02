@@ -31,6 +31,7 @@ func (s *storeOAuthTokenSink) Load(now time.Time) ([]oauth.PersistedRefreshToken
 			ClientID:  r.ClientID,
 			Scope:     r.Scope,
 			Family:    r.FamilyID,
+			Resource:  r.Resource,
 			SessionID: r.SessionID,
 			ExpiresAt: r.ExpiresAt.Unix(),
 		}
@@ -56,6 +57,7 @@ func (s *storeOAuthTokenSink) Save(live []oauth.PersistedRefreshToken, consumed 
 			ClientID:  r.ClientID,
 			Scope:     r.Scope,
 			FamilyID:  r.Family,
+			Resource:  r.Resource,
 			SessionID: r.SessionID,
 			ExpiresAt: time.Unix(r.ExpiresAt, 0).UTC(),
 		}
@@ -108,6 +110,7 @@ func importLegacyOAuthTokens(db *store.Store, oauthPath string, logger *slog.Log
 			ClientID:  r.ClientID,
 			Scope:     r.Scope,
 			FamilyID:  r.Family,
+			Resource:  r.Resource,
 			SessionID: r.SessionID,
 			ExpiresAt: time.Unix(r.ExpiresAt, 0).UTC(),
 		}

@@ -119,6 +119,7 @@ type refreshToken struct {
 	clientID  string
 	scope     string
 	grant     string // family shared by the original and all rotated tokens
+	resource  string // RFC 8707 canonical resource bound at initial grant
 	sessionID string // per-client workspace session, empty for the main token
 	expiresAt time.Time
 }

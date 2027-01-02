@@ -499,6 +499,13 @@ CREATE TABLE IF NOT EXISTS mcp_sessions (
 CREATE INDEX IF NOT EXISTS idx_mcp_sessions_last_seen ON mcp_sessions(last_seen);
 `,
 	},
+	{
+		version: 8,
+		name:    "oauth_refresh_token_resource",
+		sql: `
+ALTER TABLE oauth_refresh_tokens ADD COLUMN resource TEXT;
+`,
+	},
 }
 
 func (s *Store) migrate(ctx context.Context) error {

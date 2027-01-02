@@ -995,6 +995,7 @@ func buildOAuthTokensDoc(doc map[string]any, liveRecs []store.OAuthRefreshTokenR
 			ClientID:  r.ClientID,
 			Scope:     r.Scope,
 			Family:    r.FamilyID,
+			Resource:  r.Resource,
 			SessionID: r.SessionID,
 			ExpiresAt: r.ExpiresAt.Unix(),
 		}

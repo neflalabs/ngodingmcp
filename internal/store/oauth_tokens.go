@@ -14,6 +14,7 @@ type OAuthRefreshTokenRecord struct {
 	ClientID  string
 	Scope     string
 	FamilyID  string
+	Resource  string
 	SessionID string
 	ExpiresAt time.Time
 }
@@ -31,7 +32,7 @@ func (s *Store) LoadOAuthTokens(ctx context.Context, now time.Time) ([]OAuthRefr
 	nowMS := now.UnixMilli()
 
 	liveRows, err := s.readDB.QueryContext(ctx, `
-SELECT token_hash, client_id, scope, family_id, COALESCE(session_id, ''), expires_at
+SELECT token_hash, client_id, scope, family_id, COALESCE(resource, ''), COALESCE(session_id, ''), expires_at
 FROM oauth_refresh_tokens
 WHERE expires_at > ?`, nowMS)
 	if err != nil {
@@ -43,7 +44,7 @@ WHERE expires_at > ?`, nowMS)
 	for liveRows.Next() {
 		var r OAuthRefreshTokenRecord
 		var expMS int64
-		if err := liveRows.Scan(&r.TokenHash, &r.ClientID, &r.Scope, &r.FamilyID, &r.SessionID, &expMS); err != nil {
+		if err := liveRows.Scan(&r.TokenHash, &r.ClientID, &r.Scope, &r.FamilyID, &r.Resource, &r.SessionID, &expMS); err != nil {
 			return nil, nil, fmt.Errorf("store: scan oauth_refresh_tokens: %w", err)
 		}
 		r.ExpiresAt = time.UnixMilli(expMS).UTC()
@@ -169,8 +170,8 @@ func insertOAuthTokensTx(ctx context.Context, tx *sql.Tx, live []OAuthRefreshTok
 	nowMS := now.UnixMilli()
 	if len(live) > 0 {
 		stmt, err := tx.PrepareContext(ctx, `
-INSERT INTO oauth_refresh_tokens(token_hash, client_id, scope, family_id, session_id, expires_at)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO oauth_refresh_tokens(token_hash, client_id, scope, family_id, resource, session_id, expires_at)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(token_hash) DO NOTHING`)
 		if err != nil {
 			return fmt.Errorf("store: prepare oauth_refresh_tokens: %w", err)
@@ -181,7 +182,7 @@ ON CONFLICT(token_hash) DO NOTHING`)
 			if r.TokenHash == "" || r.ClientID == "" || r.FamilyID == "" || expMS <= nowMS {
 				continue
 			}
-			if _, err := stmt.ExecContext(ctx, r.TokenHash, r.ClientID, r.Scope, r.FamilyID, nullIfEmpty(r.SessionID), expMS); err != nil {
+			if _, err := stmt.ExecContext(ctx, r.TokenHash, r.ClientID, r.Scope, r.FamilyID, nullIfEmpty(r.Resource), nullIfEmpty(r.SessionID), expMS); err != nil {
 				return fmt.Errorf("store: insert oauth_refresh_token: %w", err)
 			}
 		}

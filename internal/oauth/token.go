@@ -107,7 +107,7 @@ func (s *Server) issueTokenPairFor(issuer, clientID, scope, grant, resource, ses
 	if c, ok := s.clients[clientID]; ok {
 		prevLastUsed = c.LastUsedAt
 	}
-	s.storeRefreshTokenLocked(clientID, scope, grant, rawRefresh, sessionID, now)
+	s.storeRefreshTokenLocked(clientID, scope, grant, resource, rawRefresh, sessionID, now)
 	st, snapErr := s.snapshotStateLocked()
 	s.mu.Unlock()
 	if snapErr != nil {
@@ -145,12 +145,13 @@ func (s *Server) issueTokenPairFor(issuer, clientID, scope, grant, resource, ses
 // storeRefreshTokenLocked records a newly issued refresh token and marks the
 // client used. Caller must hold s.mu. Keeping the whole rotate under one lock
 // stops a replay from being detected before its successor is stored.
-func (s *Server) storeRefreshTokenLocked(clientID, scope, grant, rawRefresh, sessionID string, now time.Time) {
+func (s *Server) storeRefreshTokenLocked(clientID, scope, grant, resource, rawRefresh, sessionID string, now time.Time) {
 	s.sweepExpiredLocked(now)
 	s.refresh[string(hashSecret(rawRefresh))] = &refreshToken{
 		clientID:  clientID,
 		scope:     scope,
 		grant:     grant,
+		resource:  resource,
 		sessionID: sessionID,
 		expiresAt: now.Add(refreshTokenTTL),
 	}
@@ -360,6 +361,12 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 			"refresh token was not issued to this client")
 		return
 	}
+	if rt.resource != "" && resource != rt.resource {
+		s.mu.Unlock()
+		writeTokenError(w, http.StatusBadRequest, "invalid_target",
+			"refresh token does not match the authorized resource")
+		return
+	}
 	if rt.sessionID != "" && (s.auth == nil || !s.auth.HasClientSession(rt.sessionID)) {
 		delete(s.refresh, key)
 		snap, snapErr := s.snapshotStateLocked()
@@ -445,7 +452,7 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 
 	scope := rt.scope
 	expiresIn := int64(accessTokenTTL / time.Second)
-	s.storeRefreshTokenLocked(clientID, scope, rt.grant, nextRefresh, rt.sessionID, now)
+	s.storeRefreshTokenLocked(clientID, scope, rt.grant, resource, nextRefresh, rt.sessionID, now)
 	if s.refreshGraceTTL > 0 {
 		if s.refreshGrace == nil {
 			s.refreshGrace = make(map[string]refreshGraceEntry)
