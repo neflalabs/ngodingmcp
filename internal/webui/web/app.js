@@ -20,6 +20,7 @@ import {
 } from "./core.js";
 import { initYoloUI } from "./yolo.js";
 import { initUpdateUI, refreshUpdateStatus, refreshUpdateBackups } from "./updater.js";
+import { initTunnelUI, refreshTunnelStatus } from "./tunnel.js";
 import { bindShortcuts } from "./shortcuts.js";
 import { enhanceSelect, enhanceToggle, enhanceChecklistGroup } from "./components/index.js";
 import {
@@ -944,6 +945,7 @@ async function openSettingsModal() {
     settingsInitialSnapshot = getSettingsSnapshot();
     $("settingsModal").showModal();
     updateSettingsDirtyUI();
+    refreshTunnelStatus();
   } catch (err) {
     setStatus("settings: " + err.message, true);
   } finally {
@@ -1681,6 +1683,7 @@ function syncSettingsComponents() {
   connectWorkspaceEvents();
   registerServiceWorker();
   initYoloUI();
+  initTunnelUI();
   initUpdateUI({
     openSettingsTab: async (tabName) => {
       if (typeof openSettingsModal === "function") {

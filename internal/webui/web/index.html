@@ -634,6 +634,39 @@
             <span class="settings-effect-badge is-restart">Restart</span>
           </div>
         </div>
+        <div class="settings-bundle-box tunnel-card" id="tunnelCard">
+          <div class="settings-bundle-head">
+            <div class="tunnel-card-title-wrap">
+              <div class="tunnel-heading">
+                <span class="tier-card-title">Cloudflare Quick Tunnel</span>
+                <span class="tunnel-badge" id="tunnelStateBadge">Stopped</span>
+              </div>
+              <div class="upload-hint" id="tunnelMeta">Ephemeral HTTPS URL via trycloudflare.com (does not overwrite Public URL)</div>
+            </div>
+            <div class="settings-bundle-actions">
+              <button type="button" class="ghost" id="btnTunnelStart">Start</button>
+              <button type="button" class="ghost" id="btnTunnelStop" disabled>Stop</button>
+            </div>
+          </div>
+          <div class="tunnel-warnings hidden" id="tunnelWarnings" role="status" aria-live="polite"></div>
+          <div class="tunnel-error hidden" id="tunnelError" role="alert"></div>
+          <div class="tunnel-urls hidden" id="tunnelUrls">
+            <div class="tunnel-url-row">
+              <label for="tunnelUrlValue">Tunnel URL</label>
+              <div class="tunnel-url-input-wrap">
+                <input id="tunnelUrlValue" type="text" readonly autocomplete="off" spellcheck="false">
+                <button type="button" class="ghost" id="btnTunnelCopyUrl">Copy</button>
+              </div>
+            </div>
+            <div class="tunnel-url-row">
+              <label for="tunnelMcpUrlValue">MCP URL</label>
+              <div class="tunnel-url-input-wrap">
+                <input id="tunnelMcpUrlValue" type="text" readonly autocomplete="off" spellcheck="false">
+                <button type="button" class="ghost" id="btnTunnelCopyMcp">Copy</button>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- Tab 5: Updates -->

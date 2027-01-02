@@ -46,6 +46,8 @@ type UI struct {
 	restarter func() (string, error)
 	// updater checks GitHub Releases and performs atomic binary replacement.
 	updater *updater.Manager
+	// tunnel manages the optional ephemeral Cloudflare Quick Tunnel.
+	tunnel TunnelController
 
 	runTierLocked          bool
 	runOverriddenAllowlist bool
@@ -117,6 +119,9 @@ func (u *UI) SetStore(s *store.Store) { u.store = s }
 
 // SetRestarter attaches the callback used by POST /api/restart.
 func (u *UI) SetRestarter(fn func() (string, error)) { u.restarter = fn }
+
+// SetTunnel attaches the optional Cloudflare Quick Tunnel controller.
+func (u *UI) SetTunnel(t TunnelController) { u.tunnel = t }
 
 // SetRunLockStatus records whether the command tier is locked by flag/env or
 // overridden by a legacy --run-allow / --run-allow-exact allowlist.
@@ -226,7 +231,7 @@ func (u *UI) API() http.Handler {
 func apiScope(r *http.Request) auth.Scope {
 	p := r.URL.Path
 	switch {
-	case strings.HasPrefix(p, "/settings"), strings.HasPrefix(p, "/config"), strings.HasPrefix(p, "/update"), strings.HasPrefix(p, "/db/"), p == "/db", p == "/restart", p == "/workspaces/browse", strings.HasPrefix(p, "/logs"):
+	case strings.HasPrefix(p, "/settings"), strings.HasPrefix(p, "/config"), strings.HasPrefix(p, "/update"), strings.HasPrefix(p, "/tunnel"), strings.HasPrefix(p, "/db/"), p == "/db", p == "/restart", p == "/workspaces/browse", strings.HasPrefix(p, "/logs"):
 		return auth.ScopeAdmin
 	case r.Method == http.MethodGet || r.Method == http.MethodHead:
 		return auth.ScopeRead
@@ -281,6 +286,7 @@ func (u *UI) addSettingsRoutes(mux *http.ServeMux) {
 	u.addConfigBundleRoutes(mux)
 	u.addUpdateRoutes(mux)
 	u.addStoreRoutes(mux)
+	u.addTunnelRoutes(mux)
 }
 
 func (u *UI) handleRestart(w http.ResponseWriter, r *http.Request) {

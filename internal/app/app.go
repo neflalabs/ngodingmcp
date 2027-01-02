@@ -408,7 +408,7 @@ func New(cfg Config) (_ *Server, retErr error) {
 		oauthServer.SetEphemeralIssuer("", "")
 	}))
 
-	return &Server{
+	srv := &Server{
 		ws:           ws,
 		token:        token,
 		generated:    generated,
@@ -441,7 +441,9 @@ func New(cfg Config) (_ *Server, retErr error) {
 			// Streamable HTTP MCP streams are not cut off mid-session.
 			IdleTimeout: 120 * time.Second,
 		},
-	}, nil
+	}
+	ui.SetTunnel(serverTunnelAdapter{srv: srv})
+	return srv, nil
 }
 
 // ToolCount reports how many MCP tools the server exposes (0 if unknown).
@@ -619,6 +621,39 @@ func (s *Server) StopQuickTunnel() error {
 		return nil
 	}
 	return s.tunnelMgr.Stop()
+}
+
+type serverTunnelAdapter struct {
+	srv *Server
+}
+
+func (a serverTunnelAdapter) Status() tunnel.Status {
+	if a.srv == nil || a.srv.tunnelMgr == nil {
+		return tunnel.Status{Available: false, State: tunnel.StateStopped}
+	}
+	return a.srv.tunnelMgr.Status()
+}
+
+func (a serverTunnelAdapter) Start() (tunnel.Status, error) {
+	return a.srv.StartQuickTunnel()
+}
+
+func (a serverTunnelAdapter) Stop() error {
+	return a.srv.StopQuickTunnel()
+}
+
+func (a serverTunnelAdapter) Warnings() []string {
+	var warnings []string
+	if a.srv == nil {
+		return warnings
+	}
+	if a.srv.ws != nil && a.srv.ws.AllowSensitive() {
+		warnings = append(warnings, "AllowSensitive is enabled: sensitive files may be accessible over the public tunnel.")
+	}
+	if tp := a.srv.cfg.TrustedProxies; len(tp) == 1 && strings.EqualFold(strings.TrimSpace(tp[0]), "none") {
+		warnings = append(warnings, `TrustedProxies is set to "none": forwarded headers from cloudflared will not be trusted.`)
+	}
+	return warnings
 }
 
 // Shutdown gracefully stops the server and every background process it owns.
