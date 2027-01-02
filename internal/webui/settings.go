@@ -387,15 +387,18 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	var liveLockScripts *bool
 	var liveTrustedProxies []string
 	var valErr error
-	err := config.Update(func(c *config.Config) {
+	err := config.UpdateE(func(c *config.Config) error {
+		liveTrustedProxies = nil
+		liveSensitive = nil
+		liveLockScripts = nil
 		if in.Token != nil && *in.Token != c.Token {
 			if *in.Token == "" && strings.TrimSpace(c.AdminPasswordHash) == "" {
 				valErr = errStr("cannot remove legacy token before setting an admin password")
-				return
+				return valErr
 			}
 			if verr := validateToken(*in.Token); verr != nil {
 				valErr = verr
-				return
+				return valErr
 			}
 		}
 		if in.PublicURL != nil {
@@ -457,23 +460,24 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 				rtk.Mode = mode
 			default:
 				valErr = errStr("rtk.mode must be conservative, balanced, or aggressive")
-				return
+				return valErr
 			}
 			if rtk.HeadLines == 0 {
 				rtk.HeadLines = 40
 			} else if rtk.HeadLines < 5 || rtk.HeadLines > 500 {
 				valErr = errStr("rtk.headLines must be between 5 and 500")
-				return
+				return valErr
 			}
 			if rtk.TailLines == 0 {
 				rtk.TailLines = 40
 			} else if rtk.TailLines < 5 || rtk.TailLines > 500 {
 				valErr = errStr("rtk.tailLines must be between 5 and 500")
-				return
+				return valErr
 			}
 			c.RTK = rtk
 		}
 		saved = *c
+		return nil
 	})
 	if valErr != nil {
 		writeErr(w, valErr)

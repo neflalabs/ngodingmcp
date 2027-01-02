@@ -101,13 +101,34 @@ func (s *Server) issueTokenPairFor(issuer, clientID, scope, grant, resource, ses
 	}
 	now := time.Now()
 	s.mu.Lock()
+	var prevLastUsed int64
+	if c, ok := s.clients[clientID]; ok {
+		prevLastUsed = c.LastUsedAt
+	}
 	s.storeRefreshTokenLocked(clientID, scope, grant, rawRefresh, sessionID, now)
 	st, snapErr := s.snapshotStateLocked()
 	s.mu.Unlock()
 	if snapErr != nil {
 		s.logger.Warn("persist oauth state", "event", "issue", "err", snapErr)
-	} else if err := s.persistSnapshot(st); err != nil {
+		s.mu.Lock()
+		delete(s.refresh, string(hashSecret(rawRefresh)))
+		if c, ok := s.clients[clientID]; ok {
+			c.LastUsedAt = prevLastUsed
+			s.clients[clientID] = c
+		}
+		s.mu.Unlock()
+		return nil, fmt.Errorf("persist oauth state: %w", snapErr)
+	}
+	if err := s.persistSnapshot(st); err != nil {
 		s.logger.Warn("persist oauth state", "event", "issue", "err", err)
+		s.mu.Lock()
+		delete(s.refresh, string(hashSecret(rawRefresh)))
+		if c, ok := s.clients[clientID]; ok {
+			c.LastUsedAt = prevLastUsed
+			s.clients[clientID] = c
+		}
+		s.mu.Unlock()
+		return nil, fmt.Errorf("persist oauth state: %w", err)
 	}
 
 	return &tokenResponse{
@@ -260,25 +281,30 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 		// successor tokens die too.
 		var snap *stateSnapshot
 		var snapErr error
+		var revokedEntries map[string]*refreshToken
 		if cg, seen := s.consumed[key]; seen {
-			revoked := 0
+			revokedEntries = make(map[string]*refreshToken)
 			for k, t := range s.refresh {
 				if t.grant == cg.grant {
+					revokedEntries[k] = t
 					delete(s.refresh, k)
-					revoked++
 				}
 			}
-			if revoked > 0 {
+			if len(revokedEntries) > 0 {
 				snap, snapErr = s.snapshotStateLocked()
 			}
-			s.logger.Warn("refresh token reuse detected; revoked token family", "clientID", clientID, "revoked", revoked)
+			s.logger.Warn("refresh token reuse detected; revoked token family", "clientID", clientID, "revoked", len(revokedEntries))
 		}
 		s.mu.Unlock()
 		if snapErr != nil {
 			s.logger.Warn("persist oauth state", "event", "revoke", "err", snapErr)
+			writeTokenError(w, http.StatusInternalServerError, "server_error", "could not persist token revocation")
+			return
 		} else if snap != nil {
 			if err := s.persistSnapshot(snap); err != nil {
 				s.logger.Warn("persist oauth state", "event", "revoke", "err", err)
+				writeTokenError(w, http.StatusInternalServerError, "server_error", "could not persist token revocation")
+				return
 			}
 		}
 		writeTokenError(w, http.StatusBadRequest, "invalid_grant",
@@ -292,8 +318,12 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 		s.mu.Unlock()
 		if snapErr != nil {
 			s.logger.Warn("persist oauth state", "event", "expire", "err", snapErr)
+			writeTokenError(w, http.StatusInternalServerError, "server_error", "could not persist token expiry")
+			return
 		} else if err := s.persistSnapshot(snap); err != nil {
 			s.logger.Warn("persist oauth state", "event", "expire", "err", err)
+			writeTokenError(w, http.StatusInternalServerError, "server_error", "could not persist token expiry")
+			return
 		}
 		writeTokenError(w, http.StatusBadRequest, "invalid_grant", "refresh token expired")
 		return
@@ -310,8 +340,12 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 		s.mu.Unlock()
 		if snapErr != nil {
 			s.logger.Warn("persist oauth state", "event", "revoke", "err", snapErr)
+			writeTokenError(w, http.StatusInternalServerError, "server_error", "could not persist token revocation")
+			return
 		} else if err := s.persistSnapshot(snap); err != nil {
 			s.logger.Warn("persist oauth state", "event", "revoke", "err", err)
+			writeTokenError(w, http.StatusInternalServerError, "server_error", "could not persist token revocation")
+			return
 		}
 		writeTokenError(w, http.StatusBadRequest, "invalid_grant",
 			"refresh token session is no longer valid")
@@ -371,6 +405,12 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 	}
 
 	// Consume on rotation; a reused token is evidence of theft.
+	prevConsumed, hadConsumed := s.consumed[key]
+	var prevLastUsed int64
+	if c, ok := s.clients[clientID]; ok {
+		prevLastUsed = c.LastUsedAt
+	}
+	nextKey := string(hashSecret(nextRefresh))
 	delete(s.refresh, key)
 	// Keep the marker for as long as the successor can be used. The
 	// presented token may expire much earlier than the token about to be
@@ -383,8 +423,15 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 	s.mu.Unlock()
 	if snapErr != nil {
 		s.logger.Warn("persist oauth state", "event", "issue", "err", snapErr)
-	} else if err := s.persistSnapshot(snap); err != nil {
+		s.rollbackRefreshRotation(key, nextKey, clientID, rt, prevConsumed, hadConsumed, prevLastUsed)
+		writeTokenError(w, http.StatusInternalServerError, "server_error", "could not persist rotated token")
+		return
+	}
+	if err := s.persistSnapshot(snap); err != nil {
 		s.logger.Warn("persist oauth state", "event", "issue", "err", err)
+		s.rollbackRefreshRotation(key, nextKey, clientID, rt, prevConsumed, hadConsumed, prevLastUsed)
+		writeTokenError(w, http.StatusInternalServerError, "server_error", "could not persist rotated token")
+		return
 	}
 
 	if s.testRotateGap != nil {
@@ -397,4 +444,20 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 		"scope":         scope,
 		"refresh_token": nextRefresh,
 	})
+}
+
+func (s *Server) rollbackRefreshRotation(oldKey, nextKey, clientID string, rt *refreshToken, prevConsumed consumedGrant, hadConsumed bool, prevLastUsed int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.refresh, nextKey)
+	s.refresh[oldKey] = rt
+	if hadConsumed {
+		s.consumed[oldKey] = prevConsumed
+	} else {
+		delete(s.consumed, oldKey)
+	}
+	if c, ok := s.clients[clientID]; ok {
+		c.LastUsedAt = prevLastUsed
+		s.clients[clientID] = c
+	}
 }

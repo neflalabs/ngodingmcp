@@ -228,6 +228,14 @@ func Export(opts ExportOptions) (ExportReport, error) {
 		data, err := os.ReadFile(filepath.Join(cfgDir, name))
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
+				if name == "oauth.json" {
+					if storeOnly, ok, oerr := exportOAuthTokensFromStore(cfgDir); oerr != nil {
+						return ExportReport{}, fmt.Errorf("read oauth tokens from store: %w", oerr)
+					} else if ok {
+						warnings = append(warnings, "exported OAuth tokens from SQLite without oauth.json (signing key/client state omitted)")
+						entries = append(entries, archiveEntry{name: name, data: storeOnly, mode: 0o600})
+					}
+				}
 				continue
 			}
 			return ExportReport{}, fmt.Errorf("read %s: %w", name, err)
@@ -717,8 +725,8 @@ func Import(opts ImportOptions) (ImportReport, error) {
 		})
 	}
 
-	backupDir := filepath.Join(cfgDir, "backup-"+time.Now().UTC().Format("20060102T150405Z"))
-	if err := os.MkdirAll(backupDir, 0o700); err != nil {
+	backupDir, err := os.MkdirTemp(cfgDir, "backup-"+time.Now().UTC().Format("20060102T150405Z")+"-*")
+	if err != nil {
 		return ImportReport{}, err
 	}
 	for i := range staged {
@@ -727,24 +735,21 @@ func Import(opts ImportOptions) (ImportReport, error) {
 		}
 		bp := filepath.Join(backupDir, filepath.FromSlash(staged[i].plan.rel))
 		if err := os.MkdirAll(filepath.Dir(bp), 0o700); err != nil {
+			_ = os.RemoveAll(backupDir)
 			return ImportReport{}, err
 		}
 		oldData, err := os.ReadFile(staged[i].plan.dest)
 		if err != nil {
+			_ = os.RemoveAll(backupDir)
 			return ImportReport{}, err
 		}
 		if err := os.WriteFile(bp, oldData, 0o600); err != nil {
+			_ = os.RemoveAll(backupDir)
 			return ImportReport{}, err
 		}
 		staged[i].backup = bp
 	}
 
-	// Commit SQLite atomically BEFORE replacing files on disk so a DB failure
-	// leaves both SQLite and filesystem untouched.
-	if err := syncBundleToStore(cfgDir, merged, hasKeysPayload, apiKeyRecs, hasOAuthPayload, oauthLiveRecs, oauthConsRecs); err != nil {
-		_ = os.RemoveAll(backupDir)
-		return ImportReport{}, fmt.Errorf("sync bundle to SQLite: %w", err)
-	}
 	applied := 0
 	rollback := func() {
 		for i := applied - 1; i >= 0; i-- {
@@ -758,6 +763,9 @@ func Import(opts ImportOptions) (ImportReport, error) {
 		_ = os.RemoveAll(backupDir)
 	}
 
+	// Apply filesystem changes first so any MkdirAll/Rename failure rolls back
+	// before SQLite is mutated. If SQLite sync fails after files move, rollback
+	// restores every file from backupDir so both sides stay consistent.
 	for _, sf := range staged {
 		if err := os.MkdirAll(filepath.Dir(sf.plan.dest), 0o700); err != nil {
 			rollback()
@@ -769,12 +777,31 @@ func Import(opts ImportOptions) (ImportReport, error) {
 		}
 		applied++
 	}
+	if err := syncBundleToStore(cfgDir, merged, hasKeysPayload, apiKeyRecs, hasOAuthPayload, oauthLiveRecs, oauthConsRecs); err != nil {
+		rollback()
+		return ImportReport{}, fmt.Errorf("sync bundle to SQLite: %w", err)
+	}
 	report.BackupDir = backupDir
 	return report, nil
 }
 
+// bundleDBPath resolves the SQLite store path matching internal/app/core.go:
+// NGODINGMCP_DB_PATH overrides the default cfgDir/ngodingmcp.db ("off" disables).
+func bundleDBPath(cfgDir string) string {
+	if env := strings.TrimSpace(os.Getenv("NGODINGMCP_DB_PATH")); env != "" {
+		if strings.EqualFold(env, "off") || strings.EqualFold(env, "none") || strings.EqualFold(env, "false") || env == "0" {
+			return ""
+		}
+		return env
+	}
+	return filepath.Join(cfgDir, store.DefaultDBFile)
+}
+
 func exportKeysFromStore(cfgDir string) ([]byte, bool, error) {
-	dbPath := filepath.Join(cfgDir, store.DefaultDBFile)
+	dbPath := bundleDBPath(cfgDir)
+	if dbPath == "" {
+		return nil, false, nil
+	}
 	if _, err := os.Stat(dbPath); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, false, nil
@@ -855,8 +882,77 @@ func parseKeysPayload(raw []byte) ([]store.APIKeyRecord, error) {
 	return recs, nil
 }
 
+func exportOAuthTokensFromStore(cfgDir string) ([]byte, bool, error) {
+	dbPath := bundleDBPath(cfgDir)
+	if dbPath == "" {
+		return nil, false, nil
+	}
+	if _, err := os.Stat(dbPath); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, false, nil
+		}
+		return nil, false, fmt.Errorf("stat %s: %w", dbPath, err)
+	}
+	st, err := store.Open(dbPath)
+	if err != nil {
+		return nil, false, err
+	}
+	defer st.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	liveRecs, consRecs, err := st.LoadOAuthTokens(ctx, time.Now().UTC())
+	if err != nil {
+		return nil, false, err
+	}
+	if len(liveRecs) == 0 && len(consRecs) == 0 {
+		return nil, false, nil
+	}
+	doc := buildOAuthTokensDoc(map[string]any{}, liveRecs, consRecs)
+	b, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return nil, false, err
+	}
+	return append(b, '\n'), true, nil
+}
+
+func buildOAuthTokensDoc(doc map[string]any, liveRecs []store.OAuthRefreshTokenRecord, consRecs []store.OAuthConsumedTokenRecord) map[string]any {
+	live := make([]oauth.PersistedRefreshToken, len(liveRecs))
+	for i, r := range liveRecs {
+		live[i] = oauth.PersistedRefreshToken{
+			Hash:      r.TokenHash,
+			ClientID:  r.ClientID,
+			Scope:     r.Scope,
+			Family:    r.FamilyID,
+			SessionID: r.SessionID,
+			ExpiresAt: r.ExpiresAt.Unix(),
+		}
+	}
+	consumed := make([]oauth.PersistedConsumedToken, len(consRecs))
+	for i, r := range consRecs {
+		consumed[i] = oauth.PersistedConsumedToken{
+			Hash:      r.TokenHash,
+			Family:    r.FamilyID,
+			ExpiresAt: r.ExpiresAt.Unix(),
+		}
+	}
+	if len(live) > 0 {
+		doc["refreshTokens"] = live
+	} else {
+		delete(doc, "refreshTokens")
+	}
+	if len(consumed) > 0 {
+		doc["consumedRefreshTokens"] = consumed
+	} else {
+		delete(doc, "consumedRefreshTokens")
+	}
+	return doc
+}
+
 func overlayOAuthTokensFromStore(cfgDir string, raw []byte) ([]byte, error) {
-	dbPath := filepath.Join(cfgDir, store.DefaultDBFile)
+	dbPath := bundleDBPath(cfgDir)
+	if dbPath == "" {
+		return raw, nil
+	}
 	if _, err := os.Stat(dbPath); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return raw, nil
@@ -889,35 +985,7 @@ func overlayOAuthTokensFromStore(cfgDir string, raw []byte) ([]byte, error) {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return nil, fmt.Errorf("parse oauth.json: %w", err)
 	}
-	live := make([]oauth.PersistedRefreshToken, len(liveRecs))
-	for i, r := range liveRecs {
-		live[i] = oauth.PersistedRefreshToken{
-			Hash:      r.TokenHash,
-			ClientID:  r.ClientID,
-			Scope:     r.Scope,
-			Family:    r.FamilyID,
-			SessionID: r.SessionID,
-			ExpiresAt: r.ExpiresAt.Unix(),
-		}
-	}
-	consumed := make([]oauth.PersistedConsumedToken, len(consRecs))
-	for i, r := range consRecs {
-		consumed[i] = oauth.PersistedConsumedToken{
-			Hash:      r.TokenHash,
-			Family:    r.FamilyID,
-			ExpiresAt: r.ExpiresAt.Unix(),
-		}
-	}
-	if len(live) > 0 {
-		doc["refreshTokens"] = live
-	} else {
-		delete(doc, "refreshTokens")
-	}
-	if len(consumed) > 0 {
-		doc["consumedRefreshTokens"] = consumed
-	} else {
-		delete(doc, "consumedRefreshTokens")
-	}
+	doc = buildOAuthTokensDoc(doc, liveRecs, consRecs)
 	b, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return nil, err
@@ -969,7 +1037,10 @@ type bundleWorkspaceExtra struct {
 }
 
 func loadConfigFromStore(cfgDir string) (config.Config, bool, error) {
-	dbPath := filepath.Join(cfgDir, store.DefaultDBFile)
+	dbPath := bundleDBPath(cfgDir)
+	if dbPath == "" {
+		return config.Config{}, false, nil
+	}
 	if _, err := os.Stat(dbPath); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return config.Config{}, false, nil
@@ -1041,7 +1112,10 @@ func syncBundleToStore(
 	oauthLive []store.OAuthRefreshTokenRecord,
 	oauthCons []store.OAuthConsumedTokenRecord,
 ) error {
-	dbPath := filepath.Join(cfgDir, store.DefaultDBFile)
+	dbPath := bundleDBPath(cfgDir)
+	if dbPath == "" {
+		return nil
+	}
 	if _, err := os.Stat(dbPath); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil

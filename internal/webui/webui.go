@@ -226,7 +226,7 @@ func (u *UI) API() http.Handler {
 func apiScope(r *http.Request) auth.Scope {
 	p := r.URL.Path
 	switch {
-	case strings.HasPrefix(p, "/settings"), strings.HasPrefix(p, "/config"), strings.HasPrefix(p, "/update"), strings.HasPrefix(p, "/db/"), p == "/db", p == "/restart", p == "/workspaces/browse":
+	case strings.HasPrefix(p, "/settings"), strings.HasPrefix(p, "/config"), strings.HasPrefix(p, "/update"), strings.HasPrefix(p, "/db/"), p == "/db", p == "/restart", p == "/workspaces/browse", strings.HasPrefix(p, "/logs"):
 		return auth.ScopeAdmin
 	case r.Method == http.MethodGet || r.Method == http.MethodHead:
 		return auth.ScopeRead

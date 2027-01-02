@@ -119,26 +119,35 @@ func newStoreConfigBackend(db *store.Store) config.Backend {
 	return &storeConfigBackend{db: db}
 }
 
-func (b *storeConfigBackend) loadLocked() (config.Config, error) {
+func (b *storeConfigBackend) loadWithVersionLocked() (config.Config, int64, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	rec, ok, err := b.db.GetSetting(ctx, configSettingKey)
 	if err != nil {
-		return config.Config{}, err
+		return config.Config{}, 0, err
 	}
 	wsRecs, err := b.db.ListWorkspaces(ctx)
 	if err != nil {
-		return config.Config{}, err
+		return config.Config{}, 0, err
 	}
 	tokRecs, err := b.db.ListClientTokens(ctx)
 	if err != nil {
-		return config.Config{}, err
+		return config.Config{}, 0, err
 	}
 	if !ok && len(wsRecs) == 0 && len(tokRecs) == 0 {
-		return config.Config{}, nil
+		return config.Config{}, 0, nil
 	}
-	return joinConfigFromStore(rec.ValueJSON, wsRecs, tokRecs)
+	c, err := joinConfigFromStore(rec.ValueJSON, wsRecs, tokRecs)
+	if err != nil {
+		return config.Config{}, 0, err
+	}
+	return c, rec.Version, nil
+}
+
+func (b *storeConfigBackend) loadLocked() (config.Config, error) {
+	c, _, err := b.loadWithVersionLocked()
+	return c, err
 }
 
 func (b *storeConfigBackend) Load() (config.Config, error) {
@@ -161,15 +170,37 @@ func (b *storeConfigBackend) saveLocked(c config.Config) error {
 	return b.db.SaveConfigAtomic(ctx, configSettingKey, valJSON, wsRecs, tokRecs)
 }
 
-func (b *storeConfigBackend) Update(fn func(*config.Config)) error {
+func (b *storeConfigBackend) UpdateE(fn func(*config.Config) error) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	c, err := b.loadLocked()
-	if err != nil {
+	for attempt := 0; attempt < 8; attempt++ {
+		c, ver, err := b.loadWithVersionLocked()
+		if err != nil {
+			return err
+		}
+		if err := fn(&c); err != nil {
+			return err
+		}
+		valJSON, wsRecs, tokRecs, err := splitConfigForStore(c)
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err = b.db.SaveConfigCAS(ctx, configSettingKey, ver, valJSON, wsRecs, tokRecs)
+		cancel()
+		if errors.Is(err, store.ErrVersionConflict) {
+			continue
+		}
 		return err
 	}
-	fn(&c)
-	return b.saveLocked(c)
+	return store.ErrVersionConflict
+}
+
+func (b *storeConfigBackend) Update(fn func(*config.Config)) error {
+	return b.UpdateE(func(c *config.Config) error {
+		fn(c)
+		return nil
+	})
 }
 
 // NewConfigBackend exposes the SQLite-backed config.Backend for CLI tools.

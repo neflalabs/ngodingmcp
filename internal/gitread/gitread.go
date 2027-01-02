@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -175,6 +176,64 @@ func (g *Git) prepareRepo(ctx context.Context) (string, error) {
 		if cerr := ctx.Err(); cerr != nil {
 			return "", fmt.Errorf("git canceled: %w", cerr)
 		}
+		return "", ErrNotRepo
+	}
+	// Verify --show-toplevel resolves to the workspace root so a .git file
+	// redirecting gitdir outside the workspace cannot expose another repo.
+	topProbe := exec.CommandContext(ctx, bin, "rev-parse", "--show-toplevel")
+	topProbe.Dir = g.ws.Root()
+	topProbe.Env = append(gitutil.SanitizeEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	gitutil.Detach(topProbe)
+	topOut, err := topProbe.Output()
+	if err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			return "", fmt.Errorf("git timed out after %s: %w", g.timeout, context.DeadlineExceeded)
+		}
+		if cerr := ctx.Err(); cerr != nil {
+			return "", fmt.Errorf("git canceled: %w", cerr)
+		}
+		return "", ErrNotRepo
+	}
+	topPath := strings.TrimSpace(string(topOut))
+	if topPath == "" {
+		return "", ErrNotRepo
+	}
+	wsRoot := g.ws.Root()
+	if realWS, err := filepath.EvalSymlinks(wsRoot); err == nil {
+		wsRoot = realWS
+	}
+	if realTop, err := filepath.EvalSymlinks(topPath); err == nil {
+		topPath = realTop
+	}
+	if filepath.Clean(topPath) != filepath.Clean(wsRoot) {
+		return "", ErrNotRepo
+	}
+	// Verify --absolute-git-dir also resolves inside the workspace root so a
+	// .git file with "gitdir: /path/to/other/.git" cannot expose another repo.
+	gdProbe := exec.CommandContext(ctx, bin, "rev-parse", "--absolute-git-dir")
+	gdProbe.Dir = g.ws.Root()
+	gdProbe.Env = append(gitutil.SanitizeEnv(os.Environ()), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C")
+	gitutil.Detach(gdProbe)
+	gdOut, err := gdProbe.Output()
+	if err != nil {
+		if ctx.Err() == context.DeadlineExceeded {
+			return "", fmt.Errorf("git timed out after %s: %w", g.timeout, context.DeadlineExceeded)
+		}
+		if cerr := ctx.Err(); cerr != nil {
+			return "", fmt.Errorf("git canceled: %w", cerr)
+		}
+		return "", ErrNotRepo
+	}
+	gitDir := strings.TrimSpace(string(gdOut))
+	if gitDir == "" {
+		return "", ErrNotRepo
+	}
+	if realGD, err := filepath.EvalSymlinks(gitDir); err == nil {
+		gitDir = realGD
+	}
+	gitDir = filepath.Clean(gitDir)
+	wsClean := filepath.Clean(wsRoot)
+	if gitDir != wsClean && !strings.HasPrefix(gitDir, wsClean+string(filepath.Separator)) {
 		return "", ErrNotRepo
 	}
 	return bin, nil

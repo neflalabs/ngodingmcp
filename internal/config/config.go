@@ -186,6 +186,10 @@ func LoadForRead() Config {
 	if c, err := LoadReadOnly(); err == nil {
 		return c
 	}
+	// Never fall back to stale legacy config.json when an active backend failed.
+	if activeBackend() != nil {
+		return Config{}
+	}
 	p, err := Path()
 	if err != nil {
 		return Config{}

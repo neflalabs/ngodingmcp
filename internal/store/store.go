@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -54,10 +55,14 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("store: abs path: %w", err)
 	}
 	dir := filepath.Dir(absPath)
+	_, dirStatErr := os.Stat(dir)
+	dirExisted := dirStatErr == nil
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("store: mkdir %s: %w", dir, err)
 	}
-	_ = os.Chmod(dir, 0o700)
+	if !dirExisted {
+		_ = os.Chmod(dir, 0o700)
+	}
 
 	// Pre-create DB file with 0600 so SQLite never initializes it world-readable.
 	if f, err := os.OpenFile(absPath, os.O_CREATE|os.O_RDWR, 0o600); err == nil {
@@ -79,12 +84,15 @@ func Open(path string) (*Store, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	if err := writeDB.PingContext(ctx); err != nil {
+	if err := retryBusy(ctx, func() error { return writeDB.PingContext(ctx) }); err != nil {
 		_ = writeDB.Close()
 		return nil, fmt.Errorf("store: ping writer: %w", err)
 	}
 	// Ensure WAL mode is active on the database header before opening read pool.
-	if _, err := writeDB.ExecContext(ctx, "PRAGMA journal_mode = WAL"); err != nil {
+	if err := retryBusy(ctx, func() error {
+		_, e := writeDB.ExecContext(ctx, "PRAGMA journal_mode = WAL")
+		return e
+	}); err != nil {
 		_ = writeDB.Close()
 		return nil, fmt.Errorf("store: enable WAL: %w", err)
 	}
@@ -93,7 +101,7 @@ func Open(path string) (*Store, error) {
 		path:    absPath,
 		writeDB: writeDB,
 	}
-	if err := s.migrate(ctx); err != nil {
+	if err := retryBusy(ctx, func() error { return s.migrate(ctx) }); err != nil {
 		_ = writeDB.Close()
 		return nil, fmt.Errorf("store: migrate: %w", err)
 	}
@@ -179,17 +187,58 @@ func (s *Store) BackupTo(ctx context.Context, destPath string) error {
 	if err := os.MkdirAll(filepath.Dir(absDest), 0o700); err != nil {
 		return err
 	}
-	// Remove existing destination so VACUUM INTO does not fail on overwrite.
-	if err := os.Remove(absDest); err != nil && !errors.Is(err, os.ErrNotExist) {
+	tmpFile, err := os.CreateTemp(filepath.Dir(absDest), ".ngodingmcp-backup-*.tmp")
+	if err != nil {
 		return err
 	}
+	tmpPath := tmpFile.Name()
+	_ = tmpFile.Close()
+	// VACUUM INTO refuses to write to an existing file.
+	_ = os.Remove(tmpPath)
+	defer func() { _ = os.Remove(tmpPath) }()
+
 	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	if _, err := s.writeDB.ExecContext(ctx, "VACUUM INTO ?", absDest); err != nil {
-		return fmt.Errorf("store: backup: %w", err)
+	_, vacuumErr := s.writeDB.ExecContext(ctx, "VACUUM INTO ?", tmpPath)
+	s.writeMu.Unlock()
+	if vacuumErr != nil {
+		return fmt.Errorf("store: backup: %w", vacuumErr)
 	}
-	_ = os.Chmod(absDest, 0o600)
+	_ = os.Chmod(tmpPath, 0o600)
+	if err := os.Rename(tmpPath, absDest); err != nil {
+		return fmt.Errorf("store: backup rename: %w", err)
+	}
 	return nil
+}
+
+func retryBusy(ctx context.Context, fn func() error) error {
+	var err error
+	delay := 15 * time.Millisecond
+	for attempt := 0; attempt < 20; attempt++ {
+		err = fn()
+		if err == nil {
+			return nil
+		}
+		if !isSQLiteBusy(err) || ctx.Err() != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(delay):
+		}
+		if delay < 200*time.Millisecond {
+			delay *= 2
+		}
+	}
+	return err
+}
+
+func isSQLiteBusy(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "sqlite_busy") || strings.Contains(msg, "database is locked") || strings.Contains(msg, "sqlite_locked")
 }
 
 // RetentionOptions specifies cutoff ages for chunked background cleanup.
@@ -477,6 +526,14 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 		tx, err := s.writeDB.BeginTx(ctx, nil)
 		if err != nil {
 			return err
+		}
+		var applied int
+		if err := tx.QueryRowContext(ctx, "SELECT 1 FROM schema_migrations WHERE version = ?", m.version).Scan(&applied); err == nil {
+			_ = tx.Rollback()
+			continue
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			_ = tx.Rollback()
+			return fmt.Errorf("check migration %d: %w", m.version, err)
 		}
 		if _, err := tx.ExecContext(ctx, m.sql); err != nil {
 			_ = tx.Rollback()

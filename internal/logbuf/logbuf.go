@@ -379,6 +379,8 @@ var sensitiveKeyTokens = []string{
 	"csrf",
 	"xsrf",
 	"code_verifier",
+	"bootstrap",
+	"setup_path",
 }
 
 var nonSensitiveTokenKeys = map[string]bool{
@@ -411,7 +413,7 @@ func isSensitiveKey(key string) bool {
 }
 
 var (
-	sensitiveQueryRE = regexp.MustCompile(`(?i)([?&](?:token|access_token|refresh_token|id_token|code|code_verifier|api_key|apikey|secret|key|client_secret|password|passwd|authorization|cookie)=)[^&#\s]+`)
+	sensitiveQueryRE = regexp.MustCompile(`(?i)([?&](?:token|access_token|refresh_token|id_token|code|code_verifier|api_key|apikey|secret|key|client_secret|password|passwd|authorization|cookie|bootstrap|setup_path)=)[^&#\s]+`)
 	bearerHeaderRE   = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[^\s,;"']+`)
 	apiKeyTokenRE    = regexp.MustCompile(`\bngm_[A-Za-z0-9_-]{8,}`)
 )

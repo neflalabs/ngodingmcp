@@ -113,8 +113,21 @@ func isDirectLoopback(r *http.Request) bool {
 	if !isLoopbackRemoteAddr(r) {
 		return false
 	}
-	if r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Forwarded") != "" {
-		return false
+	for _, h := range []string{
+		"X-Forwarded-For",
+		"X-Forwarded-Host",
+		"X-Forwarded-Proto",
+		"Forwarded",
+		"X-Real-IP",
+		"CF-Connecting-IP",
+		"True-Client-IP",
+		"X-Client-IP",
+		"Fastly-Client-IP",
+		"Via",
+	} {
+		if strings.TrimSpace(r.Header.Get(h)) != "" {
+			return false
+		}
 	}
 	return true
 }
@@ -501,7 +514,7 @@ func (u *UI) handleOnboardingComplete(w http.ResponseWriter, r *http.Request) {
 		c.AllowSensitive = req.AllowSensitive
 		c.LockScripts = req.LockScripts
 	}); err != nil {
-		if envUpdated && len(prevEnvBytes) > 0 {
+		if envUpdated {
 			_ = writeFileAtomic(u.envFile, prevEnvBytes, 0o600)
 		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save configuration"})

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -150,26 +151,34 @@ type safeError struct {
 func (e *safeError) Error() string { return e.msg }
 func (e *safeError) Unwrap() error { return e.err }
 
+var hostPathRE = regexp.MustCompile(`(^|[\s:'"(])(/(?:tmp|home|root|var|etc|opt|usr|mnt|media|srv|proc|sys|dev|run|boot|lib|bin|sbin|Users|private|Library|System)(?:/[^\s:'",;)]*)*)`)
+
 // SafeError rewrites absolute workspace paths in err's message into
-// workspace-relative ones, so clients never learn the host directory layout.
-// errors.Is and errors.As still see the original error.
+// workspace-relative ones and redacts other host filesystem paths, so clients
+// never learn the host directory layout. errors.Is and errors.As still see the
+// original error.
 func (w *Workspace) SafeError(err error) error {
 	if err == nil {
 		return nil
 	}
 	msg := err.Error()
-	if !strings.Contains(msg, w.Root()) {
+	scrubbed := w.ScrubPaths(msg)
+	if scrubbed == msg {
 		return err
 	}
-	return &safeError{msg: w.ScrubPaths(msg), err: err}
+	return &safeError{msg: scrubbed, err: err}
 }
 
 // ScrubPaths replaces the absolute workspace root in s with workspace-relative
-// paths ("<root>/a/b" becomes "a/b", a bare "<root>" becomes ".").
+// paths ("<root>/a/b" becomes "a/b", a bare "<root>" becomes ".") and redacts
+// remaining host filesystem paths outside the workspace.
 func (w *Workspace) ScrubPaths(s string) string {
-	if w.Root() == "" || !strings.Contains(s, w.Root()) {
-		return s
+	if w.Root() != "" && strings.Contains(s, w.Root()) {
+		s = strings.ReplaceAll(s, w.Root()+string(filepath.Separator), "")
+		s = strings.ReplaceAll(s, w.Root(), ".")
 	}
-	s = strings.ReplaceAll(s, w.Root()+string(filepath.Separator), "")
-	return strings.ReplaceAll(s, w.Root(), ".")
+	if strings.Contains(s, "/") {
+		s = hostPathRE.ReplaceAllString(s, "${1}<host-path>")
+	}
+	return s
 }

@@ -31,24 +31,36 @@ func (u *UI) handleConfigExport(w http.ResponseWriter, r *http.Request) {
 
 	tmpDir, err := os.MkdirTemp("", "ngodingmcp-export-*")
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		if u.logger != nil {
+			u.logger.Error("config export failed to create temp dir", "err", err)
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to export config bundle"})
 		return
 	}
 	defer os.RemoveAll(tmpDir)
 	if err := os.Chmod(tmpDir, 0o700); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		if u.logger != nil {
+			u.logger.Error("config export failed to chmod temp dir", "err", err)
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to export config bundle"})
 		return
 	}
 
 	filename := fmt.Sprintf("ngodingmcp-portable-%s.tar.gz", time.Now().UTC().Format("20060102"))
 	outPath := filepath.Join(tmpDir, filename)
 	if _, err := bundle.Export(bundle.ExportOptions{OutPath: outPath}); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		if u.logger != nil {
+			u.logger.Error("config export failed", "err", err)
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to export config bundle"})
 		return
 	}
 	f, err := os.Open(outPath)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		if u.logger != nil {
+			u.logger.Error("config export failed to open archive", "err", err)
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to export config bundle"})
 		return
 	}
 	defer f.Close()

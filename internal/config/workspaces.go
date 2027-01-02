@@ -38,9 +38,23 @@ type SavedWorkspace struct {
 // owns (token, toggles, saved workspaces) are kept. Unlike Load it refuses to
 // continue when the file exists but cannot be parsed, so a damaged file is
 // never silently replaced by an almost empty one.
-func Update(fn func(*Config)) error {
+// UpdateE is like Update, but aborts without saving when fn returns a non-nil error.
+func UpdateE(fn func(*Config) error) error {
 	if b := activeBackend(); b != nil {
-		return b.Update(fn)
+		if ue, ok := b.(interface {
+			UpdateE(func(*Config) error) error
+		}); ok {
+			return ue.UpdateE(fn)
+		}
+		var fnErr error
+		if err := b.Update(func(c *Config) {
+			if e := fn(c); e != nil {
+				fnErr = e
+			}
+		}); err != nil {
+			return err
+		}
+		return fnErr
 	}
 	updateMu.Lock()
 	defer updateMu.Unlock()
@@ -61,7 +75,16 @@ func Update(fn func(*Config)) error {
 		default:
 			return errors.New("read config: " + err.Error())
 		}
-		fn(&c)
+		if err := fn(&c); err != nil {
+			return err
+		}
 		return Save(c)
+	})
+}
+
+func Update(fn func(*Config)) error {
+	return UpdateE(func(c *Config) error {
+		fn(c)
+		return nil
 	})
 }

@@ -429,21 +429,37 @@ func (r *Runner) Check(argv []string) error {
 }
 
 var gitBlockedFlags = []string{
-	"-c", "--config",
+	"-c", "--config", "--config-env",
 	"--upload-pack", "--receive-pack",
 	"--template", "--exec-path",
 	"--ext-diff", "--textconv",
 	"--git-dir", "--work-tree",
 }
 
+func gitSubcommand(argv []string) string {
+	for i := 1; i < len(argv); i++ {
+		tok := argv[i]
+		if tok == "--" {
+			break
+		}
+		switch tok {
+		case "-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--exec-path":
+			i++
+			continue
+		}
+		if strings.HasPrefix(tok, "-") {
+			continue
+		}
+		return tok
+	}
+	return ""
+}
+
 func checkGitBlockedArgs(argv []string) error {
 	if len(argv) == 0 || filepath.Base(argv[0]) != "git" {
 		return nil
 	}
-	sub := ""
-	if len(argv) > 1 {
-		sub = argv[1]
-	}
+	sub := gitSubcommand(argv)
 	for _, tok := range argv[1:] {
 		for _, flag := range gitBlockedFlags {
 			if tok == flag || strings.HasPrefix(tok, flag+"=") ||

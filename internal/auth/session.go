@@ -27,11 +27,15 @@ type sessionRecord struct {
 // By default it is in-memory; calling EnableSink persists "remember me"
 // sessions to SQLite (capped at DefaultSessionTTL = 7 days).
 type SessionStore struct {
-	mu            sync.Mutex
-	m             map[string]sessionRecord
-	ttl           time.Duration
-	sink          SessionSink
-	lastSinkTouch map[string]time.Time // guarded by mu; throttles sliding TTL DB writes
+	mu              sync.Mutex
+	m               map[string]sessionRecord
+	ttl             time.Duration
+	sink            SessionSink
+	lastSinkTouch   map[string]time.Time // guarded by mu; throttles sliding TTL DB writes
+	revokeGen       uint64
+	revoked         map[string]bool // fail-closed tombstones when sink.Delete fails
+	revokeAllFailed bool
+	revokeAllKeep   string
 }
 
 // NewSessionStore returns an empty session store.
@@ -85,7 +89,12 @@ func (s *SessionStore) Valid(id string) bool {
 	s.mu.Lock()
 	rec, ok := s.m[id]
 	sink := s.sink
+	if s.revoked[id] || (s.revokeAllFailed && id != s.revokeAllKeep && !ok) {
+		s.mu.Unlock()
+		return false
+	}
 	if !ok && sink != nil {
+		startGen := s.revokeGen
 		s.mu.Unlock()
 		exp, rem, found, err := sink.Get(HashSessionID(id))
 		if err != nil || !found || now.After(exp) {
@@ -96,6 +105,10 @@ func (s *SessionStore) Valid(id string) bool {
 		}
 		newExp := now.Add(s.ttl)
 		s.mu.Lock()
+		if s.revokeGen != startGen || s.revoked[id] || (s.revokeAllFailed && id != s.revokeAllKeep) {
+			s.mu.Unlock()
+			return false
+		}
 		s.m[id] = sessionRecord{Exp: newExp, Remember: rem}
 		if s.lastSinkTouch == nil {
 			s.lastSinkTouch = make(map[string]time.Time)
@@ -140,11 +153,31 @@ func (s *SessionStore) Valid(id string) bool {
 func (s *SessionStore) Revoke(id string) {
 	s.mu.Lock()
 	sink := s.sink
+	s.revokeGen++
 	delete(s.m, id)
 	delete(s.lastSinkTouch, id)
+	if sink != nil {
+		if s.revoked == nil {
+			s.revoked = make(map[string]bool)
+		}
+		s.revoked[id] = true
+	}
 	s.mu.Unlock()
 	if sink != nil {
-		_ = sink.Delete(HashSessionID(id))
+		h := HashSessionID(id)
+		var err error
+		for i := 0; i < 3; i++ {
+			if err = sink.Delete(h); err == nil {
+				break
+			}
+		}
+		if err == nil {
+			s.mu.Lock()
+			delete(s.revoked, id)
+			s.mu.Unlock()
+		} else {
+			slog.Default().Warn("delete ui session from store failed; keeping tombstone", "err", err)
+		}
 	}
 }
 
@@ -153,6 +186,7 @@ func (s *SessionStore) Revoke(id string) {
 func (s *SessionStore) RevokeAllExcept(keepID string) {
 	s.mu.Lock()
 	sink := s.sink
+	s.revokeGen++
 	for id := range s.m {
 		if keepID != "" && id == keepID {
 			continue
@@ -160,13 +194,26 @@ func (s *SessionStore) RevokeAllExcept(keepID string) {
 		delete(s.m, id)
 		delete(s.lastSinkTouch, id)
 	}
+	if sink != nil {
+		s.revokeAllFailed = true
+		s.revokeAllKeep = keepID
+	}
 	s.mu.Unlock()
 	if sink != nil {
 		keepHash := ""
 		if keepID != "" {
 			keepHash = HashSessionID(keepID)
 		}
-		_ = sink.DeleteAllExcept(keepHash)
+		if err := sink.DeleteAllExcept(keepHash); err == nil {
+			s.mu.Lock()
+			if s.revokeAllKeep == keepID {
+				s.revokeAllFailed = false
+				s.revokeAllKeep = ""
+			}
+			s.mu.Unlock()
+		} else {
+			slog.Default().Warn("delete ui sessions from store failed; keeping fail-closed guard", "err", err)
+		}
 	}
 }
 

@@ -234,6 +234,45 @@ func (s *Store) SaveConfigAtomic(ctx context.Context, configKey, valueJSON strin
 	return nil
 }
 
+// SaveConfigCAS writes settings[configKey], replaces workspaces, and replaces
+// client_tokens inside a single transaction only if settings[configKey].version
+// equals expectedVersion (0 expects no existing row). Returns ErrVersionConflict
+// on stale writes.
+func (s *Store) SaveConfigCAS(ctx context.Context, configKey string, expectedVersion int64, valueJSON string, workspaces []WorkspaceRecord, tokens []ClientTokenRecord) error {
+	if configKey == "" {
+		return errors.New("store: empty config key")
+	}
+	nowMS := time.Now().UTC().UnixMilli()
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin save config cas tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var curVersion int64
+	scanErr := tx.QueryRowContext(ctx, "SELECT version FROM settings WHERE key = ?", configKey).Scan(&curVersion)
+	if errors.Is(scanErr, sql.ErrNoRows) {
+		if expectedVersion != 0 {
+			return ErrVersionConflict
+		}
+	} else if scanErr != nil {
+		return fmt.Errorf("store: check config version: %w", scanErr)
+	} else if curVersion != expectedVersion {
+		return ErrVersionConflict
+	}
+
+	if err := writeConfigTx(ctx, tx, configKey, valueJSON, workspaces, tokens, nowMS); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("store: commit save config cas tx: %w", err)
+	}
+	return nil
+}
+
 // ImportConfigAtomic imports settings, workspaces, and client_tokens once,
 // guarded by markerName in import_markers inside the same transaction.
 func (s *Store) ImportConfigAtomic(ctx context.Context, markerName, configKey, valueJSON string, workspaces []WorkspaceRecord, tokens []ClientTokenRecord) error {

@@ -314,10 +314,10 @@ func New(cfg Config) (_ *Server, retErr error) {
 	mux := http.NewServeMux()
 	ui.RegisterOnboardingRoutes(mux)
 	if ui.NeedsOnboarding() && !isLoopbackAddr(cfg.Addr) {
-		if bt, berr := ui.EnsureBootstrapToken(); berr != nil {
+		if _, berr := ui.EnsureBootstrapToken(); berr != nil {
 			logger.Warn("could not generate onboarding bootstrap token", "err", berr)
 		} else {
-			logger.Info("first-run onboarding requires bootstrap token for non-loopback access", "setup_path", "/onboarding?bootstrap="+bt, "ttl", "30m")
+			logger.Info("first-run onboarding requires bootstrap token for non-loopback access", "ttl", "30m")
 		}
 	}
 	syncBeforeLogin := func(next http.HandlerFunc) http.Handler {
