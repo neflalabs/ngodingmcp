@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -13,6 +14,8 @@ type TunnelController interface {
 	Status() tunnel.Status
 	Start() (tunnel.Status, error)
 	Stop() error
+	DownloadBinary(ctx context.Context) (tunnel.Status, error)
+	DeleteBinary() (tunnel.Status, error)
 	Warnings() []string
 }
 
@@ -20,6 +23,8 @@ func (u *UI) addTunnelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /tunnel", u.handleGetTunnel)
 	mux.HandleFunc("POST /tunnel/start", u.handleStartTunnel)
 	mux.HandleFunc("POST /tunnel/stop", u.handleStopTunnel)
+	mux.HandleFunc("POST /tunnel/binary/download", u.handleDownloadTunnelBinary)
+	mux.HandleFunc("DELETE /tunnel/binary", u.handleDeleteTunnelBinary)
 }
 
 func (u *UI) requireTunnelSession(w http.ResponseWriter, r *http.Request) bool {
@@ -144,4 +149,60 @@ func (u *UI) handleStopTunnel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, u.tunnelStatusWithWarnings(u.tunnel.Status()))
+}
+
+func (u *UI) handleDownloadTunnelBinary(w http.ResponseWriter, r *http.Request) {
+	if !u.requireTunnelSession(w, r) {
+		return
+	}
+	if u.tunnel == nil {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{
+			"error": "quick tunnel is not configured",
+		})
+		return
+	}
+	st, err := u.tunnel.DownloadBinary(r.Context())
+	if err != nil {
+		switch {
+		case errors.Is(err, tunnel.ErrAlreadyRunning):
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		case errors.Is(err, tunnel.ErrUnsupportedPlatform):
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		default:
+			if u.logger != nil {
+				u.logger.Warn("managed cloudflared download failed", "err", err)
+			}
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, u.tunnelStatusWithWarnings(st))
+}
+
+func (u *UI) handleDeleteTunnelBinary(w http.ResponseWriter, r *http.Request) {
+	if !u.requireTunnelSession(w, r) {
+		return
+	}
+	if u.tunnel == nil {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{
+			"error": "quick tunnel is not configured",
+		})
+		return
+	}
+	st, err := u.tunnel.DeleteBinary()
+	if err != nil {
+		switch {
+		case errors.Is(err, tunnel.ErrAlreadyRunning):
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		case errors.Is(err, tunnel.ErrNotManaged):
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		default:
+			if u.logger != nil {
+				u.logger.Warn("managed cloudflared delete failed", "err", err)
+			}
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, u.tunnelStatusWithWarnings(st))
 }

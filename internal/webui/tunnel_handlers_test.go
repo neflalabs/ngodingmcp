@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -47,6 +48,26 @@ func (f *fakeTunnel) Stop() error {
 	f.status.MCPURL = ""
 	f.status.StartedAt = nil
 	return nil
+}
+func (f *fakeTunnel) DownloadBinary(ctx context.Context) (tunnel.Status, error) {
+	f.status.Available = true
+	f.status.Source = "managed"
+	f.status.ManagedVersion = tunnel.PinnedVersion
+	f.status.BinaryPath = "/tmp/ngodingmcp/bin/cloudflared"
+	return f.status, nil
+}
+func (f *fakeTunnel) DeleteBinary() (tunnel.Status, error) {
+	if f.status.State == tunnel.StateRunning || f.status.State == tunnel.StateStarting {
+		return f.status, tunnel.ErrAlreadyRunning
+	}
+	if f.status.Source != "managed" {
+		return f.status, tunnel.ErrNotManaged
+	}
+	f.status.Available = false
+	f.status.Source = ""
+	f.status.ManagedVersion = ""
+	f.status.BinaryPath = ""
+	return f.status, nil
 }
 
 func newTunnelTestUI(t *testing.T, ft TunnelController, onboarding bool) (*UI, http.Handler) {

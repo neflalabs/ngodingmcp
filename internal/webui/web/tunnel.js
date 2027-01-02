@@ -3,7 +3,7 @@
 import { $, api, copyToClipboard, setStatus, showToast } from "./core.js";
 
 const INSTALL_HINT =
-  "Install cloudflared (e.g. from https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64.deb) and reopen Settings.";
+  "Install cloudflared manually from https://github.com/cloudflare/cloudflared/releases and reopen Settings.";
 
 let tunnelStatus = null;
 let tunnelBusy = false;
@@ -21,13 +21,17 @@ function stateLabel(state) {
   }
 }
 
-function renderTunnelWarnings(warnings, available) {
+function renderTunnelWarnings(warnings, available, managedSupported) {
   const box = $("tunnelWarnings");
   if (!box) return;
   box.textContent = "";
   const items = Array.isArray(warnings) ? [...warnings] : [];
   if (!available) {
-    items.unshift(`cloudflared not found in PATH or ~/.local/bin. ${INSTALL_HINT}`);
+    if (managedSupported) {
+      items.unshift("cloudflared is not installed yet. Click \"Install cloudflared\" to download the official standalone binary (SHA256 verified).");
+    } else {
+      items.unshift(`cloudflared not found in PATH or ~/.local/bin. ${INSTALL_HINT}`);
+    }
   }
   if (items.length === 0) {
     box.classList.add("hidden");
@@ -51,10 +55,14 @@ function renderTunnelStatus(data) {
   const errBox = $("tunnelError");
   const btnStart = $("btnTunnelStart");
   const btnStop = $("btnTunnelStop");
+  const btnDownload = $("btnTunnelDownload");
+  const btnDelete = $("btnTunnelDelete");
   const meta = $("tunnelMeta");
 
   const st = tunnelStatus.state || "stopped";
   const available = !!tunnelStatus.available;
+  const managedSupported = !!tunnelStatus.managedSupported;
+  const isManaged = tunnelStatus.source === "managed";
   const active = st === "running" || st === "starting";
 
   if (badge) {
@@ -67,9 +75,12 @@ function renderTunnelStatus(data) {
 
   if (meta) {
     if (tunnelStatus.binaryPath) {
-      meta.textContent = `Binary: ${tunnelStatus.binaryPath} · ephemeral URL (does not overwrite Public URL)`;
+      const srcLabel = isManaged
+        ? `Managed v${tunnelStatus.managedVersion || "pinned"}`
+        : "System";
+      meta.textContent = `${srcLabel}: ${tunnelStatus.binaryPath} · ephemeral URL (Public URL does not need to be filled)`;
     } else {
-      meta.textContent = "Ephemeral HTTPS URL via trycloudflare.com (does not overwrite Public URL)";
+      meta.textContent = "Ephemeral HTTPS URL via trycloudflare.com (Public URL does not need to be filled)";
     }
   }
 
@@ -88,8 +99,16 @@ function renderTunnelStatus(data) {
     }
   }
 
-  renderTunnelWarnings(tunnelStatus.warnings, available);
+  renderTunnelWarnings(tunnelStatus.warnings, available, managedSupported);
 
+  if (btnDownload) {
+    btnDownload.classList.toggle("hidden", available || !managedSupported);
+    btnDownload.disabled = tunnelBusy || active;
+  }
+  if (btnDelete) {
+    btnDelete.classList.toggle("hidden", !isManaged || active);
+    btnDelete.disabled = tunnelBusy || active;
+  }
   if (btnStart) {
     btnStart.disabled = tunnelBusy || !available || active;
   }
@@ -167,8 +186,59 @@ async function stopTunnel() {
   }
 }
 
+async function downloadBinary() {
+  if (tunnelBusy) return;
+  tunnelBusy = true;
+  const btn = $("btnTunnelDownload");
+  if (btn) {
+    btn.textContent = "Downloading…";
+    btn.disabled = true;
+  }
+  if ($("tunnelError")) $("tunnelError").classList.add("hidden");
+  try {
+    const data = await api("/tunnel/binary/download", { method: "POST" });
+    renderTunnelStatus(data);
+    showToast("cloudflared installed", "success");
+  } catch (err) {
+    setStatus("tunnel: " + err.message, true);
+    if ($("tunnelError")) {
+      $("tunnelError").textContent = err.message;
+      $("tunnelError").classList.remove("hidden");
+    }
+    await refreshTunnelStatus();
+  } finally {
+    tunnelBusy = false;
+    if (btn) btn.textContent = "Install cloudflared";
+    if (tunnelStatus) renderTunnelStatus(tunnelStatus);
+  }
+}
+
+async function deleteBinary() {
+  if (tunnelBusy) return;
+  if (!window.confirm("Remove the managed cloudflared binary?")) return;
+  tunnelBusy = true;
+  if (tunnelStatus) renderTunnelStatus(tunnelStatus);
+  try {
+    const data = await api("/tunnel/binary", { method: "DELETE" });
+    renderTunnelStatus(data);
+    showToast("Managed cloudflared removed", "success");
+  } catch (err) {
+    setStatus("tunnel: " + err.message, true);
+    if ($("tunnelError")) {
+      $("tunnelError").textContent = err.message;
+      $("tunnelError").classList.remove("hidden");
+    }
+    await refreshTunnelStatus();
+  } finally {
+    tunnelBusy = false;
+    if (tunnelStatus) renderTunnelStatus(tunnelStatus);
+  }
+}
+
 export function initTunnelUI() {
   if (!$("tunnelCard")) return;
+  $("btnTunnelDownload")?.addEventListener("click", downloadBinary);
+  $("btnTunnelDelete")?.addEventListener("click", deleteBinary);
   $("btnTunnelStart")?.addEventListener("click", startTunnel);
   $("btnTunnelStop")?.addEventListener("click", stopTunnel);
   $("btnTunnelCopyUrl")?.addEventListener("click", () => copyField("tunnelUrlValue", "Tunnel URL"));

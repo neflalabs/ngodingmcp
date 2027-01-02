@@ -656,6 +656,20 @@ func (a serverTunnelAdapter) Stop() error {
 	return a.srv.StopQuickTunnel()
 }
 
+func (a serverTunnelAdapter) DownloadBinary(ctx context.Context) (tunnel.Status, error) {
+	if a.srv == nil || a.srv.tunnelMgr == nil {
+		return tunnel.Status{Available: false, State: tunnel.StateStopped}, errors.New("tunnel manager unavailable")
+	}
+	return a.srv.tunnelMgr.DownloadBinary(ctx)
+}
+
+func (a serverTunnelAdapter) DeleteBinary() (tunnel.Status, error) {
+	if a.srv == nil || a.srv.tunnelMgr == nil {
+		return tunnel.Status{Available: false, State: tunnel.StateStopped}, errors.New("tunnel manager unavailable")
+	}
+	return a.srv.tunnelMgr.DeleteBinary()
+}
+
 func (a serverTunnelAdapter) Warnings() []string {
 	var warnings []string
 	if a.srv == nil {

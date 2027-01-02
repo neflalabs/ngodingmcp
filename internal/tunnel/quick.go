@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -46,14 +47,17 @@ var (
 
 // Status is the runtime snapshot of the ephemeral Quick Tunnel.
 type Status struct {
-	Available  bool       `json:"available"`
-	BinaryPath string     `json:"binaryPath,omitempty"`
-	State      State      `json:"state"`
-	URL        string     `json:"url,omitempty"`
-	MCPURL     string     `json:"mcpUrl,omitempty"`
-	StartedAt  *time.Time `json:"startedAt,omitempty"`
-	Error      string     `json:"error,omitempty"`
-	Warnings   []string   `json:"warnings,omitempty"`
+	Available        bool       `json:"available"`
+	BinaryPath       string     `json:"binaryPath,omitempty"`
+	Source           string     `json:"source,omitempty"`
+	ManagedSupported bool       `json:"managedSupported"`
+	ManagedVersion   string     `json:"managedVersion,omitempty"`
+	State            State      `json:"state"`
+	URL              string     `json:"url,omitempty"`
+	MCPURL           string     `json:"mcpUrl,omitempty"`
+	StartedAt        *time.Time `json:"startedAt,omitempty"`
+	Error            string     `json:"error,omitempty"`
+	Warnings         []string   `json:"warnings,omitempty"`
 }
 
 // Option customizes a Manager.
@@ -101,13 +105,19 @@ func WithOnStateChange(fn func(Status)) Option {
 
 // Manager supervises an optional, ephemeral cloudflared Quick Tunnel child process.
 type Manager struct {
-	binaryOverride string
-	startupTimeout time.Duration
-	stopTimeout    time.Duration
-	waitDelay      time.Duration
-	stderrLimit    int
-	onStateChange  func(Status)
+	binaryOverride        string
+	managedDir            string
+	downloadHTTPClient    *http.Client
+	downloadURLOverride   string
+	downloadAssetOverride *pinnedAsset
+	downloadAllowLoopback bool
+	startupTimeout        time.Duration
+	stopTimeout           time.Duration
+	waitDelay             time.Duration
+	stderrLimit           int
+	onStateChange         func(Status)
 
+	opMu      sync.Mutex
 	mu        sync.Mutex
 	state     State
 	url       string
@@ -136,41 +146,58 @@ func New(opts ...Option) *Manager {
 	return m
 }
 
-// Available locates cloudflared in PATH or ~/.local/bin (or returns the test override).
-func (m *Manager) Available() (string, bool) {
+// resolveBinary locates cloudflared: test override first, then managed binary,
+// then system PATH or ~/.local/bin.
+func (m *Manager) resolveBinary() (path, source string, ok bool) {
 	if m.binaryOverride != "" {
 		if info, err := os.Stat(m.binaryOverride); err == nil && !info.IsDir() {
-			return m.binaryOverride, true
+			return m.binaryOverride, "system", true
 		}
-		return "", false
+		return "", "", false
+	}
+	if managed := m.ManagedPath(); managed != "" {
+		if info, err := os.Stat(managed); err == nil && !info.IsDir() {
+			return managed, "managed", true
+		}
 	}
 	if p, err := exec.LookPath("cloudflared"); err == nil && p != "" {
-		return p, true
+		return p, "system", true
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		candidate := filepath.Join(home, ".local", "bin", "cloudflared")
 		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			return candidate, true
+			return candidate, "system", true
 		}
 	}
-	return "", false
+	return "", "", false
+}
+
+// Available locates cloudflared (managed first, then PATH or ~/.local/bin).
+func (m *Manager) Available() (string, bool) {
+	p, _, ok := m.resolveBinary()
+	return p, ok
 }
 
 // Status returns a snapshot copy of the current tunnel state.
 func (m *Manager) Status() Status {
-	binPath, ok := m.Available()
+	binPath, source, ok := m.resolveBinary()
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.snapshotLocked(binPath, ok)
+	return m.snapshotLocked(binPath, source, ok)
 }
 
-func (m *Manager) snapshotLocked(binPath string, available bool) Status {
+func (m *Manager) snapshotLocked(binPath, source string, available bool) Status {
 	st := Status{
-		Available:  available,
-		BinaryPath: binPath,
-		State:      m.state,
-		URL:        m.url,
-		Error:      m.lastErr,
+		Available:        available,
+		BinaryPath:       binPath,
+		Source:           source,
+		ManagedSupported: m.ManagedSupported(),
+		State:            m.state,
+		URL:              m.url,
+		Error:            m.lastErr,
+	}
+	if source == "managed" {
+		st.ManagedVersion = PinnedVersion
 	}
 	if m.url != "" {
 		st.MCPURL = m.url + "/mcp"
@@ -258,19 +285,31 @@ func detectCloudflaredConfigWarning() string {
 // Start launches cloudflared as a child process bound to the lifetime of ctx.
 // Callers must pass a server-lifetime context, never an HTTP request context.
 func (m *Manager) Start(ctx context.Context, targetAddr string) (Status, error) {
-	binPath, ok := m.Available()
+	m.opMu.Lock()
+	binPath, source, ok := m.resolveBinary()
 	if !ok {
+		m.opMu.Unlock()
 		return m.Status(), ErrBinaryNotFound
+	}
+	if source == "managed" {
+		if asset, aok := m.currentAsset(); aok {
+			if err := verifyFileSHA256(binPath, asset.SHA256); err != nil {
+				m.opMu.Unlock()
+				return m.Status(), fmt.Errorf("tunnel: managed binary integrity check failed: %w", err)
+			}
+		}
 	}
 	targetURL, err := NormalizeTargetURL(targetAddr)
 	if err != nil {
+		m.opMu.Unlock()
 		return m.Status(), err
 	}
 
 	m.mu.Lock()
 	if m.state == StateStarting || m.state == StateRunning {
-		st := m.snapshotLocked(binPath, true)
+		st := m.snapshotLocked(binPath, source, true)
 		m.mu.Unlock()
+		m.opMu.Unlock()
 		return st, ErrAlreadyRunning
 	}
 
@@ -290,8 +329,9 @@ func (m *Manager) Start(ctx context.Context, targetAddr string) (Status, error) 
 	m.done = done
 	m.stopping = false
 	cb := m.onStateChange
-	startingSnap := m.snapshotLocked(binPath, true)
+	startingSnap := m.snapshotLocked(binPath, source, true)
 	m.mu.Unlock()
+	m.opMu.Unlock()
 
 	if cb != nil {
 		cb(startingSnap)
@@ -310,7 +350,7 @@ func (m *Manager) Start(ctx context.Context, targetAddr string) (Status, error) 
 		now := time.Now().UTC()
 		m.mu.Lock()
 		if m.gen != gen || m.stopping {
-			st := m.snapshotLocked(binPath, true)
+			st := m.snapshotLocked(binPath, source, true)
 			m.mu.Unlock()
 			return st, context.Canceled
 		}
@@ -318,7 +358,7 @@ func (m *Manager) Start(ctx context.Context, targetAddr string) (Status, error) 
 		m.url = tunnelURL
 		m.startedAt = &now
 		m.lastErr = ""
-		st := m.snapshotLocked(binPath, true)
+		st := m.snapshotLocked(binPath, source, true)
 		cb := m.onStateChange
 		m.mu.Unlock()
 		if cb != nil {
@@ -508,7 +548,7 @@ func (m *Manager) stopGen(gen uint64, finalErr error) {
 }
 
 func (m *Manager) finishStopped(gen uint64, finalErr error) {
-	binPath, ok := m.Available()
+	binPath, source, ok := m.resolveBinary()
 	m.mu.Lock()
 	if m.gen != gen {
 		m.mu.Unlock()
@@ -532,7 +572,7 @@ func (m *Manager) finishStopped(gen uint64, finalErr error) {
 			m.lastErr = ""
 		}
 	}
-	st := m.snapshotLocked(binPath, ok)
+	st := m.snapshotLocked(binPath, source, ok)
 	cb := m.onStateChange
 	m.mu.Unlock()
 
