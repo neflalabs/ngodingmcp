@@ -106,14 +106,14 @@ type Config struct {
 
 // Server is a configured but not necessarily started HTTP server.
 type Server struct {
-	ws          *workspace.Workspace
-	token       string
-	generated   bool
-	version     string
-	cfg         Config
-	procs       *procman.Manager
-	pool        *workspacePool
-	sessions    *sessionRegistry
+	ws           *workspace.Workspace
+	token        string
+	generated    bool
+	version      string
+	cfg          Config
+	procs        *procman.Manager
+	pool         *workspacePool
+	sessions     *sessionRegistry
 	sweepCancel  context.CancelFunc
 	tunnelMgr    *tunnel.Manager
 	tunnelCtx    context.Context
@@ -121,14 +121,14 @@ type Server struct {
 	ui           *webui.UI
 	oauth        *oauth.Server
 	updater      *updater.Manager
-	download    bool
-	tools       int
-	http        *http.Server
-	listener    net.Listener
-	logger      *slog.Logger
-	logBuf      *logbuf.Buffer
-	store       *store.Store
-	serveErr    chan error
+	download     bool
+	tools        int
+	http         *http.Server
+	listener     net.Listener
+	logger       *slog.Logger
+	logBuf       *logbuf.Buffer
+	store        *store.Store
+	serveErr     chan error
 }
 
 // New prepares a Server. The workspace root is created if missing, and a random
@@ -437,12 +437,12 @@ func New(cfg Config) (_ *Server, retErr error) {
 		ui:           ui,
 		oauth:        oauthServer,
 		updater:      core.Updater,
-		download:  core.Downloader != nil,
-		tools:     core.ToolCount,
-		logger:    logger,
-		logBuf:    core.LogBuffer,
-		store:     core.Store,
-		serveErr:  make(chan error, 1),
+		download:     core.Downloader != nil,
+		tools:        core.ToolCount,
+		logger:       logger,
+		logBuf:       core.LogBuffer,
+		store:        core.Store,
+		serveErr:     make(chan error, 1),
 		http: &http.Server{
 			Addr: cfg.Addr,
 			// CrossOriginProtection rejects state-changing cross-origin browser
