@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +29,7 @@ import (
 	"ngodingmcp/internal/oauth"
 	"ngodingmcp/internal/procman"
 	"ngodingmcp/internal/store"
+	"ngodingmcp/internal/tunnel"
 	"ngodingmcp/internal/updater"
 	"ngodingmcp/internal/webui"
 	"ngodingmcp/internal/workspace"
@@ -112,8 +114,13 @@ type Server struct {
 	procs       *procman.Manager
 	pool        *workspacePool
 	sessions    *sessionRegistry
-	sweepCancel context.CancelFunc
-	updater     *updater.Manager
+	sweepCancel  context.CancelFunc
+	tunnelMgr    *tunnel.Manager
+	tunnelCtx    context.Context
+	tunnelCancel context.CancelFunc
+	ui           *webui.UI
+	oauth        *oauth.Server
+	updater      *updater.Manager
 	download    bool
 	tools       int
 	http        *http.Server
@@ -387,16 +394,35 @@ func New(cfg Config) (_ *Server, retErr error) {
 	mux.Handle("/api/", authn.API(http.StripPrefix("/api", ui.API())))
 	mux.Handle("GET /{$}", authn.Page(http.HandlerFunc(ui.Index)))
 
+	tunnelCtx, tunnelCancel := context.WithCancel(context.Background())
+	tunnelMgr := tunnel.New(tunnel.WithOnStateChange(func(st tunnel.Status) {
+		if oauthServer == nil {
+			return
+		}
+		if st.State == tunnel.StateRunning && st.URL != "" {
+			if u, perr := url.Parse(st.URL); perr == nil && u.Host != "" {
+				oauthServer.SetEphemeralIssuer(u.Host, st.URL)
+				return
+			}
+		}
+		oauthServer.SetEphemeralIssuer("", "")
+	}))
+
 	return &Server{
-		ws:        ws,
-		token:     token,
-		generated: generated,
-		version:   cfg.Version,
-		cfg:       cfg,
-		procs:     core.Processes,
-		pool:      wsManager.pool,
-		sessions:  wsManager.sessions,
-		updater:   core.Updater,
+		ws:           ws,
+		token:        token,
+		generated:    generated,
+		version:      cfg.Version,
+		cfg:          cfg,
+		procs:        core.Processes,
+		pool:         wsManager.pool,
+		sessions:     wsManager.sessions,
+		tunnelMgr:    tunnelMgr,
+		tunnelCtx:    tunnelCtx,
+		tunnelCancel: tunnelCancel,
+		ui:           ui,
+		oauth:        oauthServer,
+		updater:      core.Updater,
 		download:  core.Downloader != nil,
 		tools:     core.ToolCount,
 		logger:    logger,
@@ -567,8 +593,42 @@ func (s *Server) runRetentionPass(parent context.Context) {
 	}
 }
 
+// Tunnel returns the optional Quick Tunnel manager.
+func (s *Server) Tunnel() *tunnel.Manager { return s.tunnelMgr }
+
+// StartQuickTunnel starts an ephemeral Cloudflare Quick Tunnel targeting this
+// server's loopback listen port. It fails closed while first-run onboarding is
+// incomplete (B4) so pairing PINs cannot be exposed to the public internet.
+func (s *Server) StartQuickTunnel() (tunnel.Status, error) {
+	if s.tunnelMgr == nil {
+		return tunnel.Status{State: tunnel.StateStopped}, errors.New("tunnel manager unavailable")
+	}
+	if s.ui != nil && s.ui.NeedsOnboarding() {
+		return s.tunnelMgr.Status(), errors.New("quick tunnel disabled until first-run onboarding is completed")
+	}
+	addr := s.cfg.Addr
+	if s.listener != nil && s.listener.Addr() != nil {
+		addr = s.listener.Addr().String()
+	}
+	return s.tunnelMgr.Start(s.tunnelCtx, addr)
+}
+
+// StopQuickTunnel stops the active Quick Tunnel if running.
+func (s *Server) StopQuickTunnel() error {
+	if s.tunnelMgr == nil {
+		return nil
+	}
+	return s.tunnelMgr.Stop()
+}
+
 // Shutdown gracefully stops the server and every background process it owns.
 func (s *Server) Shutdown(ctx context.Context) error {
+	if s.tunnelMgr != nil {
+		_ = s.tunnelMgr.Stop()
+	}
+	if s.tunnelCancel != nil {
+		s.tunnelCancel()
+	}
 	if s.sweepCancel != nil {
 		s.sweepCancel()
 	}

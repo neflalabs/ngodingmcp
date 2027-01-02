@@ -76,6 +76,11 @@ type Server struct {
 	// trustedMu guards trusted so SetTrustedProxies can update it live.
 	trustedMu sync.RWMutex
 
+	// ephemeralMu guards the optional active Quick Tunnel issuer override.
+	ephemeralMu     sync.RWMutex
+	ephemeralHost   string
+	ephemeralIssuer string
+
 	mu           sync.Mutex
 	authCodes    map[string]*authCode
 	refresh      map[string]*refreshToken
@@ -267,14 +272,37 @@ func New(cfg Config) (*Server, error) {
 // scheme is https only when the connection itself is TLS, or when the peer is
 // a trusted proxy that sets a valid X-Forwarded-Proto header
 // (Config.TrustedProxies).
+// SetEphemeralIssuer registers a runtime-only issuer override for exact host
+// matches (for example an active Quick Tunnel). Passing an empty host or
+// issuerURL clears the override without modifying Config.PublicURL.
+func (s *Server) SetEphemeralIssuer(host, issuerURL string) {
+	h := strings.ToLower(strings.TrimSpace(host))
+	u := strings.TrimRight(strings.TrimSpace(issuerURL), "/")
+	s.ephemeralMu.Lock()
+	if h == "" || u == "" {
+		s.ephemeralHost = ""
+		s.ephemeralIssuer = ""
+	} else {
+		s.ephemeralHost = h
+		s.ephemeralIssuer = u
+	}
+	s.ephemeralMu.Unlock()
+}
+
 func (s *Server) Issuer(r *http.Request) string {
+	s.ephemeralMu.RLock()
+	eh, ei := s.ephemeralHost, s.ephemeralIssuer
+	s.ephemeralMu.RUnlock()
+	if eh != "" && ei != "" && strings.EqualFold(strings.TrimSpace(r.Host), eh) {
+		return ei
+	}
 	if s.cfg.PublicURL != "" {
 		return s.cfg.PublicURL
 	}
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"
-	} else if p := r.Header.Get("X-Forwarded-Proto"); (p == "http" || p == "https") && s.peerTrusted(r) {
+	} else if p := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))); (p == "http" || p == "https") && s.peerTrusted(r) {
 		scheme = p
 	}
 	host := r.Host

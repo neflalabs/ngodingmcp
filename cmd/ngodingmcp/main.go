@@ -159,6 +159,7 @@ type serverOptions struct {
 	authMode     string
 	uiReadOnly   bool
 	auditFile    string
+	quickTunnel  bool
 }
 
 func parseServerFlags(args []string) (*serverOptions, error) {
@@ -209,6 +210,7 @@ func parseServerFlags(args []string) (*serverOptions, error) {
 	fs.StringVar(&opts.authMode, "auth-mode", s.AuthMode, "accepted auth methods: mixed (default), token, apikey, oauth")
 	fs.BoolVar(&opts.uiReadOnly, "ui-read-only", false, "restrict Web UI sessions to workspace:read")
 	fs.StringVar(&opts.auditFile, "audit-file", s.AuditFile, "path to audit JSONL file (\"off\" to disable)")
+	fs.BoolVar(&opts.quickTunnel, "quick-tunnel", false, "start an optional ephemeral Cloudflare Quick Tunnel for this foreground run (requires cloudflared in PATH or ~/.local/bin)")
 
 	if err := fs.Parse(args); err != nil {
 		return nil, err
@@ -321,6 +323,19 @@ func runServer(opts *serverOptions) error {
 	}
 
 	printBanner(srv)
+
+	if opts.quickTunnel {
+		st, terr := srv.StartQuickTunnel()
+		if terr != nil {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			_ = srv.Shutdown(shutdownCtx)
+			return fmt.Errorf("quick tunnel: %w", terr)
+		}
+		logger.Info("quick tunnel started (ephemeral)", "url", st.URL, "mcp_url", st.MCPURL)
+		fmt.Fprintf(os.Stderr, "  tunnel:    %s (ephemeral)\n", st.URL)
+		fmt.Fprintf(os.Stderr, "  tunnel MCP:%s\n", " "+st.MCPURL)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
