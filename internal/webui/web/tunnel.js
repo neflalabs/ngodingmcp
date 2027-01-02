@@ -145,18 +145,31 @@ export async function refreshTunnelStatus() {
   }
 }
 
-async function copyField(inputId, label) {
+async function copyField(inputId, btnId, label) {
   const el = $(inputId);
+  const btn = $(btnId);
   const val = el ? el.value.trim() : "";
   if (!val) return;
   try {
-    await copyToClipboard(val);
+    await copyToClipboard(val, el);
+    if (btn) {
+      if (!btn.dataset.origLabel) btn.dataset.origLabel = btn.textContent || "Copy";
+      btn.textContent = "Copied";
+      clearTimeout(btn._copyTimer);
+      btn._copyTimer = setTimeout(() => {
+        btn.textContent = btn.dataset.origLabel || "Copy";
+      }, 1500);
+    }
     showToast(`${label} copied`, "success");
   } catch (_) {
     if (el) {
       el.focus();
       el.select();
+      if (typeof el.setSelectionRange === "function") {
+        el.setSelectionRange(0, el.value.length);
+      }
     }
+    showToast(`Could not copy ${label} — selected for manual copy`, "error");
     setStatus(`Select and copy ${label}`, true);
   }
 }
@@ -289,6 +302,6 @@ export function initTunnelUI() {
   $("btnTunnelDelete")?.addEventListener("click", deleteBinary);
   $("btnTunnelStart")?.addEventListener("click", startTunnel);
   $("btnTunnelStop")?.addEventListener("click", stopTunnel);
-  $("btnTunnelCopyUrl")?.addEventListener("click", () => copyField("tunnelUrlValue", "Tunnel URL"));
-  $("btnTunnelCopyMcp")?.addEventListener("click", () => copyField("tunnelMcpUrlValue", "MCP URL"));
+  $("btnTunnelCopyUrl")?.addEventListener("click", () => copyField("tunnelUrlValue", "btnTunnelCopyUrl", "Tunnel URL"));
+  $("btnTunnelCopyMcp")?.addEventListener("click", () => copyField("tunnelMcpUrlValue", "btnTunnelCopyMcp", "MCP URL"));
 }

@@ -170,25 +170,47 @@ export function setActiveWorkspace(name) {
 
 // --- API ------------------------------------------------------------------
 
-export async function copyToClipboard(text) {
+export async function copyToClipboard(text, targetEl = null) {
+  const value = String(text ?? "");
   if (navigator.clipboard && typeof navigator.clipboard.writeText === "function" && window.isSecureContext) {
-    await navigator.clipboard.writeText(text);
-    return;
+    try {
+      await navigator.clipboard.writeText(value);
+      return;
+    } catch (_) {
+      // Fall through to execCommand fallback (permission denied, unfocused, WebKit).
+    }
   }
+  const mount =
+    (targetEl && typeof targetEl.closest === "function" && targetEl.closest("dialog[open]")) ||
+    document.querySelector("dialog[open]") ||
+    document.body;
+  const prevActive = document.activeElement;
   const ta = document.createElement("textarea");
-  ta.value = String(text ?? "");
+  ta.value = value;
   ta.setAttribute("readonly", "");
   ta.style.position = "fixed";
   ta.style.top = "-9999px";
   ta.style.left = "-9999px";
-  document.body.appendChild(ta);
-  ta.select();
+  ta.style.opacity = "0";
+  mount.appendChild(ta);
   try {
+    if (typeof ta.focus === "function") ta.focus({ preventScroll: true });
+    ta.select();
+    if (typeof ta.setSelectionRange === "function") {
+      ta.setSelectionRange(0, ta.value.length);
+    }
     if (!document.execCommand("copy")) {
       throw new Error("copy command rejected");
     }
   } finally {
     ta.remove();
+    if (prevActive && typeof prevActive.focus === "function") {
+      try {
+        prevActive.focus({ preventScroll: true });
+      } catch (_) {
+        /* ignore focus restore errors */
+      }
+    }
   }
 }
 
