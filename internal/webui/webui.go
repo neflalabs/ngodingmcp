@@ -56,6 +56,7 @@ type UI struct {
 	onAllowSensitive       func(bool)
 	onLockScripts          func(bool)
 	onTrustedProxies       func([]string)
+	onPublicURL            func(string)
 	onClientTokens         func()
 	envFile                string
 	bootstrapMu            sync.Mutex
@@ -147,6 +148,12 @@ func (u *UI) SetTrustedProxies(list []string) error {
 // without a restart.
 func (u *UI) SetOnTrustedProxies(fn func([]string)) {
 	u.onTrustedProxies = fn
+}
+
+// SetOnPublicURL registers a callback invoked whenever publicUrl is updated in
+// Settings, so OAuth issuer derivation updates live without a restart.
+func (u *UI) SetOnPublicURL(fn func(string)) {
+	u.onPublicURL = fn
 }
 
 // SetOnClientTokens registers a callback invoked whenever clientTokens is

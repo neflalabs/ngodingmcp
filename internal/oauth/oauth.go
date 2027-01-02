@@ -289,15 +289,32 @@ func (s *Server) SetEphemeralIssuer(host, issuerURL string) {
 	s.ephemeralMu.Unlock()
 }
 
+// SetPublicURL updates the static OAuth issuer URL at runtime without a server
+// restart. An empty string clears it so the issuer is derived from the request
+// (or the active ephemeral Quick Tunnel override).
+func (s *Server) SetPublicURL(raw string) error {
+	v := strings.TrimSpace(raw)
+	if v != "" {
+		if err := ValidatePublicURL(v); err != nil {
+			return err
+		}
+		v = strings.TrimSuffix(v, "/")
+	}
+	s.ephemeralMu.Lock()
+	s.cfg.PublicURL = v
+	s.ephemeralMu.Unlock()
+	return nil
+}
+
 func (s *Server) Issuer(r *http.Request) string {
 	s.ephemeralMu.RLock()
-	eh, ei := s.ephemeralHost, s.ephemeralIssuer
+	eh, ei, pub := s.ephemeralHost, s.ephemeralIssuer, s.cfg.PublicURL
 	s.ephemeralMu.RUnlock()
 	if eh != "" && ei != "" && strings.EqualFold(strings.TrimSpace(r.Host), eh) {
 		return ei
 	}
-	if s.cfg.PublicURL != "" {
-		return s.cfg.PublicURL
+	if pub != "" {
+		return pub
 	}
 	scheme := "http"
 	if r.TLS != nil {

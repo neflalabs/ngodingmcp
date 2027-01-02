@@ -520,6 +520,9 @@ func (u *UI) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			u.onTrustedProxies(liveTrustedProxies)
 		}
 	}
+	if in.PublicURL != nil && u.onPublicURL != nil {
+		u.onPublicURL(saved.PublicURL)
+	}
 	if in.Token != nil && u.auth != nil {
 		u.auth.SetToken(saved.Token)
 	}

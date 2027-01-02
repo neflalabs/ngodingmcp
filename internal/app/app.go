@@ -317,6 +317,14 @@ func New(cfg Config) (_ *Server, retErr error) {
 			}
 		}
 	})
+	ui.SetOnPublicURL(func(raw string) {
+		if oauthServer == nil {
+			return
+		}
+		if oerr := oauthServer.SetPublicURL(raw); oerr != nil && logger != nil {
+			logger.Warn("publicUrl update ignored for OAuth", "err", oerr)
+		}
+	})
 	ui.SetOnClientTokens(syncClientTokens)
 	mux := http.NewServeMux()
 	ui.RegisterOnboardingRoutes(mux)
