@@ -290,7 +290,7 @@ func (m *Manager) Status() Status {
 		st.LatestVersion = rel.TagName
 		st.PublishedAt = rel.PublishedAt
 		st.ReleaseURL = rel.HTMLURL
-		st.ReleaseNotes = trimNotes(rel.Body, 4096)
+		st.ReleaseNotes = trimNotes(rel.Body, 32768)
 		if a := findAsset(rel, assetName); a != nil {
 			st.AssetSize = a.Size
 		}

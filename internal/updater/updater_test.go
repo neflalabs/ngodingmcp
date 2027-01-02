@@ -364,3 +364,27 @@ func TestStatusCachesInUnitAndResolveExe(t *testing.T) {
 		t.Fatalf("resolveExe called %d times, want 1", resolveCalls)
 	}
 }
+
+func TestTrimNotesMatchesManifestBudget(t *testing.T) {
+	body := make([]byte, 8192)
+	for i := range body {
+		body[i] = 'a'
+	}
+	got := trimNotes(string(body), 32768)
+	if len(got) != 8192 {
+		t.Fatalf("len(trimNotes(8KB, 32KB)) = %d, want 8192 (must not truncate at 4096)", len(got))
+	}
+	m := New(Options{
+		CurrentInfo: func() buildinfo.Info { return buildinfo.Info{Base: "v2027.01.0"} },
+		GOOS:        "linux",
+		GOARCH:      "amd64",
+		InUnit:      func() bool { return false },
+		ResolveExe:  func() (string, error) { return "", nil },
+	})
+	m.mu.Lock()
+	m.latest = &githubRelease{TagName: "v2027.01.1", Body: string(body)}
+	m.mu.Unlock()
+	if st := m.Status(); len(st.ReleaseNotes) != 8192 {
+		t.Fatalf("Status().ReleaseNotes truncated to %d bytes, want 8192", len(st.ReleaseNotes))
+	}
+}

@@ -10,8 +10,104 @@ let pollTimer = null;
 let progressPollTimer = null;
 let checkCooldownUntil = 0;
 let checkCooldownTimer = null;
+let lastRenderedNotesKey = "";
 
 const CHECK_COOLDOWN_MS = 30000;
+
+function safeReleaseURL(raw) {
+  if (!raw || typeof raw !== "string") return "";
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol === "http:" || u.protocol === "https:") {
+      return u.href;
+    }
+  } catch (_) {
+    // Reject relative or malformed URLs.
+  }
+  return "";
+}
+
+function appendInlineMarkdown(parent, text) {
+  const tokenRe = /(\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*]+)\*\*|`([^`]+)`|_([^_]+)_)/g;
+  let last = 0;
+  let match;
+  while ((match = tokenRe.exec(text)) !== null) {
+    if (match.index > last) {
+      parent.appendChild(document.createTextNode(text.slice(last, match.index)));
+    }
+    if (match[2] !== undefined && match[3] !== undefined) {
+      const safeHref = safeReleaseURL(match[3]);
+      if (safeHref) {
+        const a = document.createElement("a");
+        a.href = safeHref;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = match[2];
+        parent.appendChild(a);
+      } else {
+        parent.appendChild(document.createTextNode(match[2]));
+      }
+    } else if (match[4] !== undefined) {
+      const strong = document.createElement("strong");
+      strong.textContent = match[4];
+      parent.appendChild(strong);
+    } else if (match[5] !== undefined) {
+      const code = document.createElement("code");
+      code.textContent = match[5];
+      parent.appendChild(code);
+    } else if (match[6] !== undefined) {
+      const em = document.createElement("em");
+      em.textContent = match[6];
+      parent.appendChild(em);
+    }
+    last = tokenRe.lastIndex;
+  }
+  if (last < text.length) {
+    parent.appendChild(document.createTextNode(text.slice(last)));
+  }
+}
+
+function renderReleaseNotesDOM(container, text) {
+  container.textContent = "";
+  const lines = String(text || "").split(/\r?\n/);
+  let currentList = null;
+  const flushList = () => {
+    if (currentList) {
+      container.appendChild(currentList);
+      currentList = null;
+    }
+  };
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      flushList();
+      continue;
+    }
+    const headingMatch = line.match(/^#{2,4}\s+(.+)$/);
+    if (headingMatch) {
+      flushList();
+      const h = document.createElement("h4");
+      appendInlineMarkdown(h, headingMatch[1]);
+      container.appendChild(h);
+      continue;
+    }
+    const bulletMatch = line.match(/^[-*]\s+(.+)$/);
+    if (bulletMatch) {
+      if (!currentList) {
+        currentList = document.createElement("ul");
+      }
+      const li = document.createElement("li");
+      appendInlineMarkdown(li, bulletMatch[1]);
+      currentList.appendChild(li);
+      continue;
+    }
+    flushList();
+    const p = document.createElement("p");
+    appendInlineMarkdown(p, line);
+    container.appendChild(p);
+  }
+  flushList();
+}
 
 function updateCheckButtonCooldown() {
   const btn = $("btnCheckUpdates");
@@ -253,11 +349,30 @@ function renderUpdateUI(st) {
   }
 
   if (notesBox && notesBody && notesTitle) {
-    const showNotes = Boolean(st.updateAvailable && st.releaseNotes);
+    const releaseHref = safeReleaseURL(st.releaseURL);
+    const hasNotes = Boolean(st.releaseNotes && st.releaseNotes.trim());
+    const showNotes = Boolean(st.updateAvailable && (hasNotes || releaseHref));
     notesBox.classList.toggle("hidden", !showNotes);
+    const notesLink = $("updateNotesLink");
+    if (notesLink) {
+      if (releaseHref) {
+        notesLink.href = releaseHref;
+        notesLink.classList.remove("hidden");
+      } else {
+        notesLink.removeAttribute("href");
+        notesLink.classList.add("hidden");
+      }
+    }
     if (showNotes) {
       notesTitle.textContent = "Release notes · " + (st.latestVersion || "");
-      notesBody.textContent = st.releaseNotes;
+      const bodyText = hasNotes ? st.releaseNotes : "Release notes are available on GitHub.";
+      const notesKey = (st.latestVersion || "") + "\0" + bodyText;
+      if (notesKey !== lastRenderedNotesKey) {
+        lastRenderedNotesKey = notesKey;
+        renderReleaseNotesDOM(notesBody, bodyText);
+      }
+    } else {
+      lastRenderedNotesKey = "";
     }
   }
 

@@ -33,7 +33,7 @@ UNIT_FILE := $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/systemd/user/ngodingmcp.se
 TASKDEV_CLI ?= $(or $(XDG_CONFIG_HOME),$(HOME)/.config)/ngodingmcp/skills/taskdev/scripts/taskdev_cli.py
 TASKDEV_ROOT ?= TaskDev
 
-.PHONY: help build release version restart clean \
+.PHONY: help build release version restart clean changelog \
 	fmt vet lint test test-race test-js check \
 	deps-check deps-update \
 	tools-update tools-budget \
@@ -61,6 +61,9 @@ release: ## Cross-compile release binaries into dist/
 
 version: build ## Build and print embedded version
 	./$(BINARY) version
+
+changelog: ## Update CHANGELOG.md from v20* tags (preserves ## [Unreleased])
+	go run ./scripts/changelog --update-file CHANGELOG.md
 
 restart: ## Restart ngodingmcp.service safely via CLI hook
 	./$(BINARY) restart

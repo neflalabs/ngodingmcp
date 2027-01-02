@@ -1117,14 +1117,62 @@ progress.stats-bar::-moz-progress-bar {
   margin-bottom: 12px;
   background: var(--bg);
 }
+.update-notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.update-notes-ext {
+  font-size: 11.5px;
+  color: var(--accent, #6ea8fe);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.update-notes-ext:hover {
+  text-decoration: underline;
+}
 .update-notes-body {
   margin: 8px 0 0;
-  white-space: pre-wrap;
-  font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--muted);
-  max-height: 160px;
+  max-height: 220px;
   overflow-y: auto;
+}
+.update-notes-body h4 {
+  margin: 10px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+.update-notes-body h4:first-child {
+  margin-top: 0;
+}
+.update-notes-body ul {
+  margin: 0 0 6px;
+  padding-left: 18px;
+}
+.update-notes-body li {
+  margin: 2px 0;
+}
+.update-notes-body p {
+  margin: 6px 0 0;
+}
+.update-notes-body code {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--bg-2);
+  color: var(--text);
+}
+.update-notes-body a {
+  color: var(--accent, #6ea8fe);
+  text-decoration: none;
+}
+.update-notes-body a:hover {
+  text-decoration: underline;
 }
 .update-details {
   border: 1px solid var(--border);

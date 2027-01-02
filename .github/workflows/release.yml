@@ -9,6 +9,8 @@ on:
     paths-ignore:
       - "docs/**"
       - "README.md"
+      - "README.id.md"
+      - "CHANGELOG.md"
   workflow_dispatch:
     inputs:
       version:
@@ -111,12 +113,18 @@ jobs:
       - name: Verify embedded version
         run: ./dist/ngodingmcp-linux-amd64 version
 
+      - name: Generate release notes
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: go run ./scripts/changelog --release --version "${{ steps.calver.outputs.version }}" --out /tmp/release-notes.md
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.calver.outputs.version }}
           name: ${{ steps.calver.outputs.version }}
-          generate_release_notes: true
+          body_path: /tmp/release-notes.md
+          generate_release_notes: false
           files: dist/*
 
       - name: Generate and sign release manifest
