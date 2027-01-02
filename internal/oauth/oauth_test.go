@@ -290,7 +290,12 @@ func TestFullAuthorizationFlow(t *testing.T) {
 		t.Fatalf("refresh token was not rotated")
 	}
 
-	// Reusing the old refresh token must fail.
+	// Reusing the old refresh token after the grace window must fail.
+	s.mu.Lock()
+	ge := s.refreshGrace[string(hashSecret(refresh))]
+	ge.exp = time.Now().Add(-time.Second)
+	s.refreshGrace[string(hashSecret(refresh))] = ge
+	s.mu.Unlock()
 	rf.Set("refresh_token", refresh)
 	req = httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/oauth/token", strings.NewReader(rf.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -792,8 +797,94 @@ func exchangeRefreshToken(t *testing.T, s *Server, clientID, refresh string) (ma
 	return decodeJSON(t, res), res.StatusCode
 }
 
+func TestRefreshTokenGraceWindowReturnsSuccessor(t *testing.T) {
+	s := newTestServer(t)
+	clientID, r1 := issueRefreshToken(t, s)
+
+	m2, code2 := exchangeRefreshToken(t, s, clientID, r1)
+	if code2 != http.StatusOK {
+		t.Fatalf("first rotation: status %d: %v", code2, m2)
+	}
+	r2, _ := m2["refresh_token"].(string)
+	a2, _ := m2["access_token"].(string)
+
+	// Retry of r1 from the same client/resource within the grace window
+	// returns the same successor without revoking the family.
+	mRetry, codeRetry := exchangeRefreshToken(t, s, clientID, r1)
+	if codeRetry != http.StatusOK {
+		t.Fatalf("retry within grace window: status %d: %v", codeRetry, mRetry)
+	}
+	if got, _ := mRetry["refresh_token"].(string); got != r2 {
+		t.Fatalf("grace retry refresh_token = %q, want %q", got, r2)
+	}
+	if got, _ := mRetry["access_token"].(string); got != a2 {
+		t.Fatalf("grace retry access_token mismatch")
+	}
+
+	// Successor r2 remains usable after grace retry.
+	m3, code3 := exchangeRefreshToken(t, s, clientID, r2)
+	if code3 != http.StatusOK {
+		t.Fatalf("successor after grace retry: status %d: %v", code3, m3)
+	}
+	// Once r2 is rotated, r1 is no longer within grace for a live successor.
+	if _, codeLate := exchangeRefreshToken(t, s, clientID, r1); codeLate != http.StatusBadRequest {
+		t.Fatalf("replay of r1 after r2 rotated: status %d, want 400", codeLate)
+	}
+	r3, _ := m3["refresh_token"].(string)
+	if _, codeR3 := exchangeRefreshToken(t, s, clientID, r3); codeR3 != http.StatusBadRequest {
+		t.Fatalf("r3 after replay detection: status %d, want 400 (family revoked)", codeR3)
+	}
+}
+
+func TestRefreshTokenAfterGraceWindowRevokesFamily(t *testing.T) {
+	s := newTestServer(t)
+	clientID, r1 := issueRefreshToken(t, s)
+
+	m2, code2 := exchangeRefreshToken(t, s, clientID, r1)
+	if code2 != http.StatusOK {
+		t.Fatalf("rotation: status %d: %v", code2, m2)
+	}
+	r2, _ := m2["refresh_token"].(string)
+
+	// Expire the in-memory grace entry to simulate replay after grace TTL.
+	key := string(hashSecret(r1))
+	s.mu.Lock()
+	ge := s.refreshGrace[key]
+	ge.exp = time.Now().Add(-time.Second)
+	s.refreshGrace[key] = ge
+	s.mu.Unlock()
+
+	if _, codeReplay := exchangeRefreshToken(t, s, clientID, r1); codeReplay != http.StatusBadRequest {
+		t.Fatalf("replay after grace expiry: status %d, want 400", codeReplay)
+	}
+	if _, codeR2 := exchangeRefreshToken(t, s, clientID, r2); codeR2 != http.StatusBadRequest {
+		t.Fatalf("successor after post-grace replay: status %d, want 400 (family revoked)", codeR2)
+	}
+}
+
+func TestRefreshTokenGraceWindowRejectsDifferentClient(t *testing.T) {
+	s := newTestServer(t)
+	clientID, r1 := issueRefreshToken(t, s)
+	otherClient := registerClient(t, s, "http://127.0.0.1:3001/callback")
+	otherID, _ := otherClient["client_id"].(string)
+
+	m2, code2 := exchangeRefreshToken(t, s, clientID, r1)
+	if code2 != http.StatusOK {
+		t.Fatalf("rotation: status %d: %v", code2, m2)
+	}
+	r2, _ := m2["refresh_token"].(string)
+
+	if _, codeOther := exchangeRefreshToken(t, s, otherID, r1); codeOther != http.StatusBadRequest {
+		t.Fatalf("grace retry from different client: status %d, want 400", codeOther)
+	}
+	if _, codeR2 := exchangeRefreshToken(t, s, clientID, r2); codeR2 != http.StatusBadRequest {
+		t.Fatalf("successor after cross-client replay: status %d, want 400 (family revoked)", codeR2)
+	}
+}
+
 func TestRefreshTokenReplayRevokesFamily(t *testing.T) {
 	s := newTestServer(t)
+	s.refreshGraceTTL = 0 // test strict post-grace replay revocation
 	client := registerClient(t, s, "http://127.0.0.1:3000/callback")
 	clientID, _ := client["client_id"].(string)
 	verifier, challenge := pkcePair(t)
@@ -875,6 +966,7 @@ func (w *replayWriter) WriteHeader(code int) {
 
 func TestConcurrentRefreshReplayRevokesFamily(t *testing.T) {
 	s := newTestServer(t)
+	s.refreshGraceTTL = 0 // test strict post-grace replay revocation
 	clientID, r1 := issueRefreshToken(t, s)
 
 	entered := make(chan struct{})

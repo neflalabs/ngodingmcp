@@ -76,13 +76,16 @@ type Server struct {
 	// trustedMu guards trusted so SetTrustedProxies can update it live.
 	trustedMu sync.RWMutex
 
-	mu         sync.Mutex
-	authCodes  map[string]*authCode
-	refresh    map[string]*refreshToken
-	csrfTokens map[string]csrfEntry
-	consumed   map[string]consumedGrant
-	regWindow  map[string][]time.Time
-	lastSweep  time.Time
+	mu           sync.Mutex
+	authCodes    map[string]*authCode
+	refresh      map[string]*refreshToken
+	csrfTokens   map[string]csrfEntry
+	consumed     map[string]consumedGrant
+	refreshGrace map[string]refreshGraceEntry
+	regWindow    map[string][]time.Time
+	lastSweep    time.Time
+
+	refreshGraceTTL time.Duration
 
 	statePath string
 	tokenSink TokenSink
@@ -131,6 +134,21 @@ type csrfEntry struct {
 type consumedGrant struct {
 	grant string
 	exp   time.Time
+}
+
+// refreshGraceEntry caches the successor response of a just-rotated refresh
+// token in memory only, so concurrent refreshes or transient retries from the
+// same client return the same successor instead of revoking the family.
+type refreshGraceEntry struct {
+	clientID    string
+	resource    string
+	grant       string
+	nextKey     string
+	accessToken string
+	refresh     string
+	scope       string
+	expiresIn   int64
+	exp         time.Time
 }
 
 // New loads or creates the persisted OAuth state. A missing state file is the
@@ -227,10 +245,12 @@ func New(cfg Config) (*Server, error) {
 		statePath:  p,
 		tokenSink:  cfg.TokenSink,
 		trusted:    trusted,
-		authCodes:  map[string]*authCode{},
-		refresh:    refresh,
-		csrfTokens: map[string]csrfEntry{},
-		consumed:   consumed,
+		authCodes:       map[string]*authCode{},
+		refresh:         refresh,
+		csrfTokens:      map[string]csrfEntry{},
+		consumed:        consumed,
+		refreshGrace:    map[string]refreshGraceEntry{},
+		refreshGraceTTL: defaultRefreshGraceTTL,
 	}
 	for _, c := range persisted.Clients {
 		s.clients[c.ClientID] = c
@@ -377,8 +397,9 @@ func (s *Server) sessionKey(r *http.Request) string {
 }
 
 const (
-	sweepMinInterval   = 15 * time.Second
-	sweepForceMapLimit = 256
+	sweepMinInterval       = 15 * time.Second
+	sweepForceMapLimit     = 256
+	defaultRefreshGraceTTL = 30 * time.Second
 )
 
 // sweepExpiredLocked evicts expired authorization codes, refresh tokens, CSRF
@@ -390,7 +411,8 @@ func (s *Server) sweepExpiredLocked(now time.Time) {
 		if len(s.authCodes) < sweepForceMapLimit &&
 			len(s.refresh) < sweepForceMapLimit &&
 			len(s.csrfTokens) < sweepForceMapLimit &&
-			len(s.consumed) < sweepForceMapLimit {
+			len(s.consumed) < sweepForceMapLimit &&
+			len(s.refreshGrace) < sweepForceMapLimit {
 			return
 		}
 	}
@@ -413,6 +435,11 @@ func (s *Server) sweepExpiredLocked(now time.Time) {
 	for k, cg := range s.consumed {
 		if now.After(cg.exp) {
 			delete(s.consumed, k)
+		}
+	}
+	for k, ge := range s.refreshGrace {
+		if !now.Before(ge.exp) {
+			delete(s.refreshGrace, k)
 		}
 	}
 }

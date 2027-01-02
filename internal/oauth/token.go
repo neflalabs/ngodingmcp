@@ -68,7 +68,9 @@ func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	switch form.Get("grant_type") {
+	grantType := form.Get("grant_type")
+	s.logger.Info("oauth token request", "grant_type", grantType, "clientID", strings.TrimSpace(form.Get("client_id")))
+	switch grantType {
 	case "authorization_code":
 		s.handleAuthorizationCodeGrant(w, r, form)
 	case "refresh_token":
@@ -276,6 +278,25 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 	}
 	rt, ok := s.refresh[key]
 	if !ok {
+		// Allow idempotent retries from the same client/resource within the
+		// short in-memory grace window while the successor token is still live.
+		if ge, inGrace := s.refreshGrace[key]; inGrace && now.Before(ge.exp) {
+			if ge.clientID == clientID && ge.resource == resource {
+				if _, successorLive := s.refresh[ge.nextKey]; successorLive {
+					s.mu.Unlock()
+					s.logger.Info("refresh token reused within grace window; returned successor", "clientID", clientID)
+					writeJSON(w, http.StatusOK, map[string]any{
+						"access_token":  ge.accessToken,
+						"token_type":    "Bearer",
+						"expires_in":    ge.expiresIn,
+						"scope":         ge.scope,
+						"refresh_token": ge.refresh,
+					})
+					return
+				}
+			}
+			delete(s.refreshGrace, key)
+		}
 		// A refresh token that was already used is evidence of theft
 		// (RFC 6819 §5.2.2.3): revoke its whole family, so the attacker's
 		// successor tokens die too.
@@ -288,6 +309,11 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 				if t.grant == cg.grant {
 					revokedEntries[k] = t
 					delete(s.refresh, k)
+				}
+			}
+			for k, ge := range s.refreshGrace {
+				if ge.grant == cg.grant {
+					delete(s.refreshGrace, k)
 				}
 			}
 			if len(revokedEntries) > 0 {
@@ -418,7 +444,24 @@ func (s *Server) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request,
 	s.consumed[key] = consumedGrant{grant: rt.grant, exp: now.Add(refreshTokenTTL)}
 
 	scope := rt.scope
+	expiresIn := int64(accessTokenTTL / time.Second)
 	s.storeRefreshTokenLocked(clientID, scope, rt.grant, nextRefresh, rt.sessionID, now)
+	if s.refreshGraceTTL > 0 {
+		if s.refreshGrace == nil {
+			s.refreshGrace = make(map[string]refreshGraceEntry)
+		}
+		s.refreshGrace[key] = refreshGraceEntry{
+			clientID:    clientID,
+			resource:    resource,
+			grant:       rt.grant,
+			nextKey:     nextKey,
+			accessToken: access,
+			refresh:     nextRefresh,
+			scope:       scope,
+			expiresIn:   expiresIn,
+			exp:         now.Add(s.refreshGraceTTL),
+		}
+	}
 	snap, snapErr := s.snapshotStateLocked()
 	s.mu.Unlock()
 	if snapErr != nil {
@@ -456,6 +499,7 @@ func (s *Server) rollbackRefreshRotation(oldKey, nextKey, clientID string, rt *r
 	} else {
 		delete(s.consumed, oldKey)
 	}
+	delete(s.refreshGrace, oldKey)
 	if c, ok := s.clients[clientID]; ok {
 		c.LastUsedAt = prevLastUsed
 		s.clients[clientID] = c
