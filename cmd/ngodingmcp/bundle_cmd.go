@@ -17,8 +17,9 @@ import (
 func runExportCommand(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("export", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	defaultOut := fmt.Sprintf("ngodingmcp-portable-%s.tar.gz", time.Now().UTC().Format("20060102"))
+	defaultOut := fmt.Sprintf("ngodingmcp-backup-%s.tar.gz", time.Now().UTC().Format("20060102"))
 	outPath := fs.String("out", defaultOut, "output .tar.gz bundle path")
+	modeStr := fs.String("mode", "", "archive mode: full or portable (schema 2 SQLite snapshot; empty for legacy schema 1)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -26,12 +27,21 @@ func runExportCommand(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "error: unexpected argument %q\n", fs.Arg(0))
 		return 2
 	}
-	rep, err := bundle.Export(bundle.ExportOptions{OutPath: *outPath})
+	mode := bundle.Mode(strings.ToLower(strings.TrimSpace(*modeStr)))
+	if mode != "" && mode != bundle.ModeFull && mode != bundle.ModePortable {
+		fmt.Fprintf(stderr, "error: invalid --mode %q (want full or portable)\n", *modeStr)
+		return 2
+	}
+	rep, err := bundle.Export(bundle.ExportOptions{OutPath: *outPath, Mode: mode})
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "Exported portable bundle to %s (%d bytes, mode 0600)\n", rep.OutPath, rep.Bytes)
+	label := "portable bundle"
+	if rep.Schema == bundle.SnapshotSchemaVersion {
+		label = fmt.Sprintf("schema %d %s backup", rep.Schema, rep.Mode)
+	}
+	fmt.Fprintf(stdout, "Exported %s to %s (%d bytes, mode 0600)\n", label, rep.OutPath, rep.Bytes)
 	fmt.Fprintf(stdout, "Included files (%d): %s\n", len(rep.Files), strings.Join(rep.Files, ", "))
 	if len(rep.Skipped) > 0 {
 		fmt.Fprintf(stdout, "Skipped (%d): %s\n", len(rep.Skipped), strings.Join(rep.Skipped, ", "))
@@ -49,7 +59,9 @@ func runImportCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 	dryRun := fs.Bool("dry-run", false, "validate and preview changes without modifying disk")
 	yes := fs.Bool("yes", false, "skip confirmation prompt")
 	shortY := fs.Bool("y", false, "alias for --yes")
-	newIdentity := fs.Bool("new-identity", false, "skip oauth.json (use when cloning to a second live machine)")
+	modeStr := fs.String("mode", string(bundle.ModePortable), "restore mode: portable (default) or full (requires schema 2 full archive)")
+	includeEnv := fs.Bool("include-env", true, "restore env file if present in archive")
+	newIdentity := fs.Bool("new-identity", false, "skip oauth.json / OAuth tokens (use when cloning to a second live machine)")
 	keepAuth := fs.Bool("keep-local-auth", false, "preserve local token, adminPasswordHash, and clientTokens")
 	keepNet := fs.Bool("keep-local-network", false, "preserve local addr, publicUrl, and trustedProxies")
 	if err := fs.Parse(args); err != nil {
@@ -59,6 +71,11 @@ func runImportCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 		fmt.Fprintln(stderr, "usage: ngodingmcp import [flags] <bundle.tar.gz>")
 		return 2
 	}
+	restoreMode := bundle.Mode(strings.ToLower(strings.TrimSpace(*modeStr)))
+	if restoreMode != bundle.ModePortable && restoreMode != bundle.ModeFull {
+		fmt.Fprintf(stderr, "error: invalid --mode %q (want portable or full)\n", *modeStr)
+		return 2
+	}
 	archivePath := fs.Arg(0)
 
 	info, err := bundle.Inspect(archivePath)
@@ -66,8 +83,12 @@ func runImportCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "Bundle: %s (schema %d, created %s, version %s)\n",
-		archivePath, info.Manifest.Schema, info.Manifest.CreatedAt.Format(time.RFC3339), info.Manifest.Version)
+	fmt.Fprintf(stdout, "Bundle: %s (schema %d, mode %s, canFull=%v, created %s, version %s)\n",
+		archivePath, info.Manifest.Schema, info.Mode, info.CanFull, info.Manifest.CreatedAt.Format(time.RFC3339), info.Manifest.Version)
+	if info.Manifest.Schema == bundle.SnapshotSchemaVersion {
+		fmt.Fprintf(stdout, "Snapshot: workspaces=%d apiKeys=%d oauthTokens=%d auditEvents=%d env=%v\n",
+			info.Workspaces, info.APIKeys, info.OAuthTokens, info.AuditEvents, info.HasEnv)
+	}
 	fmt.Fprintf(stdout, "Files (%d): %s\n", len(info.Files), strings.Join(info.Files, ", "))
 	if len(info.Skills) > 0 {
 		fmt.Fprintf(stdout, "Skills (%d): %s\n", len(info.Skills), strings.Join(info.Skills, ", "))
@@ -98,6 +119,8 @@ func runImportCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 	rep, err := bundle.Import(bundle.ImportOptions{
 		ArchivePath:      archivePath,
 		DryRun:           *dryRun,
+		Mode:             restoreMode,
+		IncludeEnv:       includeEnv,
 		NewIdentity:      *newIdentity,
 		KeepLocalAuth:    *keepAuth,
 		KeepLocalNetwork: *keepNet,
@@ -120,6 +143,9 @@ func runImportCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 	}
 	if rep.BackupDir != "" {
 		fmt.Fprintf(stdout, "Backup saved at: %s\n", rep.BackupDir)
+	}
+	if rep.BackupDB != "" {
+		fmt.Fprintf(stdout, "Pre-restore DB backup saved at: %s\n", rep.BackupDB)
 	}
 	if rep.RootEmpty {
 		fmt.Fprintln(stdout, "Reminder: workspace root is empty. Pass --root <dir> on startup or register workspaces in Web UI.")

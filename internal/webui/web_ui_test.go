@@ -67,9 +67,9 @@ func TestResponsiveUIAssets(t *testing.T) {
 
 	appJS := get("/static/app.js")
 	toolsJS := get("/static/tools.js")
-	// Stats tables must scroll horizontally inside the modal.
-	if strings.Count(toolsJS, `class="table-scroll"`) < 2 {
-		t.Error("stats tables are not wrapped in .table-scroll")
+	// Stats breakdown and largest files use responsive card lists (no horizontal table scroll).
+	if !strings.Contains(toolsJS, `class="stats-ext-list"`) || !strings.Contains(toolsJS, `class="stats-files-list"`) {
+		t.Error("tools.js missing responsive stats card lists (.stats-ext-list / .stats-files-list)")
 	}
 	// Every dialog.modal closes on backdrop click.
 	if !strings.Contains(appJS, `querySelectorAll("dialog.modal")`) {

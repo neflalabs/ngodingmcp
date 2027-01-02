@@ -30,19 +30,35 @@ import (
 )
 
 const (
-	// SchemaVersion is the current bundle manifest schema.
+	// SchemaVersion is the legacy JSON bundle manifest schema (1).
 	SchemaVersion = 1
+	// SnapshotSchemaVersion is the unified SQLite-snapshot bundle manifest schema (2).
+	SnapshotSchemaVersion = 2
 	// ManifestFile is the metadata file inside the archive.
 	ManifestFile = "manifest.json"
-	// PortableConfigFile is the workspace-stripped config.json inside the archive.
+	// PortableConfigFile is the workspace-stripped config.json inside schema 1 archives.
 	PortableConfigFile = "config.portable.json"
+	// SnapshotDBFile is the SQLite snapshot filename inside schema 2 archives.
+	SnapshotDBFile = store.DefaultDBFile
 
-	// MaxFileBytes bounds any single file extracted from an untrusted bundle.
+	// MaxFileBytes bounds any single non-DB file extracted from an untrusted bundle.
 	MaxFileBytes = 8 << 20 // 8 MiB
+	// MaxDBFileBytes bounds the ngodingmcp.db SQLite snapshot inside a schema 2 archive.
+	MaxDBFileBytes = 256 << 20 // 256 MiB
 	// MaxTotalBytes bounds total uncompressed bytes extracted from a bundle.
-	MaxTotalBytes = 64 << 20 // 64 MiB
+	MaxTotalBytes = 320 << 20 // 320 MiB
 	// MaxEntries bounds the number of archive entries accepted.
 	MaxEntries = 512
+)
+
+// Mode identifies whether a schema 2 bundle is a full snapshot or a portable config-only copy.
+type Mode string
+
+const (
+	// ModeFull includes the complete SQLite database (workspaces + runtime tables).
+	ModeFull Mode = "full"
+	// ModePortable strips local workspace paths and runtime tables.
+	ModePortable Mode = "portable"
 )
 
 var (
@@ -55,6 +71,7 @@ var (
 var allowedRootFiles = map[string]bool{
 	ManifestFile:       true,
 	PortableConfigFile: true,
+	SnapshotDBFile:     true,
 	"keys.json":        true,
 	"oauth.json":       true,
 	"env":              true,
@@ -63,6 +80,7 @@ var allowedRootFiles = map[string]bool{
 // Manifest describes the contents and SHA-256 digests of a portable bundle.
 type Manifest struct {
 	Schema    int               `json:"schema"`
+	Mode      Mode              `json:"mode,omitempty"`
 	CreatedAt time.Time         `json:"createdAt"`
 	Version   string            `json:"version"`
 	Files     map[string]string `json:"files"`
@@ -71,13 +89,17 @@ type Manifest struct {
 
 // ExportOptions configures Export.
 type ExportOptions struct {
-	ConfigDir string // defaults to config.Dir()
-	OutPath   string // destination .tar.gz path
+	ConfigDir string       // defaults to config.Dir()
+	OutPath   string       // destination .tar.gz path
+	Mode      Mode         // "" keeps legacy schema 1; ModeFull/ModePortable writes schema 2 SQLite snapshot
+	Store     *store.Store // optional active store handle for consistent schema 2 snapshot
 }
 
 // ExportReport summarizes a completed export.
 type ExportReport struct {
 	OutPath  string   `json:"outPath"`
+	Schema   int      `json:"schema"`
+	Mode     Mode     `json:"mode,omitempty"`
 	Files    []string `json:"files"`
 	Skipped  []string `json:"skipped,omitempty"`
 	Warnings []string `json:"warnings,omitempty"`
@@ -86,14 +108,20 @@ type ExportReport struct {
 
 // InspectReport summarizes a validated bundle without writing to disk.
 type InspectReport struct {
-	Manifest   Manifest `json:"manifest"`
-	Files      []string `json:"files"`
-	Skills     []string `json:"skills,omitempty"`
-	Warnings   []string `json:"warnings,omitempty"`
-	HasSecrets bool     `json:"hasSecrets"`
-	HasOAuth   bool     `json:"hasOAuth"`
-	HasKeys    bool     `json:"hasKeys"`
-	HasEnv     bool     `json:"hasEnv"`
+	Manifest    Manifest `json:"manifest"`
+	Mode        Mode     `json:"mode"`
+	CanFull     bool     `json:"canFull"`
+	Files       []string `json:"files"`
+	Skills      []string `json:"skills,omitempty"`
+	Warnings    []string `json:"warnings,omitempty"`
+	HasSecrets  bool     `json:"hasSecrets"`
+	HasOAuth    bool     `json:"hasOAuth"`
+	HasKeys     bool     `json:"hasKeys"`
+	HasEnv      bool     `json:"hasEnv"`
+	Workspaces  int      `json:"workspaces,omitempty"`
+	APIKeys     int      `json:"apiKeys,omitempty"`
+	OAuthTokens int      `json:"oauthTokens,omitempty"`
+	AuditEvents int      `json:"auditEvents,omitempty"`
 }
 
 // ImportOptions configures Import.
@@ -101,9 +129,11 @@ type ImportOptions struct {
 	ConfigDir        string // defaults to config.Dir()
 	ArchivePath      string
 	DryRun           bool
-	NewIdentity      bool // skip oauth.json for cloned machines
-	KeepLocalAuth    bool // preserve local token, adminPasswordHash, and clientTokens
-	KeepLocalNetwork bool // preserve local addr, publicUrl, trustedProxies
+	Mode             Mode  // "" defaults to ModePortable; ModeFull requires schema 2 full archive
+	IncludeEnv       *bool // nil defaults to true
+	NewIdentity      bool  // skip oauth.json / oauth tokens for cloned machines
+	KeepLocalAuth    bool  // preserve local token, adminPasswordHash, and clientTokens
+	KeepLocalNetwork bool  // preserve local addr, publicUrl, trustedProxies
 	// ServerRunning, when non-nil and returning true, aborts Import before touching disk.
 	ServerRunning func() bool
 }
@@ -111,10 +141,12 @@ type ImportOptions struct {
 // ImportReport summarizes an import (or dry-run preview).
 type ImportReport struct {
 	DryRun        bool     `json:"dryRun"`
+	Mode          Mode     `json:"mode,omitempty"`
 	Imported      []string `json:"imported"`
 	Skipped       []string `json:"skipped,omitempty"`
 	Warnings      []string `json:"warnings,omitempty"`
 	BackupDir     string   `json:"backupDir,omitempty"`
+	BackupDB      string   `json:"backupDB,omitempty"`
 	RootEmpty     bool     `json:"rootEmpty"`
 	SkillsChanged []string `json:"skillsChanged,omitempty"`
 }
@@ -175,6 +207,9 @@ func validateEntryName(raw string) (string, error) {
 // optional keys.json, oauth.json, filtered env, and regular files under skills/.
 // The output archive is written atomically with mode 0600.
 func Export(opts ExportOptions) (ExportReport, error) {
+	if opts.Mode != "" {
+		return exportSnapshotV2(opts)
+	}
 	cfgDir, err := resolveConfigDir(opts.ConfigDir)
 	if err != nil {
 		return ExportReport{}, err
@@ -441,15 +476,19 @@ func readAndValidateArchive(archivePath string) (Manifest, map[string]archiveEnt
 		if _, dup := entries[cleanName]; dup {
 			return Manifest{}, nil, fmt.Errorf("%w: duplicate entry %q", ErrInvalidBundle, cleanName)
 		}
-		if hdr.Size < 0 || hdr.Size > MaxFileBytes {
-			return Manifest{}, nil, fmt.Errorf("%w: entry %q exceeds max size (%d bytes)", ErrInvalidBundle, cleanName, MaxFileBytes)
+		limit := int64(MaxFileBytes)
+		if cleanName == SnapshotDBFile {
+			limit = int64(MaxDBFileBytes)
 		}
-		data, err := io.ReadAll(io.LimitReader(tr, MaxFileBytes+1))
+		if hdr.Size < 0 || hdr.Size > limit {
+			return Manifest{}, nil, fmt.Errorf("%w: entry %q exceeds max size (%d bytes)", ErrInvalidBundle, cleanName, limit)
+		}
+		data, err := io.ReadAll(io.LimitReader(tr, limit+1))
 		if err != nil {
 			return Manifest{}, nil, fmt.Errorf("%w: read %q: %v", ErrInvalidBundle, cleanName, err)
 		}
-		if int64(len(data)) > MaxFileBytes {
-			return Manifest{}, nil, fmt.Errorf("%w: entry %q exceeds max size (%d bytes)", ErrInvalidBundle, cleanName, MaxFileBytes)
+		if int64(len(data)) > limit {
+			return Manifest{}, nil, fmt.Errorf("%w: entry %q exceeds max size (%d bytes)", ErrInvalidBundle, cleanName, limit)
 		}
 		totalBytes += int64(len(data))
 		if totalBytes > MaxTotalBytes {
@@ -470,11 +509,20 @@ func readAndValidateArchive(archivePath string) (Manifest, map[string]archiveEnt
 	if err := json.Unmarshal(mEntry.data, &manifest); err != nil {
 		return Manifest{}, nil, fmt.Errorf("%w: parse %s: %v", ErrInvalidBundle, ManifestFile, err)
 	}
-	if manifest.Schema != SchemaVersion {
-		return Manifest{}, nil, fmt.Errorf("%w: unsupported schema %d (want %d)", ErrInvalidBundle, manifest.Schema, SchemaVersion)
+	if manifest.Schema != SchemaVersion && manifest.Schema != SnapshotSchemaVersion {
+		return Manifest{}, nil, fmt.Errorf("%w: unsupported schema %d (want %d or %d)", ErrInvalidBundle, manifest.Schema, SchemaVersion, SnapshotSchemaVersion)
 	}
-	if _, ok := entries[PortableConfigFile]; !ok {
-		return Manifest{}, nil, fmt.Errorf("%w: missing %s", ErrInvalidBundle, PortableConfigFile)
+	if manifest.Schema == SchemaVersion {
+		if _, ok := entries[PortableConfigFile]; !ok {
+			return Manifest{}, nil, fmt.Errorf("%w: missing %s", ErrInvalidBundle, PortableConfigFile)
+		}
+	} else {
+		if manifest.Mode != ModeFull && manifest.Mode != ModePortable {
+			return Manifest{}, nil, fmt.Errorf("%w: invalid schema 2 mode %q", ErrInvalidBundle, manifest.Mode)
+		}
+		if _, ok := entries[SnapshotDBFile]; !ok {
+			return Manifest{}, nil, fmt.Errorf("%w: missing %s", ErrInvalidBundle, SnapshotDBFile)
+		}
 	}
 
 	// Verify every manifest file exists and matches SHA-256, and no unlisted files exist.
@@ -538,8 +586,10 @@ func Inspect(archivePath string) (InspectReport, error) {
 	_, hasOAuth := entries["oauth.json"]
 	_, hasKeys := entries["keys.json"]
 	_, hasEnv := entries["env"]
-	return InspectReport{
+	rep := InspectReport{
 		Manifest:   manifest,
+		Mode:       ModePortable,
+		CanFull:    false,
 		Files:      files,
 		Skills:     skills,
 		Warnings:   warnings,
@@ -547,7 +597,23 @@ func Inspect(archivePath string) (InspectReport, error) {
 		HasOAuth:   hasOAuth,
 		HasKeys:    hasKeys,
 		HasEnv:     hasEnv,
-	}, nil
+	}
+	if manifest.Schema == SnapshotSchemaVersion {
+		rep.Mode = manifest.Mode
+		rep.CanFull = manifest.Mode == ModeFull
+		counts, err := inspectSnapshotDB(entries[SnapshotDBFile].data)
+		if err != nil {
+			return InspectReport{}, err
+		}
+		rep.Workspaces = counts.Workspaces
+		rep.APIKeys = counts.APIKeys
+		rep.OAuthTokens = counts.OAuthTokens
+		rep.AuditEvents = counts.AuditEvents
+		rep.HasKeys = counts.APIKeys > 0
+		rep.HasOAuth = counts.OAuthTokens > 0
+		rep.HasSecrets = true
+	}
+	return rep, nil
 }
 
 // Import validates archivePath and transactionally imports it into ConfigDir
@@ -560,9 +626,15 @@ func Import(opts ImportOptions) (ImportReport, error) {
 	if err != nil {
 		return ImportReport{}, err
 	}
-	_, entries, err := readAndValidateArchive(opts.ArchivePath)
+	manifest, entries, err := readAndValidateArchive(opts.ArchivePath)
 	if err != nil {
 		return ImportReport{}, err
+	}
+	if manifest.Schema == SnapshotSchemaVersion {
+		return importSnapshotV2(opts, cfgDir, manifest, entries)
+	}
+	if opts.Mode == ModeFull {
+		return ImportReport{}, fmt.Errorf("%w: full restore requires a schema 2 full backup archive", ErrInvalidBundle)
 	}
 
 	var portableCfg config.Config

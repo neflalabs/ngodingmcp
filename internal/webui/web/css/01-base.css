@@ -305,11 +305,36 @@ input:focus, textarea:focus { border-color: var(--focus-border); }
   position: relative;
 }
 .node:hover { background: var(--bg-3); }
+.node-text {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
 .node-label {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.node-meta {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--muted);
+  opacity: 0.78;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.node.file.active .node-meta {
+  color: var(--active-text);
+  opacity: 0.72;
+}
+.node:hover .node-meta,
+.node:focus-within .node-meta {
+  display: none;
 }
 .node-caret {
   width: 12px;
@@ -350,6 +375,169 @@ input:focus, textarea:focus { border-color: var(--focus-border); }
 .node-actions button.act-del:hover {
   color: var(--danger);
   border-color: var(--danger);
+}
+.node-more-btn {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-left: 4px;
+  padding: 2px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.node-more-btn:hover,
+.node-more-btn:active {
+  background: var(--bg-2);
+  border-color: var(--border);
+  color: var(--text);
+}
+.node.is-holding {
+  background: var(--bg-3);
+}
+
+/* Action sheet bottom modal (mobile file tree overflow & long-press) */
+.action-sheet {
+  width: 100%;
+  max-width: min(480px, 100%);
+  margin: auto auto 0 auto;
+  padding: 0;
+}
+.action-sheet::backdrop {
+  background: var(--backdrop);
+}
+.action-sheet-content {
+  width: 100%;
+  max-width: 100%;
+  border-radius: 16px 16px 0 0;
+  border-bottom: none;
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+  box-shadow: 0 -8px 28px var(--shadow);
+}
+.action-sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border);
+  margin: 8px auto 2px;
+}
+.action-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.action-sheet-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.action-sheet-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--bg-3);
+  color: var(--accent-2);
+  flex-shrink: 0;
+}
+.action-sheet-icon.is-file {
+  color: var(--muted);
+}
+.action-sheet-titles {
+  min-width: 0;
+  flex: 1;
+}
+.action-sheet-titles h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.action-sheet-path {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 2px;
+}
+.action-sheet-list {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 10px;
+  gap: 2px;
+}
+.action-sheet-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.action-sheet-item:hover,
+.action-sheet-item:active {
+  background: var(--bg-3);
+}
+.action-sheet-item .icon {
+  width: 17px;
+  height: 17px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.action-sheet-item.is-danger {
+  color: var(--danger);
+}
+.action-sheet-item.is-danger .icon {
+  color: var(--danger);
+}
+.action-sheet-item.is-danger:hover,
+.action-sheet-item.is-danger:active {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.action-sheet-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}
+.action-sheet-footer {
+  padding: 4px 10px 4px;
+}
+.action-sheet-cancel {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.action-sheet-cancel:hover,
+.action-sheet-cancel:active {
+  background: var(--bg-3);
 }
 
 .editor-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }

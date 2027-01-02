@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"ngodingmcp/internal/auth"
 	"ngodingmcp/internal/store"
 )
 
@@ -100,6 +101,15 @@ func (u *UI) handleDBAuditList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (u *UI) handleDBBackup(w http.ResponseWriter, r *http.Request) {
+	p, ok := auth.PrincipalFrom(r.Context())
+	if !ok || p.Method != "ui_session" {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "downloading SQLite backup requires an active Web UI session"})
+		return
+	}
+	if !sameOrigin(r) {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden: cross-origin request"})
+		return
+	}
 	if u.store == nil {
 		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "SQLite store is not enabled"})
 		return

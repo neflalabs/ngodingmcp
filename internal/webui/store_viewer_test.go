@@ -132,6 +132,12 @@ func TestDBBackupDownloadAndRestore(t *testing.T) {
 	ui.addStoreRoutes(mux)
 
 	req := httptest.NewRequest(http.MethodGet, "/db/backup", nil)
+	admin := auth.Principal{
+		ID:     "admin-ui",
+		Method: "ui_session",
+		Scopes: map[auth.Scope]bool{auth.ScopeAdmin: true},
+	}
+	req = req.WithContext(auth.WithPrincipal(req.Context(), admin))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -190,7 +196,7 @@ func TestDBRoutesRequireAdminScope(t *testing.T) {
 			t.Fatalf("non-admin GET %s = %d, want 403: %s", path, rec.Code, rec.Body.String())
 		}
 
-		// Admin principal must be allowed.
+		// Admin principal via ui_session must be allowed.
 		admin := auth.Principal{
 			ID:     "admin-ui",
 			Method: "ui_session",
@@ -203,5 +209,33 @@ func TestDBRoutesRequireAdminScope(t *testing.T) {
 		if recOK.Code != http.StatusOK {
 			t.Fatalf("admin GET %s = %d, want 200: %s", path, recOK.Code, recOK.Body.String())
 		}
+	}
+
+	// /db/backup must reject admin API keys (requires ui_session) and cross-origin requests.
+	apiAdmin := auth.Principal{
+		ID:     "key-admin",
+		Method: "api_key",
+		Scopes: map[auth.Scope]bool{auth.ScopeAdmin: true},
+	}
+	apiReq := httptest.NewRequest(http.MethodGet, "/db/backup", nil)
+	apiReq = apiReq.WithContext(auth.WithPrincipal(apiReq.Context(), apiAdmin))
+	apiRec := httptest.NewRecorder()
+	handler.ServeHTTP(apiRec, apiReq)
+	if apiRec.Code != http.StatusForbidden {
+		t.Fatalf("api_key admin GET /db/backup = %d, want 403: %s", apiRec.Code, apiRec.Body.String())
+	}
+
+	uiAdmin := auth.Principal{
+		ID:     "admin-ui",
+		Method: "ui_session",
+		Scopes: map[auth.Scope]bool{auth.ScopeAdmin: true},
+	}
+	crossReq := httptest.NewRequest(http.MethodGet, "http://localhost:8080/db/backup", nil)
+	crossReq.Header.Set("Origin", "https://evil.example")
+	crossReq = crossReq.WithContext(auth.WithPrincipal(crossReq.Context(), uiAdmin))
+	crossRec := httptest.NewRecorder()
+	handler.ServeHTTP(crossRec, crossReq)
+	if crossRec.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin GET /db/backup = %d, want 403: %s", crossRec.Code, crossRec.Body.String())
 	}
 }

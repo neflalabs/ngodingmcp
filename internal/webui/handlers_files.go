@@ -83,13 +83,27 @@ func (u *UI) handleInfo(w http.ResponseWriter, r *http.Request) {
 func (u *UI) handleTree(w http.ResponseWriter, r *http.Request) {
 	dir := r.URL.Query().Get("path")
 	recursive := r.URL.Query().Get("recursive") == "1"
-	entries, truncated, err := u.requestWS(r).ListFiles(dir, recursive)
+	withMeta := r.URL.Query().Get("meta") == "1"
+	ws := u.requestWS(r)
+	entries, truncated, err := ws.ListFiles(dir, recursive)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 	if entries == nil {
 		entries = []workspace.Entry{}
+	}
+	if withMeta && !recursive {
+		const maxDirStatFiles = 10000
+		for i := range entries {
+			if !entries[i].IsDir {
+				continue
+			}
+			sz, cnt, trunc := ws.DirStats(entries[i].Path, maxDirStatFiles)
+			entries[i].Size = sz
+			entries[i].FileCount = cnt
+			entries[i].StatsTruncated = trunc
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"path": dir, "entries": entries, "truncated": truncated})
 }

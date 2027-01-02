@@ -1189,12 +1189,30 @@ $("btnRestartServer").addEventListener("click", restartServer);
 $("btnCancelSettings").addEventListener("click", requestCloseSettings);
 $("btnSaveSettings").addEventListener("click", saveSettings);
 
+let selectedBackupMode = "full";
+const backupModeToggle = $("backupExportModeToggle");
+if (backupModeToggle) {
+  const modeButtons = backupModeToggle.querySelectorAll("[data-backup-mode]");
+  modeButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectedBackupMode = btn.getAttribute("data-backup-mode") || "full";
+      modeButtons.forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle("is-active", active);
+        b.setAttribute("aria-checked", active ? "true" : "false");
+      });
+    });
+  });
+}
+
 const btnExportBundle = $("btnExportConfigBundle");
 if (btnExportBundle) {
   btnExportBundle.addEventListener("click", async () => {
+    const mode = selectedBackupMode || "full";
+    const modeLabel = mode === "full" ? "full snapshot" : "portable config";
     const ok = await uiConfirm(
-      "Contains tokens, OAuth keys, and env secrets. Export?",
-      { title: "Export portable config", okLabel: "Export" }
+      "Contains tokens, OAuth keys, and env secrets. Export " + modeLabel + "?",
+      { title: "Export backup", okLabel: "Export" }
     );
     if (!ok) return;
     const statusEl = $("configBundleStatus");
@@ -1204,9 +1222,9 @@ if (btnExportBundle) {
       statusEl.classList.remove("hidden");
     };
     btnExportBundle.disabled = true;
-    setBundleStatus("Generating portable bundle…");
+    setBundleStatus("Generating " + modeLabel + "…");
     try {
-      const res = await fetch("/api/config/export", {
+      const res = await fetch("/api/config/export?mode=" + encodeURIComponent(mode), {
         method: "POST",
         credentials: "same-origin",
       });
@@ -1224,7 +1242,7 @@ if (btnExportBundle) {
       }
       const disp = res.headers.get("Content-Disposition") || "";
       const match = disp.match(/filename="([^"]+)"/);
-      const filename = match ? match[1] : "ngodingmcp-portable.tar.gz";
+      const filename = match ? match[1] : ("ngodingmcp-backup-" + mode + ".tar.gz");
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -1237,7 +1255,7 @@ if (btnExportBundle) {
       setBundleStatus("Exported " + filename);
     } catch (err) {
       setBundleStatus("Export failed: " + err.message);
-      await uiAlert("Export failed: " + err.message, { title: "Portable config" });
+      await uiAlert("Export failed: " + err.message, { title: "Backup" });
     } finally {
       btnExportBundle.disabled = false;
     }
@@ -1245,12 +1263,186 @@ if (btnExportBundle) {
 }
 
 const btnImportBundle = $("btnImportConfigBundle");
-if (btnImportBundle) {
-  btnImportBundle.addEventListener("click", async () => {
-    await uiAlert(
-      "Stop the server first, then run `ngodingmcp import <file>` (add `--dry-run` to preview).",
-      { title: "Import portable config" }
-    );
+const backupInspectInput = $("backupInspectInput");
+const backupRestoreModal = $("backupRestoreModal");
+let pendingRestoreFile = null;
+let pendingRestoreCanFull = false;
+let selectedRestoreMode = "portable";
+
+function syncRestoreModeUI() {
+  const hint = $("backupRestoreModeHint");
+  const opts = $("backupRestoreOptions");
+  const cliBox = $("backupRestoreCLIBox");
+  const submitBtn = $("btnBackupRestoreSubmit");
+  const modeBtns = document.querySelectorAll("#backupRestoreModeToggle [data-restore-mode]");
+  modeBtns.forEach((b) => {
+    const m = b.getAttribute("data-restore-mode");
+    const active = m === selectedRestoreMode;
+    b.classList.toggle("is-active", active);
+    b.setAttribute("aria-checked", active ? "true" : "false");
+    if (m === "full") {
+      b.disabled = !pendingRestoreCanFull;
+    }
+  });
+  const fileName = pendingRestoreFile ? pendingRestoreFile.name : "backup.tar.gz";
+  if (selectedRestoreMode === "full") {
+    if (hint) hint.textContent = "Full SQLite DB replacement cannot run while the server is serving live WAL connections. Stop the server and run the command below.";
+    if (opts) opts.classList.add("hidden");
+    if (cliBox) {
+      cliBox.textContent = "ngodingmcp import --mode full " + fileName;
+      cliBox.classList.remove("hidden");
+    }
+    if (submitBtn) submitBtn.disabled = true;
+  } else {
+    if (hint) hint.textContent = "Preserves local workspaces and audit logs. Applied immediately via SQLite transaction.";
+    if (opts) opts.classList.remove("hidden");
+    if (cliBox) cliBox.classList.add("hidden");
+    if (submitBtn) submitBtn.disabled = false;
+  }
+}
+
+if (backupRestoreModal) {
+  document.querySelectorAll("#backupRestoreModeToggle [data-restore-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const m = btn.getAttribute("data-restore-mode") || "portable";
+      if (m === "full" && !pendingRestoreCanFull) return;
+      selectedRestoreMode = m;
+      syncRestoreModeUI();
+    });
+  });
+  const closeRestoreModal = () => {
+    pendingRestoreFile = null;
+    if (backupRestoreModal.open) backupRestoreModal.close();
+  };
+  const closeBtn = $("backupRestoreClose");
+  const cancelBtn = $("btnBackupRestoreCancel");
+  if (closeBtn) closeBtn.addEventListener("click", closeRestoreModal);
+  if (cancelBtn) cancelBtn.addEventListener("click", closeRestoreModal);
+
+  const submitBtn = $("btnBackupRestoreSubmit");
+  if (submitBtn) {
+    submitBtn.addEventListener("click", async () => {
+      if (!pendingRestoreFile || selectedRestoreMode !== "portable") return;
+      const errEl = $("backupRestoreError");
+      const statusEl = $("configBundleStatus");
+      if (errEl) {
+        errEl.textContent = "";
+        errEl.classList.add("hidden");
+      }
+      const includeEnv = $("restoreIncludeEnv") ? $("restoreIncludeEnv").checked : true;
+      const keepAuth = $("restoreKeepAuth") ? $("restoreKeepAuth").checked : true;
+      const keepNet = $("restoreKeepNetwork") ? $("restoreKeepNetwork").checked : true;
+      const newIdentity = $("restoreNewIdentity") ? $("restoreNewIdentity").checked : false;
+      const qs = new URLSearchParams({
+        mode: "portable",
+        include_env: includeEnv ? "1" : "0",
+        keep_local_auth: keepAuth ? "1" : "0",
+        keep_local_network: keepNet ? "1" : "0",
+        new_identity: newIdentity ? "1" : "0",
+      });
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Restoring…";
+      try {
+        const res = await fetch("/api/config/import?" + qs.toString(), {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/gzip" },
+          body: pendingRestoreFile,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) {
+          location.href = "/login";
+          return;
+        }
+        if (!res.ok) {
+          throw new Error((data && data.error) || res.statusText || ("HTTP " + res.status));
+        }
+        const importedCount = Array.isArray(data.imported) ? data.imported.length : 0;
+        const msg = "Restored " + importedCount + " item(s) from " + pendingRestoreFile.name + ". Restart server to apply env/settings changes.";
+        if (statusEl) {
+          statusEl.textContent = msg;
+          statusEl.classList.remove("hidden");
+        }
+        closeRestoreModal();
+        await uiAlert(msg, { title: "Restore complete" });
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = "Restore failed: " + err.message;
+          errEl.classList.remove("hidden");
+        }
+      } finally {
+        submitBtn.disabled = selectedRestoreMode !== "portable";
+        submitBtn.textContent = "Restore now";
+      }
+    });
+  }
+}
+
+if (btnImportBundle && backupInspectInput) {
+  btnImportBundle.addEventListener("click", () => {
+    backupInspectInput.value = "";
+    backupInspectInput.click();
+  });
+  backupInspectInput.addEventListener("change", async () => {
+    const file = backupInspectInput.files && backupInspectInput.files[0];
+    if (!file) return;
+    const statusEl = $("configBundleStatus");
+    const setBundleStatus = (msg) => {
+      if (!statusEl) return;
+      statusEl.textContent = msg;
+      statusEl.classList.remove("hidden");
+    };
+    btnImportBundle.disabled = true;
+    setBundleStatus("Inspecting " + file.name + "…");
+    try {
+      const res = await fetch("/api/config/inspect", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/gzip" },
+        body: file,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        location.href = "/login";
+        return;
+      }
+      if (!res.ok) {
+        throw new Error((data && data.error) || res.statusText || ("HTTP " + res.status));
+      }
+      const schema = data.manifest ? data.manifest.schema : "?";
+      const mode = data.mode || "portable";
+      const canFull = Boolean(data.canFull);
+      const skillsCount = Array.isArray(data.skills) ? data.skills.length : 0;
+      const summaryLines = [
+        "Archive: " + file.name + " (schema " + schema + ", mode " + mode + ")",
+        schema === 2
+          ? "Workspaces: " + (data.workspaces || 0) + " · API keys: " + (data.apiKeys || 0) + " · OAuth tokens: " + (data.oauthTokens || 0) + " · Audit: " + (data.auditEvents || 0)
+          : "Legacy JSON bundle",
+        "Skills: " + skillsCount + " · Env: " + (data.hasEnv ? "Yes" : "No"),
+      ];
+      setBundleStatus("Verified " + file.name + " (schema " + schema + ", mode " + mode + ")");
+      if (backupRestoreModal) {
+        pendingRestoreFile = file;
+        pendingRestoreCanFull = canFull;
+        selectedRestoreMode = "portable";
+        const sumEl = $("backupRestoreSummary");
+        if (sumEl) sumEl.textContent = summaryLines.join("\n");
+        const errEl = $("backupRestoreError");
+        if (errEl) {
+          errEl.textContent = "";
+          errEl.classList.add("hidden");
+        }
+        syncRestoreModeUI();
+        backupRestoreModal.showModal();
+      } else {
+        await uiAlert(summaryLines.join("\n"), { title: "Backup inspect" });
+      }
+    } catch (err) {
+      setBundleStatus("Inspect failed: " + err.message);
+      await uiAlert("Inspect failed: " + err.message, { title: "Backup inspect" });
+    } finally {
+      btnImportBundle.disabled = false;
+    }
   });
 }
 
@@ -1296,13 +1488,6 @@ async function downloadFromAPI(url, fallbackName, btn, label) {
   } finally {
     if (btn) btn.disabled = false;
   }
-}
-
-const btnDownloadDBBackup = $("btnDownloadDBBackup");
-if (btnDownloadDBBackup) {
-  btnDownloadDBBackup.addEventListener("click", () => {
-    downloadFromAPI("/api/db/backup", "ngodingmcp-backup.db", btnDownloadDBBackup, "SQLite backup");
-  });
 }
 
 const btnExportDBAuditCSV = $("btnExportDBAuditCSV");

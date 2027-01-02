@@ -77,6 +77,17 @@ function splitStatsPath(p) {
   return { dir: s.slice(0, idx + 1), name: s.slice(idx + 1) };
 }
 
+function statsMetricValue(item, key) {
+  const num = (v) => Number(v) || 0;
+  return key === "bytes" ? num(item.bytes) : (key === "files" ? num(item.files) : num(item.lines));
+}
+
+function statsMetricLabel(val, key) {
+  if (key === "bytes") return formatBytes(val);
+  if (key === "files") return `${val.toLocaleString()} ${val === 1 ? "file" : "files"}`;
+  return `${val.toLocaleString()} lines`;
+}
+
 let statsLastWorkspace = null;
 
 export function openStatsModal() {
@@ -93,102 +104,180 @@ function renderStats(st) {
   const totalLines = num(st.totalLines);
   const totalFiles = num(st.totalFiles);
   const totalBytes = num(st.totalBytes);
+  const metricKey = statsSort.key === "bytes" || statsSort.key === "files" ? statsSort.key : "lines";
+  const pctBase = metricKey === "bytes" ? totalBytes : (metricKey === "files" ? totalFiles : totalLines);
 
   const extEntries = Object.entries(st.byExtension || {}).sort(([extA, a], [extB, b]) => {
-    const dir = statsSort.dir === "asc" ? 1 : -1;
-    if (statsSort.key === "ext") {
-      return dir * extA.localeCompare(extB);
-    }
-    const valA = num(a[statsSort.key]);
-    const valB = num(b[statsSort.key]);
-    if (valA !== valB) return dir * (valA - valB);
+    const valA = statsMetricValue(a, metricKey);
+    const valB = statsMetricValue(b, metricKey);
+    if (valA !== valB) return valB - valA;
     return extA.localeCompare(extB);
   });
+
+  const extCount = extEntries.length;
+  const avgLines = totalFiles > 0 ? Math.round(totalLines / totalFiles) : 0;
+  const avgBytes = totalFiles > 0 ? Math.round(totalBytes / totalFiles) : 0;
+  const topExtEntry = extEntries[0];
+  const topExtName = topExtEntry ? topExtEntry[0] : "—";
+  const topExtPct = topExtEntry && pctBase > 0
+    ? (statsMetricValue(topExtEntry[1], metricKey) / pctBase) * 100
+    : 0;
+  const basisWord = metricKey === "bytes" ? "by size" : (metricKey === "files" ? "by files" : "by lines");
+
+  let summaryText = "No files scanned in this workspace yet.";
+  if (totalFiles > 0 && extEntries.length > 0) {
+    const topParts = extEntries
+      .slice(0, 3)
+      .map(([ext, e]) => {
+        const pct = pctBase > 0 ? (statsMetricValue(e, metricKey) / pctBase) * 100 : 0;
+        return `<strong>${escapeHtml(ext)}</strong> (${pct >= 1 ? Math.round(pct) : pct.toFixed(1)}%)`;
+      });
+    const listText = topParts.length === 1
+      ? topParts[0]
+      : topParts.length === 2
+        ? `${topParts[0]} and ${topParts[1]}`
+        : `${topParts[0]}, ${topParts[1]}, and ${topParts[2]}`;
+    summaryText = `Mostly ${listText} ${basisWord} · avg <strong>${avgLines.toLocaleString()}</strong> lines/file.`;
+  }
+
+  // Stacked composition bar (built via DOM + CSS classes so CSP never strips colors/widths)
+  const topSegs = extEntries.slice(0, 5);
+  const otherVal = extEntries.slice(5).reduce((sum, [, e]) => sum + statsMetricValue(e, metricKey), 0);
+  const segSpecs = [];
+  if (pctBase > 0) {
+    topSegs.forEach(([ext, e], idx) => {
+      const val = statsMetricValue(e, metricKey);
+      const pct = (val / pctBase) * 100;
+      if (pct < 0.4) return;
+      segSpecs.push({ colorIdx: idx, val, title: `${ext} · ${pct.toFixed(1)}%` });
+    });
+    if (otherVal > 0) {
+      const pct = (otherVal / pctBase) * 100;
+      if (pct >= 0.4) {
+        segSpecs.push({ colorIdx: 6, val: otherVal, title: `Other · ${pct.toFixed(1)}%` });
+      }
+    }
+  }
 
   const hasMoreExt = extEntries.length > STATS_DEFAULT_EXT_LIMIT;
   const visibleExt = statsShowAllExt || !hasMoreExt
     ? extEntries
     : extEntries.slice(0, STATS_DEFAULT_EXT_LIMIT);
 
-  let extRows = "";
-  for (const [ext, e] of visibleExt) {
+  let extListHtml = "";
+  visibleExt.forEach(([ext, e], idx) => {
     const lines = num(e.lines);
     const bytes = num(e.bytes);
     const files = num(e.files);
-    const pctBase = statsSort.key === "bytes" ? totalBytes : (statsSort.key === "files" ? totalFiles : totalLines);
-    const pctVal = statsSort.key === "bytes" ? bytes : (statsSort.key === "files" ? files : lines);
-    const pct = pctBase > 0 ? Math.min(100, (pctVal / pctBase) * 100) : 0;
-    extRows += `<tr>
-      <td class="stats-ext-cell">
-        <div class="stats-ext-row"><span>${escapeHtml(ext)}</span><span class="stats-pct">${pct.toFixed(1)}%</span></div>
-        <progress class="stats-bar" value="${pct.toFixed(2)}" max="100" aria-label="${escapeHtml(ext)} ${pct.toFixed(1)}%"></progress>
-      </td>
-      <td class="num">${files.toLocaleString()}</td>
-      <td class="num">${lines.toLocaleString()}</td>
-      <td class="num">${formatBytes(bytes)}</td>
-    </tr>`;
-  }
+    const val = statsMetricValue(e, metricKey);
+    const pct = pctBase > 0 ? Math.min(100, (val / pctBase) * 100) : 0;
+    const cIdx = idx < 5 ? idx : 6;
+    const subParts = [];
+    if (metricKey !== "files") subParts.push(`${files.toLocaleString()} ${files === 1 ? "file" : "files"}`);
+    if (metricKey !== "lines") subParts.push(`${lines.toLocaleString()} lines`);
+    if (metricKey !== "bytes") subParts.push(formatBytes(bytes));
+    extListHtml += `
+      <div class="stats-ext-item">
+        <div class="stats-ext-top">
+          <div class="stats-ext-id">
+            <span class="stats-dot stats-c-${cIdx}" aria-hidden="true"></span>
+            <span class="stats-ext-name">${escapeHtml(ext)}</span>
+            <span class="stats-ext-pct">${pct.toFixed(1)}%</span>
+          </div>
+          <div class="stats-ext-right">
+            <span class="stats-ext-primary">${escapeHtml(statsMetricLabel(val, metricKey))}</span>
+            <span class="stats-ext-sub">${escapeHtml(subParts.join(" · "))}</span>
+          </div>
+        </div>
+        <progress class="stats-bar stats-c-${cIdx}" value="${pct.toFixed(2)}" max="100" aria-label="${escapeHtml(ext)} ${pct.toFixed(1)}%"></progress>
+      </div>`;
+  });
 
-  let largestRows = "";
-  for (const f of st.largestFiles || []) {
+  const largest = st.largestFiles || [];
+  const maxFileLines = largest.reduce((m, f) => Math.max(m, num(f.lines)), 0);
+  let largestHtml = "";
+  for (const f of largest) {
     const path = String(f.path || "");
+    const lines = num(f.lines);
+    const pct = maxFileLines > 0 ? Math.max(4, Math.min(100, (lines / maxFileLines) * 100)) : 0;
     const { dir, name } = splitStatsPath(path);
-    largestRows += `<tr>
-      <td>
-        <button type="button" class="stats-file-link" data-path="${escapeHtml(path)}">
-          <span class="stats-file-name">${escapeHtml(name || path)}</span>
-          ${dir ? `<span class="stats-file-dir">${escapeHtml(dir)}</span>` : ""}
-        </button>
-      </td>
-      <td class="num">${num(f.lines).toLocaleString()} lines</td>
-    </tr>`;
+    largestHtml += `
+      <button type="button" class="stats-file-card stats-file-link" data-path="${escapeHtml(path)}">
+        <div class="stats-file-top">
+          <div class="stats-file-meta">
+            <span class="stats-file-name">${escapeHtml(name || path)}</span>
+            ${dir ? `<span class="stats-file-dir">${escapeHtml(dir)}</span>` : ""}
+          </div>
+          <span class="stats-file-lines">${lines.toLocaleString()} <small>lines</small></span>
+        </div>
+        <progress class="stats-bar stats-bar-file stats-c-0" value="${pct.toFixed(2)}" max="100" aria-hidden="true"></progress>
+      </button>`;
   }
 
-  const sortArrow = (key) => (statsSort.key === key ? (statsSort.dir === "asc" ? " ▴" : " ▾") : "");
   const toggleBtn = hasMoreExt
     ? `<button type="button" class="ghost stats-more-btn" id="btnStatsToggleExt">${statsShowAllExt ? "Show top " + STATS_DEFAULT_EXT_LIMIT : "Show all (" + extEntries.length + ")"}</button>`
     : "";
 
   body.innerHTML = `
+    <div class="stats-hero">
+      <p class="stats-hero-summary">${summaryText}</p>
+    </div>
     <div class="stats-grid">
-      <div class="stat-box"><div class="stat-val">${totalFiles.toLocaleString()}</div><div class="stat-lbl">Files</div></div>
-      <div class="stat-box"><div class="stat-val">${totalLines.toLocaleString()}</div><div class="stat-lbl">Lines</div></div>
-      <div class="stat-box"><div class="stat-val">${formatBytes(totalBytes)}</div><div class="stat-lbl">Size</div></div>
+      <div class="stat-box">
+        <div class="stat-val">${totalFiles.toLocaleString()}</div>
+        <div class="stat-lbl">Files</div>
+        <div class="stat-sub">${extCount.toLocaleString()} ${extCount === 1 ? "type" : "types"}</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val">${totalLines.toLocaleString()}</div>
+        <div class="stat-lbl">Lines</div>
+        <div class="stat-sub">${avgLines.toLocaleString()} avg</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val">${formatBytes(totalBytes)}</div>
+        <div class="stat-lbl">Size</div>
+        <div class="stat-sub">${formatBytes(avgBytes)} avg</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val stat-val-mono">${escapeHtml(topExtName)}</div>
+        <div class="stat-lbl">Top type</div>
+        <div class="stat-sub">${topExtEntry ? `${topExtPct.toFixed(1)}% ${basisWord}` : "—"}</div>
+      </div>
     </div>
     <div class="stats-section-head">
-      <div class="stats-section-title">Files by extension</div>
-      ${toggleBtn}
+      <div class="stats-section-title">Composition</div>
+      <div class="hub-segmented stats-metric-seg" role="group" aria-label="Breakdown metric">
+        <button type="button" class="hub-seg-btn${metricKey === "lines" ? " is-active" : ""}" data-metric="lines" aria-pressed="${metricKey === "lines"}">Lines</button>
+        <button type="button" class="hub-seg-btn${metricKey === "bytes" ? " is-active" : ""}" data-metric="bytes" aria-pressed="${metricKey === "bytes"}">Size</button>
+        <button type="button" class="hub-seg-btn${metricKey === "files" ? " is-active" : ""}" data-metric="files" aria-pressed="${metricKey === "files"}">Files</button>
+      </div>
     </div>
-    <div class="table-scroll">
-    <table class="stats-table">
-      <thead><tr>
-        <th><button type="button" class="stats-sort-btn${statsSort.key === "ext" ? " is-active" : ""}" data-sort="ext">Extension${sortArrow("ext")}</button></th>
-        <th class="num"><button type="button" class="stats-sort-btn${statsSort.key === "files" ? " is-active" : ""}" data-sort="files">Files${sortArrow("files")}</button></th>
-        <th class="num"><button type="button" class="stats-sort-btn${statsSort.key === "lines" ? " is-active" : ""}" data-sort="lines">Lines${sortArrow("lines")}</button></th>
-        <th class="num"><button type="button" class="stats-sort-btn${statsSort.key === "bytes" ? " is-active" : ""}" data-sort="bytes">Size${sortArrow("bytes")}</button></th>
-      </tr></thead>
-      <tbody>${extRows}</tbody>
-    </table>
+    ${segSpecs.length ? `<div class="stats-stacked-bar" id="statsStackedBar" aria-hidden="true"></div>` : ""}
+    <div class="stats-ext-list">${extListHtml || `<div class="stats-empty">No extension breakdown available.</div>`}</div>
+    ${toggleBtn ? `<div class="stats-more-wrap">${toggleBtn}</div>` : ""}
+    <div class="stats-section-head stats-section-largest">
+      <div class="stats-section-title">Largest files</div>
+      <span class="stats-section-hint">${largest.length ? "Tap to open" : ""}</span>
     </div>
-    <div class="stats-section-title">Largest Files</div>
-    <div class="table-scroll">
-    <table class="stats-table">
-      <thead><tr><th>Path</th><th class="num">Lines</th></tr></thead>
-      <tbody>${largestRows}</tbody>
-    </table>
-    </div>
+    <div class="stats-files-list">${largestHtml || `<div class="stats-empty">No files found.</div>`}</div>
   `;
 
-  for (const btn of body.querySelectorAll(".stats-sort-btn")) {
+  const stackedEl = $("statsStackedBar");
+  if (stackedEl) {
+    for (const seg of segSpecs) {
+      const span = document.createElement("span");
+      span.className = `stats-seg stats-c-${seg.colorIdx}`;
+      span.title = seg.title;
+      span.style.flexGrow = String(seg.val);
+      stackedEl.appendChild(span);
+    }
+  }
+
+  for (const btn of body.querySelectorAll(".stats-metric-seg .hub-seg-btn")) {
     btn.addEventListener("click", () => {
-      const key = btn.dataset.sort;
-      if (!key) return;
-      if (statsSort.key === key) {
-        statsSort.dir = statsSort.dir === "desc" ? "asc" : "desc";
-      } else {
-        statsSort.key = key;
-        statsSort.dir = key === "ext" ? "asc" : "desc";
-      }
+      const key = btn.dataset.metric;
+      if (!key || statsSort.key === key) return;
+      statsSort = { key, dir: "desc" };
       renderStats(lastStatsData);
     });
   }
@@ -204,6 +293,7 @@ function renderStats(st) {
       const path = btn.dataset.path;
       if (!path) return;
       if ($("settingsModal") && $("settingsModal").open) $("settingsModal").close();
+      if ($("workspacesModal") && $("workspacesModal").open) $("workspacesModal").close();
       ctx.openFile(path);
     });
   }

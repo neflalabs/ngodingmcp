@@ -15,10 +15,56 @@ import (
 
 // Entry describes a file or directory.
 type Entry struct {
-	Name  string `json:"name"`
-	Path  string `json:"path"`
-	IsDir bool   `json:"isDir"`
-	Size  int64  `json:"size"`
+	Name           string `json:"name"`
+	Path           string `json:"path"`
+	IsDir          bool   `json:"isDir"`
+	Size           int64  `json:"size"`
+	FileCount      int    `json:"fileCount,omitempty"`
+	StatsTruncated bool   `json:"statsTruncated,omitempty"`
+}
+
+// DirStats sums file sizes and counts regular files inside rel, skipping
+// blocked paths. Traversal stops once maxFiles is reached (when maxFiles > 0)
+// and sets truncated=true so large trees stay responsive.
+func (w *Workspace) DirStats(rel string, maxFiles int) (size int64, files int, truncated bool) {
+	full, err := w.resolve(rel)
+	if err != nil {
+		return 0, 0, false
+	}
+	_ = filepath.WalkDir(full, func(p string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil
+		}
+		if p == full {
+			return nil
+		}
+		if skip, err := w.skipBlocked(full, p, d); skip {
+			return err
+		}
+		if skipHeavy(full, p, d) {
+			return filepath.SkipDir
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if !w.walkFileSafe(p, d) {
+			return nil
+		}
+		if maxFiles > 0 && files >= maxFiles {
+			truncated = true
+			return filepath.SkipAll
+		}
+		files++
+		if d.Type()&fs.ModeSymlink != 0 {
+			if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+				size += fi.Size()
+			}
+		} else if di, err := d.Info(); err == nil {
+			size += di.Size()
+		}
+		return nil
+	})
+	return size, files, truncated
 }
 
 const (

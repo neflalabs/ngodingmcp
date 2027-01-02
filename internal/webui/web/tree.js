@@ -5,6 +5,190 @@ import { uiPrompt, uiConfirm } from "./dialog.js";
 import { getTreeChangeBadge, clearTreeChangeBadge } from "./changes.js";
 
 let treeLoadToken = 0;
+let actionSheetBound = false;
+const LONG_PRESS_MS = 450;
+const LONG_PRESS_MOVE_PX = 10;
+
+function formatSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) {
+    const kb = bytes / 1024;
+    return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+  }
+  if (bytes < 1024 * 1024 * 1024) {
+    const mb = bytes / (1024 * 1024);
+    return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
+  }
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function formatEntryMeta(entry) {
+  const sz = formatSize(entry.size || 0);
+  if (entry.isDir) {
+    const count = entry.fileCount || 0;
+    const countLabel = entry.statsTruncated ? `${count}+` : String(count);
+    const word = count === 1 && !entry.statsTruncated ? "file" : "files";
+    return count > 0 || entry.size > 0 ? `${countLabel} ${word} · ${sz}` : "empty";
+  }
+  return sz;
+}
+
+function isCompactTreeUI() {
+  return window.matchMedia && window.matchMedia("(hover: none), (pointer: coarse), (max-width: 720px)").matches;
+}
+
+function bindTreeActionSheet() {
+  if (actionSheetBound) return;
+  const dlg = document.getElementById("treeActionSheet");
+  if (!dlg) return;
+  actionSheetBound = true;
+  const close = () => {
+    if (dlg.open) dlg.close();
+  };
+  document.getElementById("treeActionSheetClose")?.addEventListener("click", close);
+  document.getElementById("treeActionSheetCancel")?.addEventListener("click", close);
+  dlg.addEventListener("click", (ev) => {
+    if (ev.target === dlg) close();
+  });
+}
+
+export function openTreeActionSheet(entry) {
+  const dlg = document.getElementById("treeActionSheet");
+  if (!dlg) return;
+  bindTreeActionSheet();
+
+  const titleEl = document.getElementById("treeActionSheetTitle");
+  const pathEl = document.getElementById("treeActionSheetPath");
+  const iconWrap = document.getElementById("treeActionSheetIcon");
+  const listEl = document.getElementById("treeActionSheetList");
+  if (!titleEl || !pathEl || !iconWrap || !listEl) return;
+
+  titleEl.textContent = entry.name;
+  const metaText = formatEntryMeta(entry);
+  pathEl.textContent = metaText ? `${entry.path} · ${metaText}` : entry.path;
+  iconWrap.innerHTML = "";
+  iconWrap.classList.toggle("is-file", !entry.isDir);
+  iconWrap.appendChild(iconEl(entry.isDir ? "folder" : "file"));
+
+  listEl.innerHTML = "";
+  const items = [];
+  if (entry.isDir) {
+    items.push({
+      label: "New file here",
+      icon: "filePlus",
+      run: () => newFileIn(entry.path),
+    });
+  }
+  items.push(
+    {
+      label: entry.isDir ? "Duplicate folder" : "Duplicate file",
+      icon: "copy",
+      run: () => copyPath(entry.path, entry.isDir),
+    },
+    {
+      label: entry.isDir ? "Move folder" : "Move file",
+      icon: "move",
+      run: () => movePath(entry.path, entry.isDir),
+    },
+    {
+      label: entry.isDir ? "Rename folder" : "Rename file",
+      icon: "pencil",
+      run: () => renamePath(entry.path, entry.isDir),
+    },
+    { sep: true },
+    {
+      label: entry.isDir ? "Delete folder" : "Delete file",
+      icon: "x",
+      danger: true,
+      run: () => deletePath(entry.path, entry.isDir),
+    },
+  );
+
+  for (const item of items) {
+    if (item.sep) {
+      const sep = document.createElement("div");
+      sep.className = "action-sheet-sep";
+      sep.setAttribute("role", "separator");
+      listEl.appendChild(sep);
+      continue;
+    }
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "action-sheet-item" + (item.danger ? " is-danger" : "");
+    btn.setAttribute("role", "menuitem");
+    btn.appendChild(iconEl(item.icon));
+    const txt = document.createElement("span");
+    txt.textContent = item.label;
+    btn.appendChild(txt);
+    btn.addEventListener("click", async () => {
+      if (dlg.open) dlg.close();
+      await item.run();
+    });
+    listEl.appendChild(btn);
+  }
+
+  if (!dlg.open) dlg.showModal();
+}
+
+function attachLongPress(row, entry) {
+  let timer = null;
+  let startX = 0;
+  let startY = 0;
+  let suppressClick = false;
+
+  const clearTimer = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    row.classList.remove("is-holding");
+  };
+
+  row.addEventListener("pointerdown", (ev) => {
+    if (ev.pointerType !== "touch" && ev.pointerType !== "pen") return;
+    if (ev.target.closest(".node-actions, .node-more-btn")) return;
+    suppressClick = false;
+    startX = ev.clientX;
+    startY = ev.clientY;
+    clearTimer();
+    timer = setTimeout(() => {
+      timer = null;
+      suppressClick = true;
+      row.classList.remove("is-holding");
+      try {
+        if (navigator.vibrate) navigator.vibrate(12);
+      } catch (_) {}
+      openTreeActionSheet(entry);
+    }, LONG_PRESS_MS);
+    row.classList.add("is-holding");
+  });
+
+  row.addEventListener("pointermove", (ev) => {
+    if (timer === null) return;
+    if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > LONG_PRESS_MOVE_PX) {
+      clearTimer();
+    }
+  });
+
+  row.addEventListener("pointerup", clearTimer);
+  row.addEventListener("pointercancel", clearTimer);
+
+  row.addEventListener("click", (ev) => {
+    if (suppressClick) {
+      suppressClick = false;
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+    }
+  }, true);
+
+  row.addEventListener("contextmenu", (ev) => {
+    if (!isCompactTreeUI()) return;
+    ev.preventDefault();
+    clearTimer();
+    openTreeActionSheet(entry);
+  });
+}
 
 export async function loadTree() {
   const token = ++treeLoadToken;
@@ -27,7 +211,7 @@ export const scheduleTreeRefresh = debounce(() => {
 }, 180);
 
 export async function renderDir(parent, dir, token = treeLoadToken) {
-  const data = await api("/tree?path=" + encodeURIComponent(dir));
+  const data = await api("/tree?meta=1&path=" + encodeURIComponent(dir));
   if (token !== treeLoadToken) return;
   const expandedTasks = [];
   for (const entry of data.entries) {
@@ -48,10 +232,19 @@ export async function renderDir(parent, dir, token = treeLoadToken) {
     } else {
       row.appendChild(iconEl("file", "node-kind"));
     }
+    const textWrap = document.createElement("span");
+    textWrap.className = "node-text";
     const label = document.createElement("span");
     label.className = "node-label";
     label.textContent = entry.name;
-    row.appendChild(label);
+    textWrap.appendChild(label);
+
+    const meta = document.createElement("span");
+    meta.className = "node-meta";
+    meta.textContent = formatEntryMeta(entry);
+    textWrap.appendChild(meta);
+
+    row.appendChild(textWrap);
 
     if (!entry.isDir) {
       const chgBadge = getTreeChangeBadge(entry.path);
@@ -115,6 +308,20 @@ export async function renderDir(parent, dir, token = treeLoadToken) {
     }
 
     row.appendChild(actions);
+
+    const btnMore = document.createElement("button");
+    btnMore.type = "button";
+    btnMore.className = "node-more-btn";
+    btnMore.title = `Actions for ${entry.name}`;
+    btnMore.setAttribute("aria-label", `Actions for ${entry.name}`);
+    btnMore.appendChild(iconEl("moreVertical"));
+    btnMore.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      openTreeActionSheet(entry);
+    });
+    row.appendChild(btnMore);
+
+    attachLongPress(row, entry);
 
     if (entry.isDir) {
       const children = document.createElement("ul");
@@ -233,13 +440,243 @@ export function renamePath(oldPath, isDir) {
   });
 }
 
-export function movePath(oldPath, isDir) {
-  return relocatePath(oldPath, isDir, {
-    label: `Move ${isDir ? "folder" : "file"} to:`,
-    title: "Move",
-    placeholder: "dir/name",
-    verb: "Moved",
+function splitParentAndBase(p) {
+  const slash = p.lastIndexOf("/");
+  if (slash < 0) return { dir: "", base: p };
+  return { dir: p.slice(0, slash), base: p.slice(slash + 1) };
+}
+
+function joinDestPath(dir, name) {
+  const cleanName = name.trim().replace(/^\/+/, "");
+  if (!cleanName) return dir;
+  return dir ? `${dir}/${cleanName}` : cleanName;
+}
+
+function defaultCopyName(base, isDir) {
+  if (isDir) return `${base}-copy`;
+  const dot = base.lastIndexOf(".");
+  if (dot > 0) return `${base.slice(0, dot)}-copy${base.slice(dot)}`;
+  return `${base}-copy`;
+}
+
+function pickDestination({ mode, srcPath, isDir }) {
+  const dlg = document.getElementById("destPickerModal");
+  if (!dlg) {
+    const suggested = mode === "copy" ? defaultCopyPath(srcPath, isDir) : srcPath;
+    return uiPrompt(`${mode === "copy" ? "Copy" : "Move"} ${isDir ? "folder" : "file"} to:`, suggested, {
+      title: mode === "copy" ? "Copy" : "Move",
+      placeholder: "dir/name",
+    });
+  }
+
+  const titleEl = document.getElementById("destPickerTitle");
+  const srcEl = document.getElementById("destPickerSource");
+  const upBtn = document.getElementById("destPickerUp");
+  const crumbsEl = document.getElementById("destPickerBreadcrumbs");
+  const mkdirBtn = document.getElementById("destPickerNewFolder");
+  const listEl = document.getElementById("destPickerList");
+  const nameInput = document.getElementById("destPickerName");
+  const previewEl = document.getElementById("destPickerPreview");
+  const errEl = document.getElementById("destPickerError");
+  const okBtn = document.getElementById("destPickerOk");
+  const cancelBtn = document.getElementById("destPickerCancel");
+  const closeBtn = document.getElementById("destPickerClose");
+
+  const { dir: startDir, base } = splitParentAndBase(srcPath);
+  let curDir = startDir;
+  let loadSeq = 0;
+
+  titleEl.textContent = `${mode === "copy" ? "Copy" : "Move"} ${isDir ? "folder" : "file"}`;
+  srcEl.textContent = srcPath;
+  srcEl.title = srcPath;
+  nameInput.value = mode === "copy" ? defaultCopyName(base, isDir) : base;
+  okBtn.textContent = mode === "copy" ? "Copy here" : "Move here";
+
+  const isInsideSelf = (dir) => isDir && (dir === srcPath || dir.startsWith(srcPath + "/"));
+
+  const updatePreview = () => {
+    const name = nameInput.value.trim();
+    const target = joinDestPath(curDir, name);
+    previewEl.textContent = target || "(choose a name)";
+    previewEl.title = target;
+
+    let msg = "";
+    if (!name) {
+      msg = "Enter a file or folder name.";
+    } else if (name.includes("/") || name === "." || name === "..") {
+      msg = "Use folders above to pick a directory (name only).";
+    } else if (isInsideSelf(curDir)) {
+      msg = "Cannot place a folder inside itself.";
+    } else if (target === srcPath) {
+      msg = mode === "copy" ? "Choose a different folder or name." : "";
+    }
+    errEl.textContent = msg;
+    errEl.classList.toggle("hidden", !msg);
+    okBtn.disabled = Boolean(msg) || (mode === "move" && target === srcPath);
+  };
+
+  const renderCrumbs = () => {
+    crumbsEl.innerHTML = "";
+    const parts = curDir ? curDir.split("/") : [];
+    const makeCrumb = (label, target, isCurrent) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "dest-picker-crumb" + (isCurrent ? " is-current" : "");
+      btn.textContent = label;
+      btn.addEventListener("click", () => {
+        if (target !== curDir) loadFolder(target);
+      });
+      return btn;
+    };
+    crumbsEl.appendChild(makeCrumb("Root", "", parts.length === 0));
+    let acc = "";
+    parts.forEach((part, idx) => {
+      const sep = document.createElement("span");
+      sep.className = "dest-picker-crumb-sep";
+      sep.textContent = "/";
+      crumbsEl.appendChild(sep);
+      acc = acc ? `${acc}/${part}` : part;
+      crumbsEl.appendChild(makeCrumb(part, acc, idx === parts.length - 1));
+    });
+    crumbsEl.scrollLeft = crumbsEl.scrollWidth;
+    upBtn.disabled = curDir === "";
+  };
+
+  const loadFolder = async (dir) => {
+    const seq = ++loadSeq;
+    curDir = dir;
+    renderCrumbs();
+    updatePreview();
+    listEl.innerHTML = '<div class="dest-picker-empty">Loading folders…</div>';
+    try {
+      const data = await api("/tree?path=" + encodeURIComponent(dir));
+      if (seq !== loadSeq) return;
+      const dirs = (data.entries || []).filter((e) => e.isDir);
+      listEl.innerHTML = "";
+      if (dirs.length === 0) {
+        listEl.innerHTML = '<div class="dest-picker-empty">No subfolders here</div>';
+        return;
+      }
+      for (const entry of dirs) {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "dest-picker-row";
+        row.setAttribute("role", "option");
+        const selfBlocked = isInsideSelf(entry.path);
+        row.disabled = selfBlocked;
+        row.appendChild(iconEl("folder"));
+        const nameEl = document.createElement("span");
+        nameEl.className = "dest-picker-row-name";
+        nameEl.textContent = entry.name;
+        row.appendChild(nameEl);
+        if (selfBlocked) {
+          const tag = document.createElement("span");
+          tag.className = "dest-picker-row-tag";
+          tag.textContent = "source";
+          row.appendChild(tag);
+        }
+        row.addEventListener("click", () => {
+          if (!selfBlocked) loadFolder(entry.path);
+        });
+        listEl.appendChild(row);
+      }
+    } catch (err) {
+      if (seq !== loadSeq) return;
+      listEl.innerHTML = "";
+      const empty = document.createElement("div");
+      empty.className = "dest-picker-empty";
+      empty.textContent = err.message || "Failed to load folders";
+      listEl.appendChild(empty);
+    }
+  };
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      upBtn.removeEventListener("click", onUp);
+      mkdirBtn.removeEventListener("click", onMkdir);
+      nameInput.removeEventListener("input", updatePreview);
+      nameInput.removeEventListener("keydown", onKeydown);
+      okBtn.removeEventListener("click", onOk);
+      cancelBtn.removeEventListener("click", onCancel);
+      closeBtn.removeEventListener("click", onCancel);
+      dlg.removeEventListener("close", onCancel);
+      dlg.removeEventListener("click", onBackdrop);
+      if (dlg.open) dlg.close();
+      resolve(val);
+    };
+
+    const onUp = () => {
+      if (!curDir) return;
+      const slash = curDir.lastIndexOf("/");
+      loadFolder(slash >= 0 ? curDir.slice(0, slash) : "");
+    };
+    const onMkdir = async () => {
+      const folderName = await uiPrompt(
+        `New folder inside "${curDir || "Root"}":`,
+        "",
+        { title: "New folder", placeholder: "folder-name" },
+      );
+      if (!folderName) return;
+      const targetDir = joinDestPath(curDir, folderName);
+      try {
+        await api("/mkdir", { method: "POST", body: { path: targetDir } });
+        await loadFolder(targetDir);
+        setStatus("folder created");
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove("hidden");
+      }
+    };
+    const onOk = () => {
+      updatePreview();
+      if (okBtn.disabled) return;
+      finish(joinDestPath(curDir, nameInput.value));
+    };
+    const onCancel = () => finish(null);
+    const onBackdrop = (ev) => {
+      if (ev.target === dlg) finish(null);
+    };
+    const onKeydown = (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        onOk();
+      }
+    };
+
+    upBtn.addEventListener("click", onUp);
+    mkdirBtn.addEventListener("click", onMkdir);
+    nameInput.addEventListener("input", updatePreview);
+    nameInput.addEventListener("keydown", onKeydown);
+    okBtn.addEventListener("click", onOk);
+    cancelBtn.addEventListener("click", onCancel);
+    closeBtn.addEventListener("click", onCancel);
+    dlg.addEventListener("close", onCancel);
+    dlg.addEventListener("click", onBackdrop);
+
+    dlg.showModal();
+    loadFolder(curDir);
   });
+}
+
+export async function movePath(oldPath, isDir) {
+  const to = await pickDestination({ mode: "move", srcPath: oldPath, isDir });
+  if (!to || to === oldPath) return;
+  try {
+    const data = await api("/rename", {
+      method: "POST",
+      body: { from: oldPath, to },
+    });
+    if (isDir) remapExpandedDirs(oldPath, data.path);
+    ctx.remapTabPaths(oldPath, data.path);
+    await loadTree();
+    setActiveNode(state.currentPath);
+    setStatus(`Moved to ${data.path}`);
+  } catch (err) {
+    setStatus(err.message, true);
+  }
 }
 
 function defaultCopyPath(srcPath, isDir) {
@@ -253,11 +690,7 @@ function defaultCopyPath(srcPath, isDir) {
 }
 
 export async function copyPath(oldPath, isDir) {
-  const suggested = defaultCopyPath(oldPath, isDir);
-  const to = await uiPrompt(`Copy ${isDir ? "folder" : "file"} to:`, suggested, {
-    title: "Copy",
-    placeholder: "dir/name",
-  });
+  const to = await pickDestination({ mode: "copy", srcPath: oldPath, isDir });
   if (!to || to === oldPath) return;
   try {
     const data = await api("/copy", {

@@ -710,12 +710,17 @@
         <div class="settings-bundle-box" id="updatePortableBackupSection">
           <div class="settings-bundle-head">
             <div>
-              <div class="tier-card-title">Portable config backup</div>
-              <div class="upload-hint">Exports config, keys, OAuth, and skills (<code>.tar.gz</code>, no paths). Contains secrets.</div>
+              <div class="tier-card-title">Backup &amp; restore</div>
+              <div class="upload-hint">Single <code>.tar.gz</code> archive (SQLite snapshot, <code>env</code>, and <code>skills/</code>). Contains secrets.</div>
             </div>
             <div class="settings-bundle-actions">
-              <button type="button" class="ghost" id="btnExportConfigBundle">Export bundle</button>
-              <button type="button" class="ghost" id="btnImportConfigBundle">Import via CLI</button>
+              <div class="hub-segmented" id="backupExportModeToggle" role="radiogroup" aria-label="Backup export mode">
+                <button type="button" class="hub-seg-btn is-active" role="radio" aria-checked="true" data-backup-mode="full">Full snapshot</button>
+                <button type="button" class="hub-seg-btn" role="radio" aria-checked="false" data-backup-mode="portable">Portable</button>
+              </div>
+              <button type="button" class="ghost" id="btnExportConfigBundle">Export backup</button>
+              <button type="button" class="ghost" id="btnImportConfigBundle">Restore backup</button>
+              <input type="file" id="backupInspectInput" accept=".tar.gz,.tgz,application/gzip" class="hidden">
             </div>
           </div>
           <div class="upload-hint settings-bundle-status hidden" id="configBundleStatus" role="status" aria-live="polite"></div>
@@ -724,13 +729,12 @@
         <div class="settings-bundle-box" id="updateSQLiteSection">
           <div class="settings-bundle-head">
             <div>
-              <div class="tier-card-title">SQLite database</div>
-              <div class="upload-hint">Single-file consistent backup (<code>VACUUM INTO</code>) and read-only audit log export.</div>
+              <div class="tier-card-title">SQLite audit log</div>
+              <div class="upload-hint">Read-only inspection and CSV export of MCP tool audit events.</div>
             </div>
             <div class="settings-bundle-actions">
               <button type="button" class="ghost" id="btnLoadDBAudit">View audit</button>
               <button type="button" class="ghost" id="btnExportDBAuditCSV">Audit CSV</button>
-              <button type="button" class="ghost" id="btnDownloadDBBackup">Backup DB</button>
             </div>
           </div>
           <div class="upload-hint settings-bundle-status hidden" id="dbStoreStatus" role="status" aria-live="polite"></div>
@@ -911,6 +915,95 @@
     <div class="modal-actions">
       <button id="uiDialogCancel" type="button" class="ghost">Cancel</button>
       <button id="uiDialogOk" type="button" class="primary">OK</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Mobile File Tree Action Sheet (overflow ⋮ & long-press) -->
+<dialog id="treeActionSheet" class="modal action-sheet" aria-labelledby="treeActionSheetTitle">
+  <div class="modal-content action-sheet-content">
+    <div class="action-sheet-handle" aria-hidden="true"></div>
+    <div class="action-sheet-header">
+      <div class="action-sheet-heading">
+        <span id="treeActionSheetIcon" class="action-sheet-icon" aria-hidden="true"></span>
+        <div class="action-sheet-titles">
+          <h3 id="treeActionSheetTitle">Item</h3>
+          <div id="treeActionSheetPath" class="action-sheet-path"></div>
+        </div>
+      </div>
+      <button class="ghost close-modal" id="treeActionSheetClose" type="button" title="Close" aria-label="Close actions menu"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div id="treeActionSheetList" class="action-sheet-list" role="menu"></div>
+    <div class="action-sheet-footer">
+      <button id="treeActionSheetCancel" type="button" class="action-sheet-cancel">Cancel</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Destination Folder Picker Modal (Move / Copy) -->
+<dialog id="destPickerModal" class="modal ui-dialog dest-picker-modal" aria-labelledby="destPickerTitle">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h3 id="destPickerTitle">Move</h3>
+      <button class="ghost close-modal" id="destPickerClose" type="button" title="Close" aria-label="Close destination picker"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="modal-body dest-picker-body">
+      <div class="dest-picker-src">
+        <span class="dest-picker-label">Item:</span>
+        <code id="destPickerSource"></code>
+      </div>
+      <div class="dest-picker-nav">
+        <button id="destPickerUp" type="button" class="ghost dest-picker-up" title="Go up one folder" aria-label="Go up one folder"><svg class="icon" aria-hidden="true"><use href="#i-chevronLeft"/></svg></button>
+        <div id="destPickerBreadcrumbs" class="dest-picker-crumbs" role="navigation" aria-label="Current folder path"></div>
+        <button id="destPickerNewFolder" type="button" class="ghost dest-picker-mkdir" title="New folder here" aria-label="New folder here"><svg class="icon" aria-hidden="true"><use href="#i-folderPlus"/></svg></button>
+      </div>
+      <div id="destPickerList" class="dest-picker-list" role="listbox" aria-label="Folders"></div>
+      <div class="dest-picker-name-row">
+        <label for="destPickerName" class="dest-picker-label">Name</label>
+        <input id="destPickerName" type="text" spellcheck="false" autocomplete="off" placeholder="name.ext">
+      </div>
+      <div class="dest-picker-preview">
+        <span class="dest-picker-label">To:</span>
+        <code id="destPickerPreview"></code>
+      </div>
+      <p id="destPickerError" class="dest-picker-error hidden"></p>
+    </div>
+    <div class="modal-actions">
+      <button id="destPickerCancel" type="button" class="ghost">Cancel</button>
+      <button id="destPickerOk" type="button" class="primary">Move here</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- Backup Restore Modal -->
+<dialog id="backupRestoreModal" class="modal ui-dialog" aria-labelledby="backupRestoreModalTitle">
+  <div class="modal-content">
+    <div class="modal-header">
+      <h3 id="backupRestoreModalTitle">Restore backup</h3>
+      <button class="ghost close-modal" id="backupRestoreClose" type="button" title="Close" aria-label="Close restore dialog"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <div class="upload-hint" id="backupRestoreSummary" style="white-space:pre-line;margin-bottom:12px;"></div>
+      <div class="form-group">
+        <label>Restore mode</label>
+        <div class="hub-segmented" id="backupRestoreModeToggle" role="radiogroup" aria-label="Restore mode">
+          <button type="button" class="hub-seg-btn is-active" role="radio" aria-checked="true" data-restore-mode="portable">Portable (config only)</button>
+          <button type="button" class="hub-seg-btn" role="radio" aria-checked="false" data-restore-mode="full" id="btnRestoreModeFull">Full snapshot</button>
+        </div>
+        <div class="upload-hint" id="backupRestoreModeHint" style="margin-top:6px;">Preserves local workspaces and audit logs. Applied immediately via SQLite transaction.</div>
+      </div>
+      <div id="backupRestoreOptions">
+        <label class="checkbox-row"><input type="checkbox" id="restoreIncludeEnv" checked> Restore <code>env</code> file</label>
+        <label class="checkbox-row"><input type="checkbox" id="restoreKeepAuth" checked> Keep local auth (tokens &amp; password)</label>
+        <label class="checkbox-row"><input type="checkbox" id="restoreKeepNetwork" checked> Keep local network (addr &amp; public URL)</label>
+        <label class="checkbox-row"><input type="checkbox" id="restoreNewIdentity"> Skip OAuth tokens (new identity)</label>
+      </div>
+      <pre class="hidden" id="backupRestoreCLIBox" style="margin-top:10px;padding:8px 10px;font-size:11px;line-height:1.45;white-space:pre-wrap;border-radius:6px;border:1px solid var(--border);"></pre>
+      <div class="yolo-error hidden" id="backupRestoreError" role="alert"></div>
+    </div>
+    <div class="modal-actions">
+      <button id="btnBackupRestoreCancel" type="button" class="ghost">Cancel</button>
+      <button id="btnBackupRestoreSubmit" type="button" class="primary">Restore now</button>
     </div>
   </div>
 </dialog>
