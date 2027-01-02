@@ -119,6 +119,16 @@ export function refreshMarkdownAssetsIfPath(path, bust) {
   return updated;
 }
 
+const HTML_EXT_RE = /\.html?$/i;
+export function isHtmlPath(path) {
+  return typeof path === "string" && HTML_EXT_RE.test(path);
+}
+
+export function rawPreviewUrl(path) {
+  const ws = getActiveWorkspace();
+  return "/api/raw?path=" + encodeURIComponent(path) + (ws ? "&ws=" + encodeURIComponent(ws) : "") + "&preview=1";
+}
+
 export function syncMarkdownView() {
   const toggle = $("mdModeToggle");
   const previewEl = $("mdPreview");
@@ -128,8 +138,15 @@ export function syncMarkdownView() {
 
   const stack = $("editorStack");
   const isMd = isMarkdownPath(state.currentPath);
-  toggle.classList.toggle("hidden", !isMd);
+  const isHtml = isHtmlPath(state.currentPath);
+  toggle.classList.toggle("hidden", !isMd && !isHtml);
+  if (btnPreview) {
+    btnPreview.title = isHtml ? "Open HTML preview in browser" : "Preview Markdown";
+    btnPreview.setAttribute("aria-label", btnPreview.title);
+  }
   if (!isMd) {
+    if (btnEdit) btnEdit.classList.toggle("active", isHtml);
+    if (btnPreview) btnPreview.classList.remove("active");
     previewEl.classList.add("hidden");
     if (stack) stack.classList.remove("hidden");
     editor.classList.remove("hidden");
@@ -171,7 +188,12 @@ export function syncMarkdownView() {
 }
 
 export function setMarkdownPreview(preview) {
-  if (!state.currentPath || !isMarkdownPath(state.currentPath)) return;
+  if (!state.currentPath) return;
+  if (preview && isHtmlPath(state.currentPath)) {
+    window.location.assign(rawPreviewUrl(state.currentPath));
+    return;
+  }
+  if (!isMarkdownPath(state.currentPath)) return;
   const tab = getTab(state.currentPath);
   if (!tab) return;
   tab.preview = !!preview;

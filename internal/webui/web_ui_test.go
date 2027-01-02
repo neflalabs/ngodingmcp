@@ -335,3 +335,54 @@ func TestPWAAssets(t *testing.T) {
 		}
 	}
 }
+
+func TestRawHTMLPreviewHeaders(t *testing.T) {
+	dir := t.TempDir()
+	ws, err := workspace.New(dir, 1024*1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ws.WriteFileFrom("test", "mockup.html", "<!doctype html><html><body>hi</body></html>"); err != nil {
+		t.Fatal(err)
+	}
+	ui := New(ws, nil, "test")
+
+	// Default download behavior stays strict.
+	rec := httptest.NewRecorder()
+	ui.handleGetRawFile(rec, httptest.NewRequest(http.MethodGet, "/raw?path=mockup.html", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("download status = %d", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/octet-stream" {
+		t.Errorf("download Content-Type = %q, want application/octet-stream", ct)
+	}
+	if disp := rec.Header().Get("Content-Disposition"); !strings.HasPrefix(disp, "attachment") {
+		t.Errorf("download Content-Disposition = %q, want attachment", disp)
+	}
+	if csp := rec.Header().Get("Content-Security-Policy"); csp != "default-src 'none'; sandbox" {
+		t.Errorf("download CSP = %q", csp)
+	}
+
+	// Explicit preview=1 renders HTML inline inside an opaque-origin sandbox.
+	rec = httptest.NewRecorder()
+	ui.handleGetRawFile(rec, httptest.NewRequest(http.MethodGet, "/raw?path=mockup.html&preview=1", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("preview status = %d", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("preview Content-Type = %q, want text/html", ct)
+	}
+	if disp := rec.Header().Get("Content-Disposition"); !strings.HasPrefix(disp, "inline") {
+		t.Errorf("preview Content-Disposition = %q, want inline", disp)
+	}
+	csp := rec.Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "sandbox") || !strings.Contains(csp, "allow-scripts") {
+		t.Errorf("preview CSP missing sandbox/allow-scripts: %q", csp)
+	}
+	if strings.Contains(csp, "allow-same-origin") {
+		t.Errorf("preview CSP must NOT include allow-same-origin: %q", csp)
+	}
+	if body := rec.Body.String(); !strings.Contains(body, `id="__ngodingmcp_back"`) || !strings.Contains(body, "pointerdown") {
+		t.Errorf("preview HTML missing floating draggable back button")
+	}
+}

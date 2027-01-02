@@ -1,8 +1,11 @@
 package webui
 
 import (
+	"fmt"
+	"html"
 	"mime"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -117,6 +120,19 @@ func (u *UI) handleGetRawFile(w http.ResponseWriter, r *http.Request) {
 	case ".svg":
 		// Sandboxed SVGs are safe to render inline inside <img> (no scripts/fetches allowed).
 		w.Header().Set("Content-Type", "image/svg+xml")
+	case ".html", ".htm":
+		if r.URL.Query().Get("preview") == "1" {
+			// Serve HTML inline in an opaque-origin sandbox (no allow-same-origin) so
+			// interactive previews run their CSS/JS without accessing NgodingMCP cookies or APIs.
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-downloads; default-src 'self' 'unsafe-inline' data: blob: https: http:")
+			if disp := mime.FormatMediaType("inline", map[string]string{"filename": filepath.Base(rel)}); disp != "" {
+				w.Header().Set("Content-Disposition", disp)
+			}
+			serveHTMLPreviewWithBackButton(w, r, full)
+			return
+		}
+		fallthrough
 	default:
 		disp := mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(rel)})
 		if disp == "" {
@@ -126,6 +142,48 @@ func (u *UI) handleGetRawFile(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Disposition", disp)
 	}
 	http.ServeFile(w, r, full)
+}
+
+const maxHTMLPreviewInjectBytes = 10 << 20 // 10 MiB
+
+func serveHTMLPreviewWithBackButton(w http.ResponseWriter, r *http.Request, full string) {
+	info, err := os.Stat(full)
+	if err != nil || info.Size() > maxHTMLPreviewInjectBytes {
+		http.ServeFile(w, r, full)
+		return
+	}
+	data, err := os.ReadFile(full)
+	if err != nil {
+		http.ServeFile(w, r, full)
+		return
+	}
+	scheme := "http"
+	if r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https") {
+		scheme = "https"
+	}
+	backURL := scheme + "://" + r.Host + "/"
+	snippet := htmlPreviewBackButton(backURL)
+
+	body := string(data)
+	if idx := strings.LastIndex(strings.ToLower(body), "</body>"); idx >= 0 {
+		body = body[:idx] + snippet + body[idx:]
+	} else {
+		body += snippet
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(body))
+}
+
+func htmlPreviewBackButton(backURL string) string {
+	esc := html.EscapeString(backURL)
+	return fmt.Sprintf(`
+<!-- ngodingmcp-preview-back -->
+<a id="__ngodingmcp_back" href="%s" target="_self" title="Kembali ke NgodingMCP (bisa digeser)" style="position:fixed;right:14px;bottom:76px;z-index:2147483647;display:inline-flex;align-items:center;gap:6px;padding:8px 12px;background:#1e1c1a;color:#fffdf9;border:1.5px solid #ffd55e;border-radius:9999px;font:600 12px/1 ui-sans-serif,system-ui,-apple-system,sans-serif;text-decoration:none;box-shadow:0 6px 18px rgba(0,0,0,.28);cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;opacity:.94;">
+  <span aria-hidden="true" style="color:#ffd55e;font-weight:800;">&larr;</span>
+  <span>NgodingMCP</span>
+</a>
+<script>(function(){var el=document.getElementById("__ngodingmcp_back");if(!el)return;var dragging=false,moved=false,sx=0,sy=0,ox=0,oy=0;el.addEventListener("pointerdown",function(e){if(e.button&&e.button!==0)return;var r=el.getBoundingClientRect();dragging=true;moved=false;sx=e.clientX;sy=e.clientY;ox=r.left;oy=r.top;el.style.cursor="grabbing";try{el.setPointerCapture(e.pointerId);}catch(_){}});el.addEventListener("pointermove",function(e){if(!dragging)return;var dx=e.clientX-sx,dy=e.clientY-sy;if(Math.abs(dx)>5||Math.abs(dy)>5)moved=true;if(!moved)return;var x=Math.max(8,Math.min(window.innerWidth-el.offsetWidth-8,ox+dx));var y=Math.max(8,Math.min(window.innerHeight-el.offsetHeight-8,oy+dy));el.style.left=x+"px";el.style.top=y+"px";el.style.right="auto";el.style.bottom="auto";});function end(){dragging=false;el.style.cursor="grab";}el.addEventListener("pointerup",end);el.addEventListener("pointercancel",end);el.addEventListener("click",function(e){if(moved){e.preventDefault();e.stopPropagation();moved=false;}});window.addEventListener("resize",function(){if(el.style.left){var x=Math.max(8,Math.min(window.innerWidth-el.offsetWidth-8,parseFloat(el.style.left)||8));var y=Math.max(8,Math.min(window.innerHeight-el.offsetHeight-8,parseFloat(el.style.top)||8));el.style.left=x+"px";el.style.top=y+"px";}});})();</script>
+`, esc)
 }
 
 type putFileRequest struct {
