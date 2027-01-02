@@ -479,3 +479,59 @@ func TestOnboardingResolveDirAndWorkspaceRoots(t *testing.T) {
 		t.Fatalf("workspaceRoots = %v, want [%s %s]", cfg.WorkspaceRoots, wantProj, wantAuto)
 	}
 }
+
+func TestCleanupUnusedDefaultRoot(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	defaultRoot := config.DefaultRoot()
+	chosenRoot := filepath.Join(home, "custom-ws")
+	if err := os.MkdirAll(chosenRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Empty default root removed when user chooses a different root on fresh install.
+	if err := os.MkdirAll(defaultRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	resolvedDefault, err := workspace.ResolveRoot(defaultRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanupUnusedDefaultRoot("", resolvedDefault, chosenRoot)
+	if _, err := os.Stat(resolvedDefault); !os.IsNotExist(err) {
+		t.Fatalf("expected empty default root to be removed, stat err=%v", err)
+	}
+
+	// 2. Non-empty default root is preserved.
+	if err := os.MkdirAll(defaultRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(defaultRoot, "keep.txt"), []byte("data"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cleanupUnusedDefaultRoot("", resolvedDefault, chosenRoot)
+	if _, err := os.Stat(resolvedDefault); err != nil {
+		t.Fatalf("expected non-empty default root to be kept, stat err=%v", err)
+	}
+
+	// 3. Empty default root preserved if user keeps it or if prev.Root was explicitly saved.
+	_ = os.Remove(filepath.Join(defaultRoot, "keep.txt"))
+	cleanupUnusedDefaultRoot("", resolvedDefault, resolvedDefault)
+	if _, err := os.Stat(resolvedDefault); err != nil {
+		t.Fatalf("expected default root to be kept when chosen, stat err=%v", err)
+	}
+	cleanupUnusedDefaultRoot(resolvedDefault, resolvedDefault, chosenRoot)
+	if _, err := os.Stat(resolvedDefault); err != nil {
+		t.Fatalf("expected default root to be kept when previously persisted, stat err=%v", err)
+	}
+
+	// 4. Empty non-default directory is never removed.
+	otherEmpty := filepath.Join(home, "other-empty")
+	if err := os.MkdirAll(otherEmpty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cleanupUnusedDefaultRoot("", otherEmpty, chosenRoot)
+	if _, err := os.Stat(otherEmpty); err != nil {
+		t.Fatalf("expected non-default empty root to be kept, stat err=%v", err)
+	}
+}

@@ -559,6 +559,7 @@ func (u *UI) handleOnboardingComplete(w http.ResponseWriter, r *http.Request) {
 	restartRequired := absRoot != prevRoot ||
 		oauthEnabled != prevOAuth ||
 		pubURL != strings.TrimSpace(prev.PublicURL)
+	cleanupUnusedDefaultRoot(prev.Root, prevRoot, absRoot)
 
 	resp := onboardingCompleteResponse{
 		OK:              true,
@@ -576,6 +577,29 @@ func (u *UI) handleOnboardingComplete(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// cleanupUnusedDefaultRoot removes the auto-created ~/ngodingmcp-workspace
+// directory after onboarding only when no root was previously persisted, the
+// active workspace is that exact default directory, the user picked a different
+// root, and the directory is completely empty. Uses os.Remove so non-empty
+// directories can never be deleted.
+func cleanupUnusedDefaultRoot(savedPrevRoot, activePrevRoot, chosenRoot string) {
+	if strings.TrimSpace(savedPrevRoot) != "" || activePrevRoot == "" || chosenRoot == activePrevRoot {
+		return
+	}
+	defaultRoot := config.DefaultRoot()
+	if resolved, err := workspace.ResolveRoot(defaultRoot); err == nil {
+		defaultRoot = resolved
+	}
+	if activePrevRoot != defaultRoot {
+		return
+	}
+	entries, err := os.ReadDir(activePrevRoot)
+	if err != nil || len(entries) != 0 {
+		return
+	}
+	_ = os.Remove(activePrevRoot)
 }
 
 // resolveOnboardingDir expands "~" / "~/", enforces absolute non-root paths,
