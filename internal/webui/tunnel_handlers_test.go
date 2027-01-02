@@ -69,6 +69,15 @@ func (f *fakeTunnel) DeleteBinary() (tunnel.Status, error) {
 	f.status.BinaryPath = ""
 	return f.status, nil
 }
+func (f *fakeTunnel) CheckLatest(ctx context.Context) (tunnel.Status, error) {
+	f.status.LatestCheck = &tunnel.ReleaseInfo{
+		Version:   "2027.1.0",
+		AssetName: "cloudflared-linux-amd64",
+		Source:    "github",
+		CheckedAt: time.Now().UTC(),
+	}
+	return f.status, nil
+}
 
 func newTunnelTestUI(t *testing.T, ft TunnelController, onboarding bool) (*UI, http.Handler) {
 	t.Helper()

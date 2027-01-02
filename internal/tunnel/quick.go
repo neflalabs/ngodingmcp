@@ -47,17 +47,18 @@ var (
 
 // Status is the runtime snapshot of the ephemeral Quick Tunnel.
 type Status struct {
-	Available        bool       `json:"available"`
-	BinaryPath       string     `json:"binaryPath,omitempty"`
-	Source           string     `json:"source,omitempty"`
-	ManagedSupported bool       `json:"managedSupported"`
-	ManagedVersion   string     `json:"managedVersion,omitempty"`
-	State            State      `json:"state"`
-	URL              string     `json:"url,omitempty"`
-	MCPURL           string     `json:"mcpUrl,omitempty"`
-	StartedAt        *time.Time `json:"startedAt,omitempty"`
-	Error            string     `json:"error,omitempty"`
-	Warnings         []string   `json:"warnings,omitempty"`
+	Available        bool         `json:"available"`
+	BinaryPath       string       `json:"binaryPath,omitempty"`
+	Source           string       `json:"source,omitempty"`
+	ManagedSupported bool         `json:"managedSupported"`
+	ManagedVersion   string       `json:"managedVersion,omitempty"`
+	LatestCheck      *ReleaseInfo `json:"latestCheck,omitempty"`
+	State            State        `json:"state"`
+	URL              string       `json:"url,omitempty"`
+	MCPURL           string       `json:"mcpUrl,omitempty"`
+	StartedAt        *time.Time   `json:"startedAt,omitempty"`
+	Error            string       `json:"error,omitempty"`
+	Warnings         []string     `json:"warnings,omitempty"`
 }
 
 // Option customizes a Manager.
@@ -109,8 +110,13 @@ type Manager struct {
 	managedDir            string
 	downloadHTTPClient    *http.Client
 	downloadURLOverride   string
+	latestAPIURLOverride  string
 	downloadAssetOverride *pinnedAsset
 	downloadAllowLoopback bool
+	checkCooldown         time.Duration
+	lastCheck             *ReleaseInfo
+	lastCheckAt           time.Time
+	rateLimitUntil        time.Time
 	startupTimeout        time.Duration
 	stopTimeout           time.Duration
 	waitDelay             time.Duration
@@ -197,7 +203,15 @@ func (m *Manager) snapshotLocked(binPath, source string, available bool) Status 
 		Error:            m.lastErr,
 	}
 	if source == "managed" {
-		st.ManagedVersion = PinnedVersion
+		if meta, ok := m.readManagedMeta(); ok && meta.Version != "" {
+			st.ManagedVersion = meta.Version
+		} else {
+			st.ManagedVersion = PinnedVersion
+		}
+	}
+	if m.lastCheck != nil {
+		cp := *m.lastCheck
+		st.LatestCheck = &cp
 	}
 	if m.url != "" {
 		st.MCPURL = m.url + "/mcp"
@@ -292,7 +306,12 @@ func (m *Manager) Start(ctx context.Context, targetAddr string) (Status, error) 
 		return m.Status(), ErrBinaryNotFound
 	}
 	if source == "managed" {
-		if asset, aok := m.currentAsset(); aok {
+		if meta, ok := m.readManagedMeta(); ok {
+			if err := verifyFileSHA256(binPath, meta.SHA256); err != nil {
+				m.opMu.Unlock()
+				return m.Status(), fmt.Errorf("tunnel: managed binary integrity check failed: %w", err)
+			}
+		} else if asset, aok := m.currentAsset(); aok {
 			if err := verifyFileSHA256(binPath, asset.SHA256); err != nil {
 				m.opMu.Unlock()
 				return m.Status(), fmt.Errorf("tunnel: managed binary integrity check failed: %w", err)

@@ -26,6 +26,11 @@ function renderTunnelWarnings(warnings, available, managedSupported) {
   if (!box) return;
   box.textContent = "";
   const items = Array.isArray(warnings) ? [...warnings] : [];
+  if (tunnelStatus.latestCheck && tunnelStatus.latestCheck.warning) {
+    items.unshift(tunnelStatus.latestCheck.warning);
+  } else if (tunnelStatus.latestCheck && tunnelStatus.latestCheck.version && tunnelStatus.latestCheck.source === "github") {
+    items.unshift(`Latest release checked from GitHub: v${tunnelStatus.latestCheck.version}`);
+  }
   if (!available) {
     if (managedSupported) {
       items.unshift("cloudflared is not installed yet. Click \"Install cloudflared\" to download the official standalone binary (SHA256 verified).");
@@ -57,6 +62,7 @@ function renderTunnelStatus(data) {
   const btnStop = $("btnTunnelStop");
   const btnDownload = $("btnTunnelDownload");
   const btnDelete = $("btnTunnelDelete");
+  const btnCheck = $("btnTunnelCheck");
   const meta = $("tunnelMeta");
 
   const st = tunnelStatus.state || "stopped";
@@ -101,9 +107,18 @@ function renderTunnelStatus(data) {
 
   renderTunnelWarnings(tunnelStatus.warnings, available, managedSupported);
 
+  if (btnCheck) {
+    btnCheck.classList.toggle("hidden", !managedSupported || (available && !isManaged));
+    btnCheck.disabled = tunnelBusy || active;
+  }
   if (btnDownload) {
     btnDownload.classList.toggle("hidden", available || !managedSupported);
     btnDownload.disabled = tunnelBusy || active;
+    if (!tunnelBusy && tunnelStatus.latestCheck && tunnelStatus.latestCheck.version) {
+      btnDownload.textContent = `Install v${tunnelStatus.latestCheck.version}`;
+    } else if (!tunnelBusy) {
+      btnDownload.textContent = "Install cloudflared";
+    }
   }
   if (btnDelete) {
     btnDelete.classList.toggle("hidden", !isManaged || active);
@@ -186,6 +201,38 @@ async function stopTunnel() {
   }
 }
 
+async function checkLatestBinary() {
+  if (tunnelBusy) return;
+  tunnelBusy = true;
+  const btn = $("btnTunnelCheck");
+  if (btn) {
+    btn.textContent = "Checking…";
+    btn.disabled = true;
+  }
+  if ($("tunnelError")) $("tunnelError").classList.add("hidden");
+  try {
+    const data = await api("/tunnel/binary/check", { method: "POST" });
+    renderTunnelStatus(data);
+    if (data && data.latestCheck && data.latestCheck.version) {
+      const label = data.latestCheck.source === "github"
+        ? `Latest cloudflared: v${data.latestCheck.version}`
+        : `Fallback pinned cloudflared: v${data.latestCheck.version}`;
+      showToast(label, "success");
+    }
+  } catch (err) {
+    setStatus("tunnel: " + err.message, true);
+    if ($("tunnelError")) {
+      $("tunnelError").textContent = err.message;
+      $("tunnelError").classList.remove("hidden");
+    }
+    await refreshTunnelStatus();
+  } finally {
+    tunnelBusy = false;
+    if (btn) btn.textContent = "Check latest";
+    if (tunnelStatus) renderTunnelStatus(tunnelStatus);
+  }
+}
+
 async function downloadBinary() {
   if (tunnelBusy) return;
   tunnelBusy = true;
@@ -237,6 +284,7 @@ async function deleteBinary() {
 
 export function initTunnelUI() {
   if (!$("tunnelCard")) return;
+  $("btnTunnelCheck")?.addEventListener("click", checkLatestBinary);
   $("btnTunnelDownload")?.addEventListener("click", downloadBinary);
   $("btnTunnelDelete")?.addEventListener("click", deleteBinary);
   $("btnTunnelStart")?.addEventListener("click", startTunnel);
