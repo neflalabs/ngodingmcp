@@ -117,3 +117,18 @@ func TestInUnit(t *testing.T) {
 		t.Error("missing cgroup file should not count as in unit")
 	}
 }
+
+func TestScheduleWarnsWhenQuickTunnelActive(t *testing.T) {
+	r, _, _ := fake(true)
+	r.SetTunnelActive(func() bool { return true })
+	msg, err := r.Schedule()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(msg, "Quick Tunnel") || !strings.Contains(msg, "reconnect clients") {
+		t.Fatalf("expected Quick Tunnel warning, got %q", msg)
+	}
+	if strings.Contains(msg, "without reconnecting") {
+		t.Fatalf("should not claim clients work without reconnecting when Quick Tunnel is active: %q", msg)
+	}
+}

@@ -54,6 +54,7 @@ Environment yang bernilai invalid (durasi/integer/boolean tak bisa di-parse, ata
 | `--download-max-bytes` | `NGODINGMCP_DOWNLOAD_MAX_BYTES` | `20971520` (20 MiB) |
 | `--upload-max-bytes` | `NGODINGMCP_UPLOAD_MAX_BYTES` | `20971520` (20 MiB per file) |
 | `--public-url` | `NGODINGMCP_PUBLIC_URL` | kosong (issuer diturunkan dari header `Host`) |
+| `--quick-tunnel` | – | `false` (Cloudflare Quick Tunnel sementara di foreground via `cloudflared`) |
 | `--trusted-proxy` | `NGODINGMCP_TRUSTED_PROXIES` | `loopback` (peer yang `X-Forwarded-Proto`-nya dipercaya) |
 | `--oauth` | `NGODINGMCP_OAUTH` | `true` (OAuth aktif; `--oauth=false` mematikan) |
 | `--disable-tools` | `NGODINGMCP_DISABLE_TOOLS` | kosong (semua modul tool inti aktif) |
@@ -63,6 +64,16 @@ Environment yang bernilai invalid (durasi/integer/boolean tak bisa di-parse, ata
 | `--audit-file` | `NGODINGMCP_AUDIT_FILE` | JSONL audit default (`off` untuk mematikan) |
 
 Penjelasan run/allowlist: [run-and-processes.id.md](run-and-processes.id.md). Penjelasan OAuth: [oauth.id.md](oauth.id.md). Penjelasan download: [tools.id.md](tools.id.md#download_file). Modul yang bisa dimatikan: [tools.id.md](tools.id.md#profil-mematikan-modul-tool).
+
+## Cloudflare Quick Tunnel (sementara)
+
+Untuk pengujian HTTPS sementara tanpa menyiapkan domain, NgodingMCP dapat mengekspos server lokal memakai binary `cloudflared` sistem yang terdeteksi di `PATH` atau `~/.local/bin`:
+
+- **CLI**: jalankan `ngodingmcp serve --quick-tunnel` (hanya foreground; tidak pernah disimpan ke unit systemd).
+- **Web UI**: buka **⚙ Settings → Network & OAuth** lalu gunakan card **Cloudflare Quick Tunnel** (mewajibkan `ui_session` aktif, same-origin, scope admin, dan onboarding selesai).
+- **URL sementara**: URL `trycloudflare.com` tidak pernah menimpa `publicUrl` di `config.json`; issuer OAuth hanya di-override di memori saat header `Host` cocok persis dengan host tunnel aktif.
+- **Restart**: Quick Tunnel berhenti saat server berhenti atau restart dan tidak di-restart otomatis. Jalankan tunnel baru setelah restart lalu sambungkan ulang klien MCP ke URL baru.
+- **Instalasi**: pasang `cloudflared` secara manual (misalnya di Linux arm64: `https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64.deb`).
 
 ## Penyimpanan SQLite terpadu (`ngodingmcp.db`)
 

@@ -407,6 +407,12 @@ func New(cfg Config) (_ *Server, retErr error) {
 		}
 		oauthServer.SetEphemeralIssuer("", "")
 	}))
+	if core.Restarter != nil {
+		core.Restarter.SetTunnelActive(func() bool {
+			st := tunnelMgr.Status()
+			return st.State == tunnel.StateStarting || st.State == tunnel.StateRunning
+		})
+	}
 
 	srv := &Server{
 		ws:           ws,

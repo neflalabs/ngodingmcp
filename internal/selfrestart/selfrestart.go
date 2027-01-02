@@ -42,13 +42,20 @@ var ErrNotService = errors.New("ngodingmcp restart only works when this server r
 // Restarter schedules restarts of the service. The zero value is not usable;
 // call New.
 type Restarter struct {
-	unit    string
-	delay   time.Duration
-	inUnit  func() bool
-	run     func(name string, args ...string) error
-	after   func(time.Duration, func())
-	logger  *slog.Logger
-	pending atomic.Bool
+	unit         string
+	delay        time.Duration
+	inUnit       func() bool
+	tunnelActive func() bool
+	run          func(name string, args ...string) error
+	after        func(time.Duration, func())
+	logger       *slog.Logger
+	pending      atomic.Bool
+}
+
+// SetTunnelActive registers a callback that reports whether an ephemeral Quick
+// Tunnel is currently running so Schedule can warn that it will not auto-restart.
+func (r *Restarter) SetTunnelActive(fn func() bool) {
+	r.tunnelActive = fn
 }
 
 // New returns a Restarter for the real service.
@@ -102,6 +109,12 @@ func (r *Restarter) Schedule() (string, error) {
 			r.pending.Store(false)
 		})
 	})
+	if r.tunnelActive != nil && r.tunnelActive() {
+		return "Restart of " + r.unit + " scheduled in " + r.delay.String() +
+			". This server stops right after this reply and systemd starts it again with the binary on disk. " +
+			"Warning: the active Cloudflare Quick Tunnel is ephemeral and will stop with this process without auto-restarting; " +
+			"start a new Quick Tunnel after restart and reconnect clients to the new URL.", nil
+	}
 	return "Restart of " + r.unit + " scheduled in " + r.delay.String() +
 		". This server stops right after this reply and systemd starts it again with the binary on disk; " +
 		"tool calls fail for a few seconds, then work again without reconnecting.", nil

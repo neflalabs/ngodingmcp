@@ -54,6 +54,7 @@ Invalid environment values (unparseable duration/int/bool or non-positive values
 | `--download-max-bytes` | `NGODINGMCP_DOWNLOAD_MAX_BYTES` | `20971520` (20 MiB) |
 | `--upload-max-bytes` | `NGODINGMCP_UPLOAD_MAX_BYTES` | `20971520` (20 MiB per file) |
 | `--public-url` | `NGODINGMCP_PUBLIC_URL` | empty (issuer derived from `Host`) |
+| `--quick-tunnel` | – | `false` (foreground ephemeral Cloudflare Quick Tunnel via `cloudflared`) |
 | `--trusted-proxy` | `NGODINGMCP_TRUSTED_PROXIES` | `loopback` (peers whose `X-Forwarded-Proto` is trusted) |
 | `--oauth` | `NGODINGMCP_OAUTH` | `true` (`--oauth=false` disables) |
 | `--disable-tools` | `NGODINGMCP_DISABLE_TOOLS` | empty (all core modules enabled) |
@@ -63,6 +64,16 @@ Invalid environment values (unparseable duration/int/bool or non-positive values
 | `--audit-file` | `NGODINGMCP_AUDIT_FILE` | default audit JSONL (`off` to disable) |
 
 See [run-and-processes.md](run-and-processes.md) for run/allowlist details, [oauth.md](oauth.md) for OAuth, [tools.md](tools.md#download_file) for `download_file`, and [tools.md](tools.md#profiles-disabling-tool-modules) for tool modules.
+
+## Cloudflare Quick Tunnel (ephemeral)
+
+For temporary HTTPS testing without configuring a domain, NgodingMCP can expose the local server through a system `cloudflared` binary found in `PATH` or `~/.local/bin`:
+
+- **CLI**: run `ngodingmcp serve --quick-tunnel` (foreground only; never persisted into the systemd unit).
+- **Web UI**: open **⚙ Settings → Network & OAuth** and use the **Cloudflare Quick Tunnel** card (requires an active `ui_session`, same-origin request, admin scope, and completed onboarding).
+- **Ephemeral URL**: `trycloudflare.com` URLs are never written to `publicUrl` in `config.json`; the OAuth issuer is overridden in memory only when the request `Host` matches the active tunnel host.
+- **Restarts**: Quick Tunnels stop when the server stops or restarts and do not auto-restart. Start a new tunnel afterward and reconnect MCP clients to the new URL.
+- **Install**: download `cloudflared` manually (for example on Linux arm64: `https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64.deb`).
 
 ## Unified SQLite storage (`ngodingmcp.db`)
 
