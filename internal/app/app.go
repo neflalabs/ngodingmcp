@@ -261,7 +261,7 @@ func New(cfg Config) (_ *Server, retErr error) {
 		// Stateless transport: no server-side MCP session is kept here.
 		// Per-client identity (client token tok-<hex> or OAuth sid) is resolved
 		// from the request and mapped to the client's workspace via WithSessionID.
-		&mcp.StreamableHTTPOptions{Logger: logger, Stateless: true},
+		&mcp.StreamableHTTPOptions{Logger: logger, Stateless: true, DisableLocalhostProtection: true},
 	)
 
 	var oauthServer *oauth.Server
