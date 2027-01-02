@@ -49,6 +49,6 @@ Access tokens can always be verified via `GET /oauth/jwks.json`.
 
 - CIMD (Client ID Metadata Documents) is not yet supported; DCR only.
 - Maximum registered clients is 200 (`maxRegisteredClients`). When full, the server evicts the oldest unused client (`last_used_at = 0`). Used clients are never evicted.
-- No revocation endpoint (RFC 7009). Replaying a rotated refresh token revokes the entire token family (RFC 6819 §5.2.2.3). To revoke all tokens, stop the server and remove `oauth.json`.
+- No revocation endpoint (RFC 7009). Refresh tokens are bound to their originating `resource`, with a 30-second in-memory grace window for concurrent rotation retries. Replaying a rotated refresh token outside the grace window revokes the entire token family (RFC 6819 §5.2.2.3). To revoke all tokens, stop the server and remove `oauth.json`.
 - Public clients only (`token_endpoint_auth_method: none`); no client secrets.
 - Token audience is always this server's resource (issuer origin or `…/mcp`); other `resource` values fail with `invalid_target`.

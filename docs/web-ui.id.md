@@ -16,7 +16,7 @@ UI tertanam langsung di binary Go (tanpa build frontend terpisah):
 - Dark/light theme, ikon SVG outline seragam, sidebar collapsible (`Ctrl+B`), responsif penuh (breakpoint ≤720px dan ≤480px), dialog modal kustom (tanpa `alert`/`confirm`/`prompt`), dan versi build di status bar.
 - Viewer log proses dengan tombol stop/restart (lihat [run-and-processes.id.md](run-and-processes.id.md)).
 - Badge countdown mode YOLO sementara di topbar dengan tombol **Stop**.
-- **⚙ Settings (5 tab):** **General & Auth**, **Commands & Tier**, **Tools & Security**, **Network & OAuth**, **Updates**: mengatur `token` (dimask; tombol mata memanggil `POST /api/settings/reveal-token` dengan `Cache-Control: no-store`), `clientTokens` (isolasi sesi saja; tanpa scope per token), `run.enabled`, `run.tier`, `run.customAllow`, `run.customDeny`, `allowSensitive` (langsung berlaku), `allowDownload`, `disableTools`, `addr` (di **Network & OAuth**), `publicUrl`, `trustedProxies`, dan `oauth`, serta cek update dan backup/restore konfigurasi portabel di tab **Updates**.
+- **⚙ Settings (5 tab):** **General & Auth**, **Commands & Tier**, **Tools & Security**, **Network & OAuth**, **Updates**: mengatur `token` (dimask; tombol mata memanggil `POST /api/settings/reveal-token` dengan `Cache-Control: no-store`), `clientTokens` (isolasi sesi saja; tanpa scope per token), `run.enabled`, `run.tier`, `run.customAllow`, `run.customDeny`, `allowSensitive` (langsung berlaku), `allowDownload`, `disableTools`, `addr` (di **Network & OAuth**), `publicUrl` (hot-reload langsung), `trustedProxies`, `oauth`, dan card **Cloudflare Quick Tunnel** (dengan download/hapus `cloudflared` terkelola), serta cek update, *release notes* aman CSP (hingga `32768` byte dengan link eksternal GitHub), dan backup/restore konfigurasi portabel di tab **Updates**.
 - Aset statis di-bundle server-side dan di-cache dengan ETag/gzip (`/static/style.css`, `/static/hljs.bundle.js`).
 - **PWA offline shell:** service worker mem-precache `/` dan shell JS/CSS yang berversi, menyajikan aset statis cache-first, dan memakai cached shell saat navigasi offline. Route API, auth, OAuth, MCP, dan SSE tetap network-only.
 - Mode read-only lewat `--ui-read-only` (membatasi sesi Web UI ke `workspace:read`).
@@ -37,8 +37,10 @@ non-loopback:
   dan `Content-Type: application/json`, serta mengunci selama 5 menit setelah
   5 kali gagal. Regenerasi `onboarding_pin` otomatis mereset counter gagal dan
   lockout di memori tanpa perlu restart service.
-- Menyelesaikan `POST /api/onboarding/complete` menghapus bootstrap token dan
-  file `onboarding_pin`.
+- Menyelesaikan `POST /api/onboarding/complete` menormalisasi dan membuat folder
+  `workspaceRoots` melalui `workspace.ResolveRoot`, menghapus default root kosong
+  yang dibuat otomatis saat user memilih folder lain, serta menghapus bootstrap
+  token dan file `onboarding_pin`.
 
 ## Shortcut keyboard
 

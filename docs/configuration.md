@@ -73,7 +73,7 @@ For temporary HTTPS testing without configuring a domain, NgodingMCP can expose 
 - **Web UI**: open **⚙ Settings → Network & OAuth** and use the **Cloudflare Quick Tunnel** card (requires an active `ui_session`, same-origin request, admin scope, and completed onboarding).
 - **Ephemeral URL**: `trycloudflare.com` URLs are never written to `publicUrl` in `config.json`; the OAuth issuer is overridden in memory only when the request `Host` matches the active tunnel host.
 - **Restarts**: Quick Tunnels stop when the server stops or restarts and do not auto-restart. Start a new tunnel afterward and reconnect MCP clients to the new URL.
-- **Install**: download `cloudflared` manually (for example on Linux arm64: `https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64.deb`).
+- **Install (managed or manual)**: download/delete managed `cloudflared` (`2026.12.2`, verified with pinned SHA-256) directly from the **Cloudflare Quick Tunnel** card in Web UI, or run a manual rate-limited check for the latest release (with pinned fallback). You can also install a system `cloudflared` binary in `PATH` or `~/.local/bin` manually (for example on Linux arm64: `https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64.deb`).
 
 ## Unified SQLite storage (`ngodingmcp.db`)
 

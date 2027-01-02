@@ -73,7 +73,7 @@ Untuk pengujian HTTPS sementara tanpa menyiapkan domain, NgodingMCP dapat mengek
 - **Web UI**: buka **⚙ Settings → Network & OAuth** lalu gunakan card **Cloudflare Quick Tunnel** (mewajibkan `ui_session` aktif, same-origin, scope admin, dan onboarding selesai).
 - **URL sementara**: URL `trycloudflare.com` tidak pernah menimpa `publicUrl` di `config.json`; issuer OAuth hanya di-override di memori saat header `Host` cocok persis dengan host tunnel aktif.
 - **Restart**: Quick Tunnel berhenti saat server berhenti atau restart dan tidak di-restart otomatis. Jalankan tunnel baru setelah restart lalu sambungkan ulang klien MCP ke URL baru.
-- **Instalasi**: pasang `cloudflared` secara manual (misalnya di Linux arm64: `https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64.deb`).
+- **Instalasi (managed atau manual)**: download/hapus `cloudflared` terkelola (`2026.12.2`, terverifikasi pinned SHA-256) langsung dari card **Cloudflare Quick Tunnel** di Web UI, atau jalankan cek versi terbaru manual (rate-limited, dengan fallback versi pinned). Kamu juga bisa memasang binary `cloudflared` sistem di `PATH` atau `~/.local/bin` secara manual (misalnya di Linux arm64: `https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64.deb`).
 
 ## Penyimpanan SQLite terpadu (`ngodingmcp.db`)
 

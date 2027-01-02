@@ -46,9 +46,17 @@ make build                            # static binary, build time injected
 make version                          # build and print version
 ```
 
-## Releases
+## Releases & Changelog
 
-The `release.yml` workflow computes release CalVer `vYYYY.MM.N`: pushes to `main` (outside `docs/` and `README.md`) take the next patch number for that month, `v20*` tag pushes use that tag, and manual runs accept an explicit version. The workflow creates the tag and runs `make release VERSION=<version>`.
+The `release.yml` workflow computes release CalVer `vYYYY.MM.N`: pushes to `main` (outside `docs/`, `README.md`, `README.id.md`, and `CHANGELOG.md`) take the next patch number for that month, `v20*` tag pushes use that tag, and manual runs accept an explicit version. The workflow creates the tag, runs `make release VERSION=<version>`, and generates structured English release notes via `go run ./scripts/changelog --release --version <version> --out /tmp/release-notes.md` (written outside `dist/` with `generate_release_notes: false`).
+
+To update `CHANGELOG.md` locally from `v20*` tags while preserving any manual notes under `## [Unreleased]`:
+
+```sh
+make changelog
+```
+
+Release notes in `latest.json` and the Web UI (**Settings → Updates**) allow up to `32768` bytes (`trimNotes`), rendered with a CSP-safe DOM-only mini-renderer and an external GitHub release link.
 
 Locally:
 

@@ -48,8 +48,9 @@ flowchart LR
 - **Editing & navigasi kode:** Baca, tulis, cari, dan hapus file; baca per simbol (`outline`, `read_symbol`); edit atomik multi-file (`edit_file`, `apply_patch`); undo/history; dan `count_tokens`.
 - **Tool domain digabung:** Tool berbasis action untuk Git/GitHub (`git_write`, `git_remote`, `github`), manajemen proses (`process`, `sysproc`), dan skill (`skill`) biar nggak perlu banyak skema kecil terpisah.
 - **Eksekusi & mode YOLO sementara** *(opt-in)*: `run_command` berbasis allowlist tanpa shell (`--allow-run`), plus mode YOLO berbatas waktu yang wajib re-auth dan tetap memblokir fatal denylist.
-- **Web UI & TUI:** File tree, editor dengan syntax highlight, preview Markdown/Mermaid, modal *History & Logs* terpadu dengan indikator sync branch & commit unpushed, keyboard shortcut (`?` / `Ctrl+/`, profil otomatis PWA/Common), tab *Stats* di Workspaces, live logs, dark/light theme, dan pemilih workspace per tab.
-- **Multi-client & isolasi workspace:** Token per client (`clientTokens`), API key dengan action-aware scopes (`ngodingmcp key`), OAuth 2.1 (DCR + PKCE), auto-discovery subfolder (`workspaceRoots`), `register_workspace`, `copy_between_workspaces`, dan isolasi session workspace.
+- **Web UI & TUI:** File tree, editor dengan syntax highlight, preview Markdown/Mermaid, modal *History & Logs* terpadu dengan indikator sync branch & commit unpushed, keyboard shortcut (`?` / `Ctrl+/`, profil otomatis PWA/Common), tab *Stats* di Workspaces, live logs, dark/light theme, pemilih workspace per tab, dan tampilan *release notes* aman CSP di **Settings → Updates**.
+- **Cloudflare Quick Tunnel opsional:** Ekspos server lokal via HTTPS sementara lewat `--quick-tunnel` atau Web UI, lengkap dengan managed `cloudflared 2026.12.2` download/delete (pinned SHA-256) dan hot-reload Public URL.
+- **Multi-client & isolasi workspace:** Token per client (`clientTokens`), API key dengan action-aware scopes (`ngodingmcp key`), OAuth 2.1 (DCR + PKCE, refresh token terikat ke resource asal, grace window rotasi 30s), auto-discovery subfolder (`workspaceRoots`), normalisasi folder onboarding (`ResolveRoot`), `register_workspace`, `copy_between_workspaces`, dan isolasi session workspace.
 - **Sandbox & systemd:** Path terkunci di root workspace, file sensitif (`.env`, key, `.git`) diblokir secara default, dan mode background via `./ngodingmcp -d`.
 
 Hingga 40 tool saat semua flag opt-in dan workspace aktif (31 inti + 5 workspace + 4 opt-in). Detail lengkap ada di [docs/tools.id.md](docs/tools.id.md).
@@ -145,7 +146,8 @@ Kompatibel dengan **Sesame AI**, **Google**, **Claude (Anthropic)**, dan **ChatG
 | Flag, env, & `config.json` | [docs/configuration.id.md](docs/configuration.id.md) |
 | OAuth 2.1 untuk `/mcp` | [docs/oauth.id.md](docs/oauth.id.md) |
 | Sandbox & keamanan | [docs/security.id.md](docs/security.id.md) |
-| Build & versioning | [docs/versioning.id.md](docs/versioning.id.md) |
+| Build, versioning, & changelog | [docs/versioning.id.md](docs/versioning.id.md) |
+| Riwayat rilis | [CHANGELOG.md](CHANGELOG.md) |
 | Arsitektur & development | [docs/development.id.md](docs/development.id.md) |
 
 ## Lisensi

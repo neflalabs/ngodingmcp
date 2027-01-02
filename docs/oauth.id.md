@@ -49,6 +49,6 @@ Access token selalu bisa diverifikasi lewat `GET /oauth/jwks.json`.
 
 - CIMD (Client ID Metadata Documents) belum didukung; hanya DCR.
 - Jumlah client terdaftar dibatasi 200 (`maxRegisteredClients`). Saat penuh, server mengevakuasi client yang belum pernah dipakai (`last_used_at = 0`) terlama. Client yang pernah dipakai tidak pernah di-evict.
-- Tidak ada endpoint revoke (RFC 7009). Replay refresh token lama mencabut seluruh keluarga token (RFC 6819 §5.2.2.3). Untuk mencabut semuanya, hentikan server lalu hapus `oauth.json`.
+- Tidak ada endpoint revoke (RFC 7009). Refresh token terikat ke `resource` asalnya, dengan grace window in-memory 30 detik untuk retry rotasi bersamaan. Replay refresh token lama di luar grace window mencabut seluruh keluarga token (RFC 6819 §5.2.2.3). Untuk mencabut semuanya, hentikan server lalu hapus `oauth.json`.
 - Hanya client publik (`token_endpoint_auth_method: none`); tanpa client secret.
 - Audience token selalu resource milik server ini (origin issuer atau `…/mcp`); `resource` lain ditolak dengan `invalid_target`.

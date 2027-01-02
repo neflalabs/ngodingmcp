@@ -48,8 +48,9 @@ flowchart LR
 - **Code editing & navigation:** Read, write, search, and delete files; read by symbol (`outline`, `read_symbol`); atomic multi-file edits (`edit_file`, `apply_patch`); undo/history; and `count_tokens`.
 - **Grouped domain tools:** Action-based tools for Git/GitHub (`git_write`, `git_remote`, `github`), process management (`process`, `sysproc`), and skills (`skill`) instead of dozens of tiny separate schemas.
 - **Command execution & temporary YOLO mode** *(opt-in)*: Allowlist-based `run_command` without a shell (`--allow-run`), plus a time-boxed YOLO mode that requires re-auth and still blocks a fatal denylist.
-- **Web UI & TUI:** File tree, syntax-highlighted editor, Markdown/Mermaid preview, unified *History & Logs* modal with Git branch sync & unpushed indicators, keyboard shortcuts (`?` / `Ctrl+/`, auto PWA/Common profile), *Stats* tab in Workspaces, live logs, dark/light theme, and a per-tab workspace selector.
-- **Multi-client & workspace isolation:** Per-client tokens (`clientTokens`), API keys with action-aware scopes (`ngodingmcp key`), OAuth 2.1 (DCR + PKCE), subfolder auto-discovery (`workspaceRoots`), `register_workspace`, `copy_between_workspaces`, and per-session workspace isolation.
+- **Web UI & TUI:** File tree, syntax-highlighted editor, Markdown/Mermaid preview, unified *History & Logs* modal with Git branch sync & unpushed indicators, keyboard shortcuts (`?` / `Ctrl+/`, auto PWA/Common profile), *Stats* tab in Workspaces, live logs, dark/light theme, per-tab workspace selector, and CSP-safe rendered release notes in **Settings → Updates**.
+- **Optional Cloudflare Quick Tunnel:** Expose a local server over temporary HTTPS via `--quick-tunnel` or the Web UI, with managed `cloudflared 2026.12.2` download/delete (pinned SHA-256) and live Public URL hot-reload.
+- **Multi-client & workspace isolation:** Per-client tokens (`clientTokens`), API keys with action-aware scopes (`ngodingmcp key`), OAuth 2.1 (DCR + PKCE, resource-bound refresh tokens, 30s rotation grace window), subfolder auto-discovery (`workspaceRoots`), onboarding folder normalization (`ResolveRoot`), `register_workspace`, `copy_between_workspaces`, and per-session workspace isolation.
 - **Sandbox & systemd:** Paths stay locked to the workspace root, sensitive files (`.env`, keys, `.git`) are blocked by default, and `./ngodingmcp -d` runs it in the background.
 
 Up to 40 tools when all opt-in flags and workspaces are enabled (31 core + 5 workspace + 4 opt-in). Full details are in [docs/tools.md](docs/tools.md).
@@ -145,7 +146,8 @@ Compatible with **Sesame AI**, **Google**, **Claude (Anthropic)**, and **ChatGPT
 | Flags, env, & `config.json` | [docs/configuration.md](docs/configuration.md) |
 | OAuth 2.1 for `/mcp` | [docs/oauth.md](docs/oauth.md) |
 | Sandbox & security | [docs/security.md](docs/security.md) |
-| Build & versioning | [docs/versioning.md](docs/versioning.md) |
+| Build, versioning, & changelog | [docs/versioning.md](docs/versioning.md) |
+| Release history | [CHANGELOG.md](CHANGELOG.md) |
 | Architecture & development | [docs/development.md](docs/development.md) |
 
 ## License

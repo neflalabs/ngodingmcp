@@ -16,7 +16,7 @@ The UI is embedded directly in the Go binary (zero frontend build step):
 - Dark/light theme, uniform inline SVG icons, collapsible sidebar (`Ctrl+B`), responsive mobile layout (≤720px and ≤480px breakpoints), custom modal dialogs (no native `alert`/`confirm`/`prompt`), and build version in the status bar.
 - Process log viewer with stop/restart (see [run-and-processes.md](run-and-processes.md)).
 - Temporary YOLO mode countdown badge in the topbar with a **Stop** button.
-- **⚙ Settings (5 tabs):** **General & Auth**, **Commands & Tier**, **Tools & Security**, **Network & OAuth**, **Updates**: configures `token` (masked; reveal button calls `POST /api/settings/reveal-token` with `Cache-Control: no-store`), `clientTokens` (session isolation only; no per-token scopes), `run.enabled`, `run.tier`, `run.customAllow`, `run.customDeny`, `allowSensitive` (applied live), `allowDownload`, `disableTools`, `addr` (under **Network & OAuth**), `publicUrl`, `trustedProxies`, and `oauth`, plus update checks and portable config backup/restore under **Updates**.
+- **⚙ Settings (5 tabs):** **General & Auth**, **Commands & Tier**, **Tools & Security**, **Network & OAuth**, **Updates**: configures `token` (masked; reveal button calls `POST /api/settings/reveal-token` with `Cache-Control: no-store`), `clientTokens` (session isolation only; no per-token scopes), `run.enabled`, `run.tier`, `run.customAllow`, `run.customDeny`, `allowSensitive` (applied live), `allowDownload`, `disableTools`, `addr` (under **Network & OAuth**), `publicUrl` (hot-reloaded live), `trustedProxies`, `oauth`, and the **Cloudflare Quick Tunnel** card (with managed `cloudflared` download/delete), plus update checks, CSP-safe rendered release notes (up to `32768` bytes with external GitHub link), and portable config backup/restore under **Updates**.
 - Server-bundled static assets cached with ETag/gzip (`/static/style.css`, `/static/hljs.bundle.js`).
 - **PWA offline shell:** the service worker precaches `/` and the versioned app JS/CSS shell, serves static assets cache-first, and falls back to the cached shell when navigation is offline. API, auth, OAuth, MCP, and SSE routes stay network-only.
 - Read-only mode via `--ui-read-only` (restricts Web UI sessions to `workspace:read`).
@@ -37,8 +37,10 @@ access:
   content-type checks, and lock out for 5 minutes after 5 wrong attempts.
   Regenerating `onboarding_pin` automatically resets the in-memory failure
   counter and lockout timer without restarting the service.
-- Completing `POST /api/onboarding/complete` clears both the bootstrap token and
-  the `onboarding_pin` file.
+- Completing `POST /api/onboarding/complete` normalizes and creates configured
+  `workspaceRoots` via `workspace.ResolveRoot`, removes an empty auto-created
+  default root when the user selects another folder, and clears both the
+  bootstrap token and the `onboarding_pin` file.
 
 ## Keyboard shortcuts
 

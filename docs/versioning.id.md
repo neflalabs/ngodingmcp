@@ -46,9 +46,17 @@ make build                            # binary statis, waktu build ditanam
 make version                          # build lalu cetak versinya
 ```
 
-## Rilis
+## Rilis & Changelog
 
-Workflow `release.yml` menentukan CalVer rilis `vYYYY.MM.N`: setiap push ke `main` (selain perubahan `docs/` dan `README.md`) memakai nomor berikutnya di bulan itu, push tag `v20*` memakai tag itu, dan run manual boleh diberi versi. Workflow membuat tagnya lalu menjalankan `make release VERSION=<versi>`.
+Workflow `release.yml` menentukan CalVer rilis `vYYYY.MM.N`: setiap push ke `main` (selain perubahan `docs/`, `README.md`, `README.id.md`, dan `CHANGELOG.md`) memakai nomor berikutnya di bulan itu, push tag `v20*` memakai tag itu, dan run manual boleh diberi versi. Workflow membuat tagnya, menjalankan `make release VERSION=<versi>`, dan men-generate *release notes* berbahasa Inggris terstruktur lewat `go run ./scripts/changelog --release --version <versi> --out /tmp/release-notes.md` (ditulis di luar `dist/` dengan `generate_release_notes: false`).
+
+Untuk memperbarui `CHANGELOG.md` secara lokal dari tag `v20*` sambil mempertahankan catatan manual di bawah `## [Unreleased]`:
+
+```sh
+make changelog
+```
+
+Release notes di `latest.json` dan Web UI (**Settings → Updates**) mendukung hingga `32768` byte (`trimNotes`), ditampilkan dengan mini-renderer DOM murni yang aman CSP serta link eksternal ke GitHub Release.
 
 Secara lokal:
 
