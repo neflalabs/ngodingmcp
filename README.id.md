@@ -131,6 +131,7 @@ Kompatibel dengan **Sesame AI**, **Google**, **Claude (Anthropic)**, dan **ChatG
 - File sensitif (`.env`, private key, `.git`) diblokir secara default kecuali `--allow-sensitive` / toggle `allowSensitive` diaktifkan.
 - `run_command` hanya berjalan untuk command di allowlist di workspace tepercaya; mode YOLO sementara berbatas waktu wajib re-auth dan tetap menjaga fatal denylist.
 - Token per-client (`clientTokens`) mengisolasi sesi client; API key (`ngodingmcp key`) memberlakukan action-aware scopes untuk tool tunggal maupun terkonsolidasi.
+- State runtime, log, audit event, riwayat perubahan, sesi, API key, token OAuth, dan config disimpan dalam satu database SQLite terpadu (`~/.config/ngodingmcp/ngodingmcp.db`, mode WAL, izin `0600`, backup `VACUUM INTO` via `GET /api/db/backup`, viewer/ekspor CSV audit read-only via `GET /api/db/audit`). Set `NGODINGMCP_DB_PATH=off` untuk menonaktifkan.
 
 ## Dokumentasi
 

@@ -11,7 +11,7 @@
 | `ngodingmcp tui [flags]` | Open the interactive terminal control panel (`--root`, `--addr`, `--token` presets) |
 | `ngodingmcp install` / `-d` | Install/refresh the systemd user service and start it (alias `--daemon`) |
 | `ngodingmcp status` / `logs` / `restart` / `stop` / `uninstall` | Manage the systemd service, see [service.md](service.md) |
-| `ngodingmcp key <create\|list\|revoke>` | Manage API keys in `keys.json` |
+| `ngodingmcp key <create\|list\|revoke>` | Manage API keys (stored in SQLite `ngodingmcp.db`) |
 | `ngodingmcp version` | Print version, commit, and build time (also `-v`, `-version`, `--version`) |
 | `ngodingmcp help` | Show help (also `-h`, `--help`) |
 
@@ -58,13 +58,22 @@ Invalid environment values (unparseable duration/int/bool or non-positive values
 | `--oauth` | `NGODINGMCP_OAUTH` | `true` (`--oauth=false` disables) |
 | `--disable-tools` | `NGODINGMCP_DISABLE_TOOLS` | empty (all core modules enabled) |
 | `--auth-mode` | `NGODINGMCP_AUTH_MODE` | `mixed` (`mixed`, `token`, `apikey`, `oauth`) |
-| `--keys-file` | `NGODINGMCP_KEYS_FILE` | `~/.config/ngodingmcp/keys.json` |
+| – | `NGODINGMCP_DB_PATH` | `~/.config/ngodingmcp/ngodingmcp.db` (`off` to disable) |
 | `--ui-read-only` | – | `false` (restrict Web UI to `workspace:read`) |
 | `--audit-file` | `NGODINGMCP_AUDIT_FILE` | default audit JSONL (`off` to disable) |
 
 See [run-and-processes.md](run-and-processes.md) for run/allowlist details, [oauth.md](oauth.md) for OAuth, [tools.md](tools.md#download_file) for `download_file`, and [tools.md](tools.md#profiles-disabling-tool-modules) for tool modules.
 
-## `config.json`
+## Unified SQLite storage (`ngodingmcp.db`)
+
+By default, config, workspaces, `clientTokens`, API keys, Web UI sessions, OAuth refresh/consumed token hashes, logs, audit events, and change history are stored in a single SQLite database at `~/.config/ngodingmcp/ngodingmcp.db` (WAL mode, `0600` file permissions, outside all workspaces).
+
+- Override the location with `NGODINGMCP_DB_PATH`, or set `NGODINGMCP_DB_PATH=off` to disable SQLite and use legacy JSON files.
+- `LoadForRead` fails closed when the SQLite backend is active and returns an error, rather than falling back to a stale legacy `config.json`.
+- Config updates use optimistic CAS (`settings.version`) inside a single SQLite transaction; `BackupTo` writes atomically via `VACUUM INTO` to a temp file before renaming.
+- Bundle export/import (`ngodingmcp export` / `import`) honors `NGODINGMCP_DB_PATH`, exports SQLite-only OAuth tokens even if `oauth.json` is absent, and applies staged files before committing SQLite with rollback on failure.
+
+## `config.json` (legacy / bootstrap)
 
 Location: `~/.config/ngodingmcp/config.json` (mode `0600`, directory `0700`, stored **outside all workspaces** so agents cannot modify it).
 
@@ -75,9 +84,9 @@ Location: `~/.config/ngodingmcp/config.json` (mode `0600`, directory `0700`, sto
 - `GET /api/settings` masks tokens as `"••••••••"`; the Web UI reveal button fetches the real value on demand via `POST /api/settings/reveal-token` (`Cache-Control: no-store`).
 - Server-side validation rejects invalid `addr` (`host:port`, port 1–65535) and tokens containing `;`, `,`, `"`, `\`, control characters, or fewer than 32 characters (new custom tokens; empty still means auto-generate). Existing stored tokens shorter than 32 characters are grandfathered if unchanged.
 - `clientTokens`: array of `{"label": "...", "token": "..."}` per-client tokens accepted at `/mcp` (`Authorization: Bearer` / `X-API-Key`) and the OAuth consent form, **never** for Web UI login or `/api/*`. Each token maps to a stable session ID derived from its hash (`tok-<hex>`), isolating each client's workspace binding. Before a client calls `switch_workspace`, it dynamically follows the active Web UI workspace. Labels appear in **Active Sessions** and `session_info` (raw tokens are never returned). Changes take effect on the next `/mcp` or `/oauth/authorize` request without restart; revoking a token immediately blocks it, including bound OAuth JWTs.
-- **Note on scopes:** `clientTokens` only carries `label` and `token` (session isolation). Action-aware scopes (`workspace:read`, `workspace:write`, `workspace:run`, `workspace:admin`) apply to **API keys** (`ngodingmcp key`, stored in `keys.json`) and `--ui-read-only`.
+- **Note on scopes:** `clientTokens` only carries `label` and `token` (session isolation). Action-aware scopes (`workspace:read`, `workspace:write`, `workspace:run`, `workspace:admin`) apply to **API keys** (`ngodingmcp key`, stored in SQLite `ngodingmcp.db`) and `--ui-read-only`.
 - `disableTools`: array of core module names to omit from `tools/list` (`inspect`, `git_write`, `git_remote`). Unknown names abort startup with the list of valid names.
-- OAuth signing keys, registered clients, and refresh token hashes live in `~/.config/ngodingmcp/oauth.json`, not `config.json`. See [oauth.md](oauth.md).
+- OAuth signing keys and registered clients live in `~/.config/ngodingmcp/oauth.json`, while refresh/consumed token hashes live in SQLite `ngodingmcp.db` when enabled. See [oauth.md](oauth.md).
 - Reused on subsequent runs, including `ngodingmcp serve` without flags. Older looser file permissions are tightened to `0600`/`0700` on save.
 
 ## Service env file

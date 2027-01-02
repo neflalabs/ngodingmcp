@@ -112,7 +112,8 @@ All `/api/*` endpoints require authentication (`401` without credentials; `clien
 | `GET /api/settings`, `PUT /api/settings` | Read (tokens masked) and save `config.json` |
 | `POST /api/settings/reveal-token` | Reveal real token on demand (`Cache-Control: no-store`) |
 | `POST /api/restart` | Schedule systemd service restart |
-| `GET /api/logs`, `GET /api/logs/stream` | Activity & connection log history / SSE stream |
+| `GET /api/logs`, `GET /api/logs/stream` | Activity & connection log history / SSE stream (`workspace:admin` required) |
+| `GET /api/db/backup`, `GET /api/db/audit` | SQLite `VACUUM INTO` backup download and read-only audit viewer/CSV export (`workspace:admin` required) |
 | `GET /api/changes` | Diff history |
 | `GET /api/git/status` | Read-only Git status summary (branch, upstream, ahead/behind/gone/detached, working & staged files with `?` untracked flag) |
 | `GET /api/git/log?limit=50&path=` | Read-only Git commit history (`limit` 1–200, optional file path, `unpushed` marker against `@{u}`) |

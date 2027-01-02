@@ -11,7 +11,7 @@
 | `ngodingmcp tui [flags]` | Buka control panel interaktif (`--root`, `--addr`, `--token` sebagai preset) |
 | `ngodingmcp install` / `-d` | Pasang/perbarui systemd user service lalu start (alias `--daemon`) |
 | `ngodingmcp status` / `logs` / `restart` / `stop` / `uninstall` | Kelola service, lihat [service.id.md](service.id.md) |
-| `ngodingmcp key <create\|list\|revoke>` | Kelola API key di `keys.json` |
+| `ngodingmcp key <create\|list\|revoke>` | Kelola API key (disimpan di SQLite `ngodingmcp.db`) |
 | `ngodingmcp version` | Cetak versi, commit, dan waktu build (juga `-v`, `-version`, `--version`) |
 | `ngodingmcp help` | Tampilkan bantuan (juga `-h`, `--help`) |
 
@@ -58,13 +58,22 @@ Environment yang bernilai invalid (durasi/integer/boolean tak bisa di-parse, ata
 | `--oauth` | `NGODINGMCP_OAUTH` | `true` (OAuth aktif; `--oauth=false` mematikan) |
 | `--disable-tools` | `NGODINGMCP_DISABLE_TOOLS` | kosong (semua modul tool inti aktif) |
 | `--auth-mode` | `NGODINGMCP_AUTH_MODE` | `mixed` (`mixed`, `token`, `apikey`, `oauth`) |
-| `--keys-file` | `NGODINGMCP_KEYS_FILE` | `~/.config/ngodingmcp/keys.json` |
+| – | `NGODINGMCP_DB_PATH` | `~/.config/ngodingmcp/ngodingmcp.db` (`off` untuk mematikan) |
 | `--ui-read-only` | – | `false` (batasi Web UI ke `workspace:read`) |
 | `--audit-file` | `NGODINGMCP_AUDIT_FILE` | JSONL audit default (`off` untuk mematikan) |
 
 Penjelasan run/allowlist: [run-and-processes.id.md](run-and-processes.id.md). Penjelasan OAuth: [oauth.id.md](oauth.id.md). Penjelasan download: [tools.id.md](tools.id.md#download_file). Modul yang bisa dimatikan: [tools.id.md](tools.id.md#profil-mematikan-modul-tool).
 
-## `config.json`
+## Penyimpanan SQLite terpadu (`ngodingmcp.db`)
+
+Secara default, config, workspace, `clientTokens`, API key, sesi Web UI, hash refresh/consumed token OAuth, log, audit event, dan riwayat perubahan disimpan di satu database SQLite `~/.config/ngodingmcp/ngodingmcp.db` (mode WAL, izin file `0600`, di luar semua workspace).
+
+- Ubah lokasi dengan `NGODINGMCP_DB_PATH`, atau set `NGODINGMCP_DB_PATH=off` untuk mematikan SQLite dan kembali ke file JSON lama.
+- `LoadForRead` bersifat fail-closed saat backend SQLite aktif dan mengalami error, tidak pernah fallback ke `config.json` lama yang basi.
+- Pembaruan config memakai CAS optimistik (`settings.version`) dalam satu transaksi SQLite; `BackupTo` menulis atomik via `VACUUM INTO` ke file temp sebelum rename.
+- Export/import bundle (`ngodingmcp export` / `import`) menghormati `NGODINGMCP_DB_PATH`, mengekspor token OAuth yang hanya ada di SQLite walau `oauth.json` tidak ada, serta menerapkan file staged sebelum commit SQLite dengan rollback jika gagal.
+
+## `config.json` (legacy / bootstrap)
 
 Lokasi: `~/.config/ngodingmcp/config.json` (mode `0600`, folder `0700`, **di luar workspace** agar agent tidak bisa mengubahnya).
 
@@ -75,9 +84,9 @@ Lokasi: `~/.config/ngodingmcp/config.json` (mode `0600`, folder `0700`, **di lua
 - `GET /api/settings` memasking token sebagai `"••••••••"`; tombol mata di Web UI mengambil nilai asli secara on-demand lewat `POST /api/settings/reveal-token` (`Cache-Control: no-store`).
 - Validasi server menolak `addr` tidak valid (`host:port`, port 1–65535) dan token yang memuat `;`, `,`, `"`, `\`, karakter kontrol, atau lebih pendek dari 32 karakter (token kustom baru; kosong tetap berarti generate acak). Token lama yang sudah tersimpan tetap diterima kalau tidak diubah (grandfather).
 - `clientTokens`: array `{"label": "...", "token": "..."}` untuk token per-client. Diterima di `/mcp` (`Authorization: Bearer` / `X-API-Key`) dan di form consent OAuth, **tidak** untuk login Web UI atau `/api/*`. Setiap token dipetakan ke session ID stabil dari hash token (`tok-<hex>`), sehingga workspace tiap client terisolasi. Sebelum client memanggil `switch_workspace`, fallback-nya mengikuti workspace aktif Web UI secara dinamis. Label token tampil di **Active Sessions** dan `session_info` (token mentah tidak pernah dikirim balik). Perubahan berlaku pada request `/mcp` dan `/oauth/authorize` berikutnya tanpa restart; token yang dicabut langsung ditolak, termasuk OAuth JWT yang terikat ke token tersebut.
-- **Catatan soal scope:** `clientTokens` hanya berisi `label` dan `token` (isolasi sesi). Action-aware scopes (`workspace:read`, `workspace:write`, `workspace:run`, `workspace:admin`) berlaku untuk **API key** (`ngodingmcp key`, disimpan di `keys.json`) dan `--ui-read-only`.
+- **Catatan soal scope:** `clientTokens` hanya berisi `label` dan `token` (isolasi sesi). Action-aware scopes (`workspace:read`, `workspace:write`, `workspace:run`, `workspace:admin`) berlaku untuk **API key** (`ngodingmcp key`, disimpan di SQLite `ngodingmcp.db`) dan `--ui-read-only`.
 - `disableTools`: array nama modul tool inti yang tidak didaftarkan (`inspect`, `git_write`, `git_remote`). Nama tidak dikenal membuat start gagal dengan daftar nama valid.
-- Signing key, client OAuth terdaftar, dan hash refresh token disimpan di `~/.config/ngodingmcp/oauth.json` (bukan di `config.json`). Lihat [oauth.id.md](oauth.id.md).
+- Signing key dan client OAuth terdaftar disimpan di `~/.config/ngodingmcp/oauth.json`, sedangkan hash refresh/consumed token disimpan di SQLite `ngodingmcp.db` saat aktif. Lihat [oauth.id.md](oauth.id.md).
 - Dipakai lagi pada run berikutnya, termasuk `ngodingmcp serve` tanpa flag. Permission config lama yang lebih longgar ikut diperketat ke `0600`/`0700` saat disimpan.
 
 ## File env service

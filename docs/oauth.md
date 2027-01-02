@@ -37,7 +37,7 @@ The spec requires HTTPS for authorization server endpoints. NgodingMCP does not 
 
 Stores the ES256 signing key, DCR-registered clients, and refresh token hashes. Directory mode `0700`, file mode `0600`, written atomically.
 
-- Refresh tokens are stored **only as SHA-256 hashes** (`refreshTokens`) along with client, scope, family, session binding (`session_id`), and expiration. Service restarts do **not** force clients to re-authorize.
+- Refresh tokens are stored **only as SHA-256 hashes** (`refreshTokens`) along with client, scope, family, session binding (`session_id`), and expiration. Service restarts do **not** force clients to re-authorize. When SQLite (`ngodingmcp.db`) is enabled, live and consumed refresh token hashes are persisted there (`oauth_refresh_tokens` / `oauth_consumed_tokens`), and persistence failures fail closed with HTTP `500` plus in-memory rollback.
 - Rotated tokens are also recorded as hashes (`consumedRefreshTokens`) so replaying an old token after a restart still revokes the entire token family.
 - Rewritten whenever a refresh token is issued, rotated, or revoked. Expired entries are pruned on read and write.
 - Authorization codes and CSRF tokens remain in memory only.

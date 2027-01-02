@@ -20,8 +20,10 @@ ngodingmcp/
 │   ├── audit/                  # JSONL audit logger (rotasi otomatis)
 │   ├── auth/                   # auth token/API key + session store Web UI opaque
 │   ├── buildinfo/              # versi binary: CalVer + commit git + waktu build
+│   ├── bundle/                 # export/import bundle konfigurasi portabel (tar.gz, SQLite-aware)
 │   ├── changehistory/          # unified diff & pelacakan riwayat perubahan
 │   ├── config/                 # config.json, workspaces, run policy (di luar workspace)
+│   ├── store/                  # store SQLite terpadu (WAL, migrasi, CAS, backup atomik)
 │   ├── fetch/                  # download_file: HTTPS + guard IP saat dial
 │   ├── gitread/                # git status/diff/log read-only
 │   ├── gitwrite/               # git write/remote/merge & gh repo/actions

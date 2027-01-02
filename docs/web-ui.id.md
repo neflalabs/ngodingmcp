@@ -112,7 +112,8 @@ Semua endpoint `/api/*` wajib autentikasi (`401` tanpa kredensial; `clientTokens
 | `GET /api/settings`, `PUT /api/settings` | Baca (token dimask) dan simpan `config.json` |
 | `POST /api/settings/reveal-token` | Ambil nilai token asli on-demand (`Cache-Control: no-store`) |
 | `POST /api/restart` | Jadwalkan restart service systemd |
-| `GET /api/logs`, `GET /api/logs/stream` | Riwayat dan stream SSE log aktivitas & koneksi |
+| `GET /api/logs`, `GET /api/logs/stream` | Riwayat dan stream SSE log aktivitas & koneksi (wajib `workspace:admin`) |
+| `GET /api/db/backup`, `GET /api/db/audit` | Unduh backup SQLite `VACUUM INTO` dan viewer/ekspor CSV audit read-only (wajib `workspace:admin`) |
 | `GET /api/changes` | Riwayat diff |
 | `GET /api/git/status` | Ringkasan status Git read-only (branch, upstream, ahead/behind/gone/detached, file working & staged dengan flag `?` untracked) |
 | `GET /api/git/log?limit=50&path=` | Riwayat commit Git read-only (`limit` 1–200, filter path opsional, penanda `unpushed` terhadap `@{u}`) |

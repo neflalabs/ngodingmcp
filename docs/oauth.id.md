@@ -37,7 +37,7 @@ Spesifikasi mewajibkan HTTPS untuk endpoint authorization server. NgodingMCP tid
 
 Berisi signing key ES256, daftar client terdaftar (DCR), dan hash refresh token. Mode direktori `0700`, file `0600`, ditulis atomik.
 
-- Refresh token disimpan **hanya sebagai hash SHA-256** (`refreshTokens`) bersama client, scope, family, session binding (`session_id`), dan waktu kedaluwarsa. Restart service **tidak** memaksa client authorize ulang.
+- Refresh token disimpan **hanya sebagai hash SHA-256** (`refreshTokens`) bersama client, scope, family, session binding (`session_id`), dan waktu kedaluwarsa. Restart service **tidak** memaksa client authorize ulang. Saat SQLite (`ngodingmcp.db`) aktif, hash token live dan consumed disimpan di sana (`oauth_refresh_tokens` / `oauth_consumed_tokens`), dan kegagalan persistensi akan fail-closed HTTP `500` disertai rollback state memori.
 - Token yang sudah dirotasi juga disimpan sebagai hash (`consumedRefreshTokens`), sehingga token lama yang dipakai ulang setelah restart tetap mencabut seluruh keluarganya.
 - File ditulis ulang setiap refresh token diterbitkan, dirotasi, atau dicabut. Entri kedaluwarsa dibuang saat baca dan tulis.
 - Authorization code dan token CSRF tetap hanya di memori.
